@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "calendars registry",
+  "type": "object",
+  "properties": {
+    "calendars": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "calendar_id",
+          "version",
+          "name"
+        ],
+        "properties": {
+          "calendar_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "holidays": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exceptions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valid_from": {
+            "description": "First applicable date (YYYY-MM-DD; YAML date or string)"
+          },
+          "valid_to": {
+            "description": "Last applicable date (YYYY-MM-DD; YAML date or string)"
+          }
+        }
+      }
+    }
+  }
+}

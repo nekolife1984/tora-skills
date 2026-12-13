@@ -1,0 +1,37 @@
+id: DES-AUTH-001
+type: design
+level: basic
+title: 認証サービス（バックエンド基本設計）
+domain: auth
+component: backend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: a49f52061c33ea9e
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, backend]
+links:
+  upstream: [SPEC-AUTH-001, SPEC-AUTH-002, IF-AUTH-001, DATA-USER-001, PDATA-USER-001, NFR-AUTH-001, DEC-0001]
+  downstream: [DDES-AUTH-001, TEST-AUTH-001, TEST-AUTH-002, DEP-AUTH-001, OPS-AUTH-001]
+description: |
+  認証とロック判定を担当するバックエンドの構成と責務。
+rationale: |
+  認証とロック判定を1つのサービスに集めるのは、ログインと自動解除で判定の進め方がずれないようにするためである。
+components:
+  - { name: AuthService, responsibility: 認証とロック判定, depends_on: [UserRepository] }
+  - { name: UserRepository, responsibility: ユーザー情報の取得と失敗回数・ロック日時の更新, depends_on: [] }
+tech_stack:
+  - { name: Python, category: 言語, version: '3.12' }
+  - { name: PostgreSQL, category: データベース, version: '15' }
+directories:
+  - path: src/
+    children:
+      - { path: auth/, description: 認証まわり（ログイン、ロック、自動解除ジョブ） }
+      - { path: users/, description: ユーザー情報の取得と更新 }
+layers:
+  - { name: サービス層, responsibility: 認証とロック判定の業務ルール, location: src/auth }
+  - { name: リポジトリ層, responsibility: ユーザー情報の読み書き, location: src/users }
+decisions: [DEC-0001]

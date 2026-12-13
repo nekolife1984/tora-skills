@@ -1,0 +1,5 @@
+name: "tora_review"
+title: "仕様書とコードの独立レビュー"
+description: "仕様書とコードを、作った側・実装した側とは別のエージェントが読み取り専用でレビューし、指摘を必須と提案に分けて根拠つきで報告する。仕様の作成はtora-author、機械チェックはtora-validate、実装はtora-implementの仕事である。"
+category: "Work and knowledge"
+include_in_prompt: false

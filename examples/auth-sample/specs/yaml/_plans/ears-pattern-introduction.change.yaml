@@ -1,0 +1,121 @@
+change:
+  name: ears-pattern-introduction
+  title: 機能仕様のルールへの EARS pattern の導入
+  status: applied
+  created: 2026-11-21
+  reason: |
+    ルールの書き方をそろえ、異常系の書き漏れに気づけるようにするため。
+  reason_kind: operational_learning
+  approved_by: sample-reviewer
+  approved_at: 2026-11-21
+changes:
+  - item: SPEC-AUTH-001
+    kind: modify
+    before: ルールに書き方の種類が付いていない
+    after: ルールに EARS の pattern（event-driven／unwanted）が付く
+    summary: |
+      ログイン処理のルールへ pattern を付ける。
+  - item: SPEC-AUTH-002
+    kind: modify
+    before: ルールに書き方の種類が付いていない
+    after: ルールに EARS の pattern（event-driven／state-driven）が付く
+    summary: |
+      アカウントロックのルールへ pattern を付ける。
+unchanged:
+  - item: SPEC-AUTH-001
+    criterion: ルールの内容そのもの
+    note: pattern は書き方の注記であり、振る舞いは変更しない。
+impacts:
+  - item: DATA-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: DATA-USER-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: DES-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: FLOW-AUTH-001
+    direction: upstream
+    hops: 1
+    disposition: unaffected
+  - item: IF-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: JOB-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: JOB-AUTH-002
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: PERM-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: REQ-AUTH-001
+    direction: upstream
+    hops: 1
+    disposition: unaffected
+  - item: REQ-AUTH-002
+    direction: upstream
+    hops: 1
+    disposition: unaffected
+  - item: SCR-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: STATE-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: TEST-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: follow
+    note: 異常系ルールへの unwanted の付与に伴い、確認観点の漏れを再確認するため要再確認の印を付けた。
+  - item: TEST-AUTH-002
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: PDATA-USER-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: DDES-AUTH-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: DEP-AUTH-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: DES-AUTH-002
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: OPS-AUTH-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: TEST-AUTH-003
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: TEST-AUTH-006
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: TEST-AUTH-004
+    direction: downstream
+    hops: 3
+    disposition: unaffected
+  - item: TEST-AUTH-005
+    direction: downstream
+    hops: 3
+    disposition: unaffected

@@ -1,0 +1,4 @@
+errors:
+  - { code: E-AUTH-001, description: ログインの資格情報が一致しないときに発生する, message: メールアドレスまたはパスワードが正しくありません, http_status: 401, severity: 警告, handling: 資格情報を再入力してもらう }
+  - { code: E-AUTH-002, description: ロック中のアカウントでログインが試行されたときに発生する, message: アカウントがロックされています, http_status: 423, severity: 警告, handling: ロック解除までの目安を案内する }
+  - { code: E-AUTH-003, description: ロックを解除する権限が無い利用者が解除を試みたときに発生する, message: ロックを解除する権限がありません, http_status: 403, severity: 警告, handling: 管理者へ問い合わせるよう案内する }

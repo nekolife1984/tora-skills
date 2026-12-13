@@ -1,0 +1,31 @@
+id: TEST-AUTH-003
+type: test
+title: ログイン画面の表示と遷移の確認
+domain: auth
+component: frontend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: f845537d0b85d3a0
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, test, frontend]
+links:
+  upstream: [SCR-AUTH-001, DES-AUTH-002]
+  downstream: []
+link_types: { SCR-AUTH-001: verifies }
+description: |
+  SCR-AUTH-001 のメッセージ表示と画面遷移を確認する。
+rationale: |
+  画面仕様はAPIの結果コードと表示の対応が崩れやすいためである。
+target: SCR-AUTH-001
+kind: acceptance
+preconditions: [ログイン画面が表示できる]
+steps:
+  - { action: 誤ったパスワードでログイン, expected: AUTH_FAILED のメッセージがログイン画面に表示される }
+  - { action: ロック中のアカウントでログイン, expected: AUTH_LOCKED のメッセージが表示される }
+  - { action: 正しいパスワードでログイン, expected: ダッシュボード画面へ遷移する }
+automation: not_yet
+code_ref: null

@@ -1,0 +1,30 @@
+id: TEST-AUTH-002
+type: test
+title: アカウントロックの確認
+domain: auth
+component: backend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: e9f7d1438da526c7
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, test, security]
+links:
+  upstream: [SPEC-AUTH-002, DES-AUTH-001, DDES-AUTH-001, FLOW-AUTH-001]
+  downstream: []
+link_types: { SPEC-AUTH-002: verifies }
+description: |
+  SPEC-AUTH-002 のロック開始とロック中の拒否を確認する。
+rationale: |
+  セキュリティ仕様は境界値の確認が要であるためである。
+target: SPEC-AUTH-002
+kind: acceptance
+preconditions: [失敗回数=4 のユーザーが存在する]
+steps:
+  - { action: 誤ったパスワードでログイン, expected: AUTH_FAILED、失敗回数=5、ロック開始 }
+  - { action: 正しいパスワードでログイン, expected: AUTH_LOCKED }
+automation: not_yet
+code_ref: null

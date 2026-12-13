@@ -1,0 +1,31 @@
+id: PERM-AUTH-001
+type: permission
+title: 認証まわりの権限マトリクス
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 2d5d6d6b374c9941
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: []
+links:
+  upstream: [SPEC-AUTH-001, SPEC-AUTH-002, FLOW-AUTH-001]
+  downstream: [TEST-AUTH-006]
+description: |
+  認証まわりの機能について、ロールごとの可否を一覧化する。
+rationale: |
+  ロックの解除を本人に許すと、ロックによる防御が意味をなくしてしまうため、解除は管理者に限る。
+roles:
+  - 一般ユーザー
+  - 管理者
+matrix:
+  - { target: SPEC-AUTH-001, role: 一般ユーザー, effect: allow, conditions: 本人の資格情報であること }
+  - { target: SPEC-AUTH-001, role: 管理者, effect: allow, conditions: 本人の資格情報であること }
+  - { target: SPEC-AUTH-002, role: 一般ユーザー, effect: deny, conditions: ロック解除は自分では行えない }
+  - { target: SPEC-AUTH-002, role: 管理者, effect: allow, conditions: 本人確認が取れていること }
+uses_params: []
+open_questions: []

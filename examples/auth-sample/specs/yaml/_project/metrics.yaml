@@ -1,0 +1,3 @@
+metrics:
+  - { name: auth.login_succeeded, meaning: ログインが成功したこと, trigger: ログインAPIが成功応答を返したとき, source: クライアント（ログイン画面）, properties: [ユーザーID, 日時], counting: 同じ操作の再送で複数回発火しても1回として数える }
+  - { name: auth.lock_screen_viewed, meaning: アカウントロックの案内が表示されたこと, trigger: ロック中にログインが試行され、案内が表示されたとき, source: クライアント（ログイン画面）, properties: [日時], counting: 表示のたびに数える }

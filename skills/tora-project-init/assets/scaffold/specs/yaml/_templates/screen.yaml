@@ -1,0 +1,41 @@
+# 共通項目: id はファイル名と一致させる。status は新規作成時は draft とする。
+# links は対向側にも必ず書く。
+id: SCR-<DOMAIN>-001
+type: screen
+title: <画面名>
+domain: <domain>
+component: frontend
+status: draft
+version: 0.1
+owner: <担当>
+created: <YYYY-MM-DD>
+updated: <YYYY-MM-DD>
+tags: []
+links:
+  upstream: []
+  downstream: []
+description: |
+  <画面の概要>
+rationale: |
+  <画面固有の理由>
+fields:
+  - { name: <name>, label: <ラベル>, control: text, required: true }
+actions:
+  - { name: <action>, label: <ラベル>, calls: <IF-ID> }
+transitions:
+  - { on: <結果>, to: <遷移先> }
+messages:
+  - { code: <CODE>, text: <メッセージ> }
+
+table_refs:  # 参照する表データ（表を使う場合に、表の項目IDと版を書く。表示と抽選で同じ表を使う場合は同じ版を書く）
+  - { ref: <表の DATA 項目 ID>, version: <表の版>, fixed_at: <版の確定時点（例: 抽選の実行時）> }
+
+uses_params: []  # 参照する共通パラメータ名（params.yaml に登録した名前）
+error_codes: []  # 関係するエラーコード（errors.yaml に登録したコード）
+log_events: []  # 出力するログイベント（logs.yaml に登録したイベント名）
+metric_events: []  # 発火させる計測イベント（metrics.yaml に登録した名前）
+approved_by: null  # 承認者（ユーザーの承認時に記録する。未承認の間は null）
+approved_at: null  # 承認日 YYYY-MM-DD（ユーザーの承認時に記録する）
+approved_hash: null  # 承認時の意味欄ハッシュ（承認時に approval.py record で記録する。手では書かない）
+open_questions: []  # 未解決の矛盾や質問（あれば書く。approvedのときは空でなければならない）
+pending_confirmations: []  # 仕様は決まっているが実環境でしか確認できないこと（あれば書く。承認は止めない。各要素に what・owner・evidence・blocks を書く）

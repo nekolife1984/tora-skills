@@ -1,0 +1,33 @@
+id: POL-0001
+type: policy
+title: 仕様と実装の一致
+domain: common
+component: common
+status: draft
+version: 0.1
+owner: <担当>
+created: 2026-11-20
+updated: 2026-11-20
+tags: [starter]
+links:
+  upstream: []
+  downstream: []
+description: |
+  仕様に書かれた内容と実装を一致させ続けるための方針である。
+rationale: |
+  仕様と実装の乖離を防ぎ、仕様書を信頼できる正本として保つため。
+scope: プロジェクト全体
+policy: |
+  仕様に書かれていない振る舞いを実装しない。
+  仕様で定義した名前（クラス名、関数名、テーブル名、カラム名）は、実装でもそのまま使う。言い換え、翻訳、略称化をしない。
+  実装の途中で仕様との食い違いに気づいたら、実装側で吸収せず、仕様の作成と改訂の流れへ差し戻す。
+  仕様に曖昧な点がある場合は、推測で決めずに確認する。
+exceptions: |
+  なし
+reference: なし
+uses_params: []
+error_codes: []
+log_events: []
+approved_by: null
+approved_at: null
+open_questions: []

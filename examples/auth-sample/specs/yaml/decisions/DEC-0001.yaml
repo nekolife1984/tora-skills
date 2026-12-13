@@ -1,0 +1,29 @@
+id: DEC-0001
+type: decision
+title: パスワードのハッシュ方式に bcrypt を採用する
+domain: auth
+component: backend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: e35d10bb9bb068bd
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-20
+tags: [security, decision]
+links:
+  upstream: [NFR-AUTH-001]
+  downstream: [DES-AUTH-001, POL-0001]
+description: |
+  パスワードは平文で保存せず、bcrypt によるハッシュのみを保存する。
+rationale: |
+  漏えい時の被害を抑えつつ、実装実績のある方式を選ぶためである。
+context: |
+  パスワード保護方式を決める必要があった。
+decision: bcrypt を採用する
+alternatives:
+  - { option: 平文保存, rejected_reason: 漏えい時に即座に悪用されるため却下 }
+  - { option: SHA-256 単独, rejected_reason: 高速すぎて総当たりに弱いため却下 }
+consequences: |
+  照合に計算コストがかかるが、ログイン頻度では問題にならない。

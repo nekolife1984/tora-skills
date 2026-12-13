@@ -1,0 +1,5 @@
+name: "tora_project_init"
+title: "YAML仕様書プロジェクトの初期化"
+description: "YAML正本の仕様書類を使うプロジェクトへ、specs/のフォルダ構成とスキーマとテンプレートと検証・生成ツールを展開する。仕様項目の作成はtora-authorの仕事である。"
+category: "Work and knowledge"
+include_in_prompt: false

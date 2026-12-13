@@ -1,0 +1,43 @@
+id: SPEC-AUTH-002
+type: specification
+title: アカウントロックの振る舞い
+domain: auth
+component: common
+status: approved
+uses_params: [auth.max_login_attempts, auth.lock_minutes]
+error_codes: [E-AUTH-003]
+log_events: [auth.lock_released]
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 3851cb2994a693a1
+version: 1.1
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, security]
+verification_method: test
+summary: 失敗回数によるアカウントロックと、ロックの自動解除の振る舞い。
+links:
+  upstream: [REQ-AUTH-002, FLOW-AUTH-001]
+  downstream: [IF-AUTH-001, DATA-USER-001, DATA-AUTH-001, DES-AUTH-001, TEST-AUTH-002, PERM-AUTH-001, STATE-AUTH-001, JOB-AUTH-001, JOB-AUTH-002]
+link_types: { REQ-AUTH-002: satisfies }
+description: |
+  ログイン失敗が5回連続したら30分間アカウントをロックし、ロック中は正しいパスワードでも拒否する。
+rationale: |
+  ログインの失敗が続く場合は、パスワードを試し続ける行為そのものを止める必要があるためである。
+preconditions: [SPEC-AUTH-001 のログイン処理が実行されること]
+inputs:
+  - { name: failed_count, type: integer, required: true, rule: 0以上 }
+outputs:
+  - { name: result, type: enum, values: [AUTH_LOCKED] }
+rules:
+  event-driven:
+    - { id: E1, text: 失敗回数が5に達したとき、システムは locked_until に現在時刻+30分を設定する }
+    - { id: E2, text: ロック期間が過ぎたとき、システムは失敗回数を0に戻す }
+  state-driven:
+    - { id: S1, text: アカウントがロックされている間、システムはパスワード照合を行わず AUTH_LOCKED を返す }
+exceptions:
+  - { code: AUTH_LOCKED, condition: ロック期間中, message: アカウントがロックされています }
+examples:
+  - { given: 失敗回数=4, when: 再度失敗, then: 失敗回数=5 となりロック開始 }
+  - { given: ロック中, when: 正しいパスワードでログイン, then: AUTH_LOCKED }

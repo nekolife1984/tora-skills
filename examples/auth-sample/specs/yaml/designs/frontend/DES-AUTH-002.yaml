@@ -1,0 +1,29 @@
+id: DES-AUTH-002
+type: design
+level: basic
+title: ログイン画面（フロントエンド基本設計）
+domain: auth
+component: frontend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 67a182b60f84d464
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, frontend]
+links:
+  upstream: [SCR-AUTH-001, IF-AUTH-001]
+  downstream: [TEST-AUTH-003, DEP-AUTH-001]
+description: |
+  ログイン画面のコンポーネント構成と状態管理。
+rationale: |
+  エラーコードの画面メッセージへの変換を呼び出し側の部品に寄せるのは、表示の文言を画面の都合でそろえるためである。
+components:
+  - { name: LoginForm, responsibility: 入力・バリデーション・送信, depends_on: [AuthApiClient] }
+  - { name: AuthApiClient, responsibility: IF-AUTH-001 の呼び出しとエラーコードの画面メッセージへの変換, depends_on: [] }
+tech_stack:
+  - { name: TypeScript, category: 言語, version: '5' }
+  - { name: React, category: フレームワーク, version: '18' }
+decisions: []

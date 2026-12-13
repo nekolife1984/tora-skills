@@ -1,0 +1,32 @@
+id: POL-0003
+type: policy
+title: 変更と廃止の記録
+domain: common
+component: common
+status: draft
+version: 0.1
+owner: <担当>
+created: 2026-11-20
+updated: 2026-11-20
+tags: [starter]
+links:
+  upstream: []
+  downstream: []
+description: |
+  仕様の変更と廃止を、追える形で残すための方針である。
+rationale: |
+  変更の履歴と判断の根拠を追える状態を保ち、監査と引き継ぎに耐えるため。
+scope: プロジェクト全体
+policy: |
+  仕様の変更は、項目のIDを変えずに改訂する。
+  判断を伴う変更は、決定（DEC）に記録する。
+  項目の廃止は削除ではなく状態を deprecated にし、理由を残す。
+exceptions: |
+  なし
+reference: なし
+uses_params: []
+error_codes: []
+log_events: []
+approved_by: null
+approved_at: null
+open_questions: []

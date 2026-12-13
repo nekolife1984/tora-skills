@@ -1,0 +1,30 @@
+id: TEST-AUTH-004
+type: test
+title: デプロイと切り戻しの確認
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 9e3ef19b67503edc
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, test, deployment]
+links:
+  upstream: [DEP-AUTH-001]
+  downstream: []
+description: |
+  DEP-AUTH-001 の昇格の進み方と、異常検知による停止と、切り戻しを確認する。
+rationale: |
+  パイプラインが正常終了することだけでは、停止条件と切り戻しの誤りを検出できないためである。
+target: DEP-AUTH-001
+kind: acceptance
+preconditions: [検証環境と本番の予備環境が用意されている]
+steps:
+  - { action: 自動テストが失敗する版を検証環境へ配置, expected: 昇格が停止し、本番へ進まない }
+  - { action: 正常な版を本番の予備環境へ配置し、エラー率が1%以上になる状態を作る, expected: 向き先の切り替えに進まない }
+  - { action: 向き先を切り替えた後にログインできない障害を発生させ、切り戻しを行う, expected: 旧版でログインが正常に行える }
+automation: not_yet
+code_ref: null

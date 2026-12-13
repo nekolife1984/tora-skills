@@ -1,0 +1,33 @@
+id: STATE-AUTH-001
+type: state
+title: アカウントの状態遷移
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: c6f2459edf9a3154
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: []
+links:
+  upstream: [DATA-USER-001, SPEC-AUTH-002, FLOW-AUTH-001]
+  downstream: [JOB-AUTH-001, TEST-AUTH-006]
+description: |
+  ユーザーアカウントの状態と、その遷移を定める。
+rationale: |
+  ロックの解除は時間の経過と管理者の操作の2通りあり、経路によって失敗回数の扱いが変わると、解除されたのに数え直しが起きるおそれがあるためである。
+entity: DATA-USER-001
+initial_state: 通常
+states: [通常, ロック中]
+transitions:
+  - { from: 通常, to: ロック中, trigger: ログイン失敗が上限に達した, conditions: 連続失敗回数が上限値に達したこと, actions: ロック時刻を記録する }
+  - { from: ロック中, to: 通常, trigger: ロック時間が経過した, conditions: ロック時刻から所定の時間が経過したこと, actions: 失敗回数をリセットする }
+  - { from: ロック中, to: 通常, trigger: 管理者がロックを解除した, conditions: 権限マトリクスで許可されていること, actions: 失敗回数をリセットする }
+invariants:
+  - ロック中のアカウントでは、セッションが新規に開始されないこと
+uses_params: [auth.max_login_attempts, auth.lock_minutes]
+error_codes: []
+open_questions: []

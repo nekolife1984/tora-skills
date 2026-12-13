@@ -1,0 +1,18 @@
+# Tooling configuration for the Python scripts in this repository.
+# The files under skills/tora-project-init/assets/ and examples/ are
+# byte-identical copies of the canonical scripts (the test suite
+# verifies the sync), so they are excluded from lint and type checks.
+
+[tool.ruff]
+exclude = [
+    "skills/tora-project-init/assets",
+    "examples",
+]
+
+[tool.ruff.lint]
+select = ["E4", "E9", "F", "I"]
+
+[tool.mypy]
+python_version = "3.12"
+exclude = "(skills/tora-project-init/assets/|examples/)"
+ignore_missing_imports = true

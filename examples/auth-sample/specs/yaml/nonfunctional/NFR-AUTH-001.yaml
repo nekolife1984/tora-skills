@@ -1,0 +1,24 @@
+id: NFR-AUTH-001
+type: nonfunctional
+title: ログインAPIの応答性能とパスワード保護
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 630685a7741afc25
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-20
+tags: [auth, nfr]
+links:
+  upstream: [REQ-AUTH-001]
+  downstream: [DES-AUTH-001, DEC-0001, OPS-AUTH-001]
+description: |
+  ログインAPIの性能目標と、パスワード保護に関する非機能要件。
+rationale: |
+  ログインは利用者が毎回通る処理で、応答の遅さがそのまま利用体験の悪化につながるため、応答時間に上限を設ける。
+metrics:
+  - { metric: ログインAPI応答時間, threshold: 95パーセンタイルで500ms以下, measurement: 本番相当環境で月次計測 }
+  - { metric: パスワード保存方式, threshold: 平文保存禁止、bcryptによるハッシュのみ, measurement: コードレビューとDEC-0001の確認 }

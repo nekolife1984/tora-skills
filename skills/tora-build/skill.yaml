@@ -1,0 +1,5 @@
+name: "tora_build"
+title: "YAML仕様書のMarkdown生成"
+description: "検証済みのYAML正本から、人間向けの項目別Markdown（正本と同じフォルダ構成）とプロジェクト設定・登録簿のファイルと目次（index.md）を生成する。生成前の検証ゲートでtora-validateの検証を呼び、エラーがあれば何も生成しない。仕様の作成はtora-author、検証自体はtora-validateの仕事である。"
+category: "Work and knowledge"
+include_in_prompt: false

@@ -1,0 +1,30 @@
+id: TEST-AUTH-005
+type: test
+title: 認証DBの復元演習の確認
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: d225320e9cafd2c2
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, test, operation]
+links:
+  upstream: [OPS-AUTH-001]
+  downstream: []
+description: |
+  OPS-AUTH-001 の復元手順どおりに予備環境へ復元し、データの整合性とログインの確認まで行えることを演習で確認する。
+rationale: |
+  復元は手順書があるだけでは不十分で、実際に完了判定まで到達できることを演習で確かめる必要があるためである。
+target: OPS-AUTH-001
+kind: acceptance
+preconditions: [復元可能なバックアップと予備環境が用意されている]
+steps:
+  - { action: 障害発生直前の復元点を選び、予備環境へ復元, expected: 復元がエラーなく完了する }
+  - { action: ユーザー件数と失敗回数のデータを確認, expected: 復元時点の内容と一致する }
+  - { action: 予備環境でログインを試行, expected: 正常にログインできる }
+automation: not_yet
+code_ref: null

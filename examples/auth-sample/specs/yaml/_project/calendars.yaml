@@ -1,0 +1,2 @@
+calendars:
+  - { calendar_id: jp-business, version: "2026", name: 日本の営業日カレンダー（2026年）, holidays: 土日と日本の祝日、年末年始（12月29日〜1月3日）, exceptions: 年度末の3月31日が休日の場合は営業日とする, valid_from: 2026-01-01, valid_to: 2026-12-31 }

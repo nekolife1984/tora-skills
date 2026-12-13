@@ -1,0 +1,3 @@
+systems:
+  - { system_id: auth-web, name: ログイン画面（フロントエンド）, description: 利用者がログイン操作を行う画面, provider: 自社, owner_dept: 開発チーム, contact: 開発チームの問い合わせ窓口, status: 利用中 }
+  - { system_id: auth-api, name: 認証API（バックエンド）, description: ログインの判定とアカウントロックを扱う, provider: 自社, owner_dept: 開発チーム, contact: 開発チームの問い合わせ窓口, status: 利用中 }

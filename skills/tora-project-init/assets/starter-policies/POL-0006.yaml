@@ -1,0 +1,35 @@
+id: POL-0006
+type: policy
+title: テストのRed確認
+domain: common
+component: common
+status: draft
+version: 0.1
+owner: <担当>
+created: 2026-12-11
+updated: 2026-12-11
+tags: [starter]
+links:
+  upstream: []
+  downstream: []
+description: |
+  新規テストが実装前に失敗すること（Red）を確認してから実装に入るための方針である。
+rationale: |
+  実装が無いのに通ってしまうテストは、何も検証していないか、仕様の理解が間違っている疑いがある。
+  合格の証拠だけでは、最初から通るだけの形骸化したテストに気づけないため。
+scope: テストを新規に書く実装全般（新規作成、機能追加、バグ修正）
+policy: |
+  新規テストは、実装を書く前に実行し、失敗すること（Red）を確認してから実装に入る。
+  Redの確認結果は、計画の証拠（evidence）と報告に含める（例: 「Red確認: 実装前に3件失敗、実装後に全件合格」）。
+  実装が無いのに通ってしまうテストは、そのまま進めず、テストか仕様の誤りとして報告して判断を仰ぐ。
+  既存テストへのケース追加では、追加したケースが現行実装で失敗することを確認する。現行実装が既に満たしている場合は、その旨を証拠に明記する。
+exceptions: |
+  実装が先行している場合（リバースエンジニアリング等で後からテストを書く場合）は、Red確認ができないため、その旨を証拠と報告に明記する。
+  テストの性質上、実装前に失敗させられないもの（設定ファイルの存在確認など）は、理由を証拠に明記する。
+reference: なし
+uses_params: []
+error_codes: []
+log_events: []
+approved_by: null
+approved_at: null
+open_questions: []

@@ -1,0 +1,40 @@
+id: DEP-AUTH-001
+type: deployment
+title: 認証サービスのデプロイ
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 827d4bf5da4db670
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, deployment]
+links:
+  upstream: [DES-AUTH-001, DES-AUTH-002]
+  downstream: [TEST-AUTH-004]
+description: |
+  認証サービスの成果物を、開発環境から検証環境、本番環境へ順に昇格させる進め方を定める。
+rationale: |
+  リリースの可否と切り戻しの判断が人によってぶれると、障害のときに誤った判断をしやすくなるためである。
+targets: [認証API（バックエンド）, ログイン画面（フロントエンド）]
+promotion_path: [開発環境, 検証環境, 本番環境]
+env_differences: 検証環境は本番環境と同一の構成とし、データだけサンプルを使う。本番環境だけ、アカウントロックの通知メールを実際に送信する。
+release_strategy: ブルーグリーン方式。新しい版を予備環境に配置し、確認が済んでから向き先を切り替える。
+stages:
+  - { name: 検証環境への配置, description: 新しい版を検証環境へ配置し、自動テストを実行する, gate: 自動テストが全て成功すること }
+  - { name: 本番の予備環境への配置, description: 新しい版を本番の予備環境へ配置し、エラー率を観測する, gate: エラー率が5分間1%未満であること。判定者はリリース担当 }
+  - { name: 向き先の切り替え, description: 利用者の向き先を新しい版へ切り替える, gate: 切り替え後10分間、ログイン成功率が通常時と比べて悪化していないこと }
+rollback:
+  conditions: 切り替え後10分以内にエラー率が1%以上になるか、ログインできない障害が確認された場合
+  steps: 向き先を旧版の環境へ戻す。DBの変更は含まないため、データの巻き戻しは不要である
+  completion: 旧版でログインが正常に行えることを確認する
+rollback_boundary: DBスキーマの変更を伴うリリースでは、マイグレーションの実行後は切り戻しできない。その場合は前進復旧（修正版の再リリース）で対応する。
+uses_params: []
+error_codes: []
+log_events: []
+pending_confirmations:
+  - {what: 本番環境でアカウントロックの通知メールが実際に届くこと, owner: sample-owner, evidence: 本番環境での受信確認の記録, blocks: 本番リリースの完了判定}
+open_questions: []

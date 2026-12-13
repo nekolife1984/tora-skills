@@ -1,0 +1,31 @@
+id: TEST-AUTH-006
+type: test
+title: ジョブと権限と状態遷移の確認
+domain: auth
+component: backend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 2dd9dcaaa4b9deef
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, test]
+links:
+  upstream: [JOB-AUTH-001, JOB-AUTH-002, PERM-AUTH-001, STATE-AUTH-001]
+  downstream: []
+description: |
+  JOB-AUTH-001 の自動解除と、JOB-AUTH-002 の月次集計と、PERM-AUTH-001 の権限の可否と、STATE-AUTH-001 の状態遷移を確認する。
+rationale: |
+  ジョブと権限と状態遷移は画面を介さずに動くため、操作の結果が期待どおりかを直接確かめる必要があるためである。
+target: JOB-AUTH-001
+kind: acceptance
+preconditions: [ロック中のユーザーと、前月分のロック記録が存在する]
+steps:
+  - { action: ロック時間が経過したユーザーを対象に自動解除ジョブを実行, expected: アカウントが通常の状態へ遷移し、ログインできる }
+  - { action: 月次集計ジョブを実行, expected: 前月分のロック件数が集計され、記録と一致する }
+  - { action: 権限のないロールで認証まわりの機能を操作, expected: PERM-AUTH-001 の可否どおりに拒否される }
+  - { action: 許可されていない状態遷移を試行, expected: 遷移が拒否され、状態が変わらない }
+automation: not_yet
+code_ref: null

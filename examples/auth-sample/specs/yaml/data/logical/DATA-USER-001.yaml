@@ -1,0 +1,33 @@
+id: DATA-USER-001
+type: data
+title: ユーザー（論理）
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 5582a4cf2d343b69
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, data]
+links:
+  upstream: [SPEC-AUTH-001, SPEC-AUTH-002]
+  downstream: [DES-AUTH-001, STATE-AUTH-001, OPS-AUTH-001, PDATA-USER-001]
+description: |
+  認証に必要なユーザー情報の論理定義。意味と制約はここで1回だけ定義する。
+rationale: |
+  失敗回数とロック期限をユーザーに紐づけて保持するのは、ログインの試行をまたいでロックの判定を続けるためである。
+fields:
+  - { name: email, type: string, required: true, unique: true, description: ログインIDとして使うメールアドレス }
+  - { name: password_hash, type: string, required: true, unique: false, description: パスワードのハッシュ。平文は保持しない }
+  - { name: failed_count, type: integer, required: true, unique: false, description: 連続ログイン失敗回数 }
+  - { name: locked_until, type: datetime, required: false, unique: false, description: ロック解除日時。未ロック時は null }
+retention: アカウント削除まで
+invariants:
+  - failed_count は0以上であること
+  - locked_until が設定されているのは、failed_count が上限に達しているときだけであること
+authority:
+  system_ref: auth-api
+  write_via_ref: IF-AUTH-001

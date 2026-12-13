@@ -1,0 +1,5 @@
+name: "tora_author"
+title: "YAML仕様書の作成"
+description: "チームや業務で長く使うソフトウェア向けに、要件・機能仕様・画面仕様・設計・テスト仕様などを、IDで連結したYAML正本として作成・改訂する。検証はtora-validate、Markdown生成はtora-buildの仕事である。"
+category: "Work and knowledge"
+include_in_prompt: false

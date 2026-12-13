@@ -1,0 +1,66 @@
+# 共通項目: id はファイル名と一致させる。status は新規作成時は draft とする。
+# links は対向側にも必ず書く。
+id: IF-<DOMAIN>-001
+type: interface
+title: <API名>
+domain: <domain>
+component: common
+status: draft
+version: 0.1
+owner: <担当>
+created: <YYYY-MM-DD>
+updated: <YYYY-MM-DD>
+tags: []
+links:
+  upstream: []
+  downstream: []
+description: |
+  <契約の概要>
+rationale: |
+  <境界を固定する理由>
+kind: api
+protocol: https
+method: POST
+path: </api/v1/...>
+auth: <認証方式>
+request:
+  content_type: application/json
+  fields:
+    - { name: <name>, type: string, required: true }
+response:
+  - { status: 200, body: "<レスポンス>" }
+openapi_ref: null
+participants: []  # 両端のシステム（systems.yaml に登録した system_id と役割。例: { system: <system_id>, role: 呼出元 }）
+completion: <受付と業務確定の意味の違いと、完了の確認方法>
+delivery:  # 配送の保証（任意）
+  sequence: <保証する順序とその単位>
+  duplicates: <重複の扱い>
+  resend: <再送可否。再送できる場合は冪等キーや再送の単位も書く>
+mapping:  # 項目対応（任意。送受信で項目が対応する連携だけ書く）
+  source_ref: <送信側の DATA 項目 ID>
+  target_ref: <受信側の DATA 項目 ID>
+  key_fields: [<照合キー>]
+  conversion: <変換規則>
+  unmatched: <未対応の扱い>
+  multiple: <多重一致の扱い>
+lifecycle:  # 契約の状態と期間（任意。外部契約の版や提供期間がある連携だけ書く）
+  contract_version: <契約バージョン>
+  status: <状態（予定／提供中／廃止予定／廃止）>
+  valid_from: <適用開始日>
+  valid_until: <終了日（任意）>
+  successor_ref: <後継の IF 項目 ID（任意）>
+realtime:  # リアルタイム同期（任意。リアルタイム対戦など、時刻に厳密な同期が要る連携だけ書く）
+  decider: <何を誰が確定するか（確定主体）>
+  tick: <入力・更新がどの tick に属するか（tick の進み方。描画フレームとネットワーク更新周期とは分けて書く）>
+  late_arrival: <対象の tick を過ぎて届いた入力・更新の扱い>
+  resync: <再同期の条件と進め方>
+
+uses_params: []  # 参照する共通パラメータ名（params.yaml に登録した名前）
+error_codes: []  # 関係するエラーコード（errors.yaml に登録したコード）
+log_events: []  # 出力するログイベント（logs.yaml に登録したイベント名）
+metric_events: []  # 発火させる計測イベント（metrics.yaml に登録した名前）
+approved_by: null  # 承認者（ユーザーの承認時に記録する。未承認の間は null）
+approved_at: null  # 承認日 YYYY-MM-DD（ユーザーの承認時に記録する）
+approved_hash: null  # 承認時の意味欄ハッシュ（承認時に approval.py record で記録する。手では書かない）
+open_questions: []  # 未解決の矛盾や質問（あれば書く。approvedのときは空でなければならない）
+pending_confirmations: []  # 仕様は決まっているが実環境でしか確認できないこと（あれば書く。承認は止めない。各要素に what・owner・evidence・blocks を書く）

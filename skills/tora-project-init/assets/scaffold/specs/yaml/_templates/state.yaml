@@ -1,0 +1,35 @@
+# 状態遷移: エンティティの状態と遷移（きっかけ・条件・遷移時の処理）を定める。
+id: STATE-<DOMAIN>-001
+type: state
+title: <エンティティ名>の状態遷移
+domain: <domain>
+component: common
+status: draft
+version: 0.1
+owner: <担当>
+created: <YYYY-MM-DD>
+updated: <YYYY-MM-DD>
+tags: []
+links:
+  upstream: []
+  downstream: []
+description: |
+  <対象の概要>
+rationale: |
+  <状態遷移を一箇所で定める理由>
+entity: <DATA-ID など対象エンティティ>
+initial_state: <初期状態の名前>
+states:
+  - <状態の名前>
+transitions:
+  - { from: <遷移元の状態>, to: <遷移先の状態>, trigger: <きっかけ>, conditions: <条件>, actions: <遷移時の処理> }
+invariants: []  # どの状態でも常に成り立つこと（任意）
+uses_params: []  # 参照する共通パラメータ名（params.yaml に登録した名前）
+error_codes: []  # 関係するエラーコード（errors.yaml に登録したコード）
+log_events: []  # 出力するログイベント（logs.yaml に登録したイベント名）
+metric_events: []  # 発火させる計測イベント（metrics.yaml に登録した名前）
+approved_by: null  # 承認者（ユーザーの承認時に記録する。未承認の間は null）
+approved_at: null  # 承認日 YYYY-MM-DD（ユーザーの承認時に記録する）
+approved_hash: null  # 承認時の意味欄ハッシュ（承認時に approval.py record で記録する。手では書かない）
+open_questions: []  # 未解決の矛盾や質問（あれば書く。approvedのときは空でなければならない）
+pending_confirmations: []  # 仕様は決まっているが実環境でしか確認できないこと（あれば書く。承認は止めない。各要素に what・owner・evidence・blocks を書く）

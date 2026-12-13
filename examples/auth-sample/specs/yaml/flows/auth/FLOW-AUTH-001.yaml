@@ -1,0 +1,34 @@
+id: FLOW-AUTH-001
+type: flow
+title: アカウントロック対応フロー
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 7dc97c3c41ce06dc
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-20
+tags: []
+links:
+  upstream: [REQ-AUTH-002]
+  downstream: [SPEC-AUTH-002, STATE-AUTH-001, PERM-AUTH-001, TEST-AUTH-002]
+summary: ログインの失敗からアカウントのロックと解除までの業務の流れ。
+description: |
+  ログインの失敗から、アカウントのロックと解除までの業務全体の流れを定める。
+rationale: |
+  ロックの対応は画面の中だけで完結せず、通知と解除の依頼が絡むため、担当者と引渡しを含めた流れとして扱う。
+start_condition: 利用者がログインを試行すること
+end_condition: 認証に成功するか、ロックされたアカウントが所定の方法で解除され、通常の状態に戻ること
+stages:
+  - { name: ログイン試行の受付, actor: 利用者, description: IDとパスワードを入力してログインを試行する, handoff: 認証の成否 }
+  - { name: 失敗回数の記録と判定, actor: システム, description: 連続失敗回数を記録し、上限値と比べる, handoff: 上限到達の有無, branches: [{ condition: 上限に達しない, to: 終了 }] }
+  - { name: アカウントのロックと通知, actor: システム, description: 上限に達したらアカウントをロックし、利用者へ通知する, handoff: アカウントがロック中であること }
+  - { name: 解除の受付, actor: 利用者・管理者, description: 利用者はロック時間の経過を待つか、管理者へ解除を依頼する, handoff: 解除の可否 }
+  - { name: ロックの解除, actor: システム・管理者, description: 失敗回数をリセットし、アカウントを通常の状態に戻す, handoff: 再ログインが可能な状態 }
+uses_params: [auth.max_login_attempts, auth.lock_minutes]
+error_codes: []
+log_events: []
+open_questions: []

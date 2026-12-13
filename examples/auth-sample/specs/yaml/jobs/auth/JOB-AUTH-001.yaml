@@ -1,0 +1,35 @@
+id: JOB-AUTH-001
+type: job
+title: 期限切れロックの自動解除ジョブ
+domain: auth
+component: backend
+status: approved
+log_events: [auth.lock_released]
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: f488fe48a5b43f04
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: []
+links:
+  upstream: [SPEC-AUTH-002, STATE-AUTH-001]
+  downstream: [TEST-AUTH-006]
+description: |
+  ロック時間が経過したアカウントを自動で解除する。
+rationale: |
+  利用者が管理者の対応を待たずに、時間経過で自動的に復帰できるようにするため。
+schedule: 1分ごと
+trigger: スケジューラ
+input: ロック中のアカウント
+output: ロックが解除されたアカウント
+idempotency: |
+  解除済みのアカウントには何もしないため、再実行しても結果は変わらない。
+retry: { max_attempts: 3, interval: 1分 }
+failure_handling: |
+  失敗したアカウントは次回の実行で再処理する。全件失敗した場合は運用へ通知する。
+timeout_minutes: 5
+uses_params: [auth.lock_minutes]
+error_codes: []
+open_questions: []

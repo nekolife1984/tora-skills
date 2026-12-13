@@ -1,0 +1,54 @@
+# バッチ・ジョブ: スケジュール、冪等性、リトライ、失敗時の扱いまでを定める。
+id: JOB-<DOMAIN>-001
+type: job
+title: <ジョブ名>
+domain: <domain>
+component: backend
+status: draft
+version: 0.1
+owner: <担当>
+created: <YYYY-MM-DD>
+updated: <YYYY-MM-DD>
+tags: []
+links:
+  upstream: []
+  downstream: []
+description: |
+  <ジョブの概要>
+rationale: |
+  <このジョブが必要な理由>
+schedule: <例：1分ごと、毎日02:00 など>
+calendar_ref:  # 使う営業日カレンダーのID（calendars.yaml に登録したもの。単純な日程だけなら書かない）
+trigger: <スケジューラ／イベント など>
+input: <入力（対象データやファイル）>
+output: <出力・結果>
+idempotency: |
+  <再実行しても結果が変わらない理由。冪等でない場合はその対策>
+retry: { max_attempts: 3, interval: <間隔> }
+failure_handling: |
+  <失敗したときの扱い（再処理、通知、打ち切り）>
+timeout_minutes: <数値>
+target:  # 処理対象（「正当に0件」と「入力未着」を区別できるように書く。到着完了の合図と遅着・訂正の扱いは IF に書く）
+  target_scope: <対象範囲>
+  cutoff: <締め境界（どこまでの入力を今回分とするか）>
+  reprocess_input: <再処理時に使う入力>
+  zero_handling: <対象が0件のときの扱い>
+rerun:  # 再実行（配送・重複排除の保証は IF、結果不明時の照会や手動復旧は OPS に書く）
+  resume_unit: <再開単位>
+  completion: <完了済みと判定する条件>
+  output_handling: <再実行時の出力の扱い>
+completion_check:  # 業務上の完了判定（照合先は SPEC・DATA の項目ID）
+  refs: []
+  criteria: <何を照合するか（件数・金額など）>
+  on_mismatch: <差異や除外行があるときに後続へ渡せるか>
+job_dependencies:  # 先行ジョブと起動条件（業務上の順序だけなら FLOW に書く）
+  - { job_ref: <先行ジョブの項目ID>, wait_for: <どの業務日・処理回を待つか>, condition: <何をもって起動可とするか> }
+uses_params: []  # 参照する共通パラメータ名（params.yaml に登録した名前）
+error_codes: []  # 関係するエラーコード（errors.yaml に登録したコード）
+log_events: []  # 出力するログイベント（logs.yaml に登録したイベント名）
+metric_events: []  # 発火させる計測イベント（metrics.yaml に登録した名前）
+approved_by: null  # 承認者（ユーザーの承認時に記録する。未承認の間は null）
+approved_at: null  # 承認日 YYYY-MM-DD（ユーザーの承認時に記録する）
+approved_hash: null  # 承認時の意味欄ハッシュ（承認時に approval.py record で記録する。手では書かない）
+open_questions: []  # 未解決の矛盾や質問（あれば書く。approvedのときは空でなければならない）
+pending_confirmations: []  # 仕様は決まっているが実環境でしか確認できないこと（あれば書く。承認は止めない。各要素に what・owner・evidence・blocks を書く）

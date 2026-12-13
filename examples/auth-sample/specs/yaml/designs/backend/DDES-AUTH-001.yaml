@@ -1,0 +1,37 @@
+id: DDES-AUTH-001
+type: design
+level: detailed
+title: AuthService.login（詳細設計）
+domain: auth
+component: backend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: dd6ad2b20099d650
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, backend]
+links:
+  upstream: [DES-AUTH-001]
+  downstream: [TEST-AUTH-001, TEST-AUTH-002]
+description: |
+  ログイン処理の手順。ロック判定の順序が仕様の要であるため、詳細設計を残す対象とする。
+rationale: |
+  パスワード照合より先にロックを判定するのは、ロック中の試行に照合の計算コストをかけないためと、正しいパスワードでも成功させないことを保証するためである。
+functions:
+  - name: login
+    args: [{ name: email, type: str }, { name: password, type: str }]
+    returns: AuthResult
+    exceptions: []
+    steps:
+      - email でユーザーを取得する。存在しなければ AUTH_FAILED を返す
+      - locked_until が未来ならパスワード照合をせず AUTH_LOCKED を返す
+      - bcrypt でパスワードを照合する
+      - 一致すれば failed_count を0に戻し ok を返す
+      - 一致しなければ failed_count を1増やす。5に達したら locked_until に現在時刻+30分を設定する
+      - AUTH_FAILED を返す
+classes:
+  - { name: AuthService, responsibility: ログイン処理とロック判定, location: src/auth/login.py }
+  - { name: UnlockJob, responsibility: 期限切れロックの自動解除, location: src/auth/unlock_job.py }

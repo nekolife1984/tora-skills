@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="960" viewBox="0 0 900 960">
+<rect width="900" height="960" fill="#f7f9fb"/>
+<!-- header -->
+<rect x="0" y="0" width="900" height="150" fill="#1f3a5f"/>
+<circle cx="822" cy="26" r="60" fill="#274a75"/>
+<circle cx="862" cy="106" r="38" fill="#2c527f"/>
+<rect x="742" y="46" width="52" height="42" rx="9" fill="#e8833a"/>
+<path d="M754 46 v-10 a14 14 0 0 1 28 0 v10" fill="none" stroke="#e8833a" stroke-width="7"/>
+<circle cx="768" cy="62" r="6" fill="#ffffff"/>
+<rect x="765" y="66" width="6" height="11" fill="#ffffff"/>
+<text x="48" y="66" font-size="32" font-weight="bold" fill="#ffffff" font-family="sans-serif">サンプル認証システム</text>
+<text x="48" y="102" font-size="16" fill="#c9d6e4" font-family="sans-serif">ログインとアカウントロックの仕様を明確にするプロジェクト</text>
+<text x="48" y="128" font-size="12.5" fill="#8fa8c0" font-family="sans-serif">プロジェクトのゴールと要件の全体像</text>
+<!-- 背景 → ゴール -->
+<rect x="40" y="170" width="380" height="120" rx="12" fill="#ffffff"/>
+<text x="64" y="198" font-size="13" font-weight="bold" fill="#e8833a" font-family="sans-serif">背景</text>
+<text x="64" y="228" font-size="15" fill="#22303e" font-family="sans-serif">認証とアカウントロックの仕様が</text>
+<text x="64" y="252" font-size="15" fill="#22303e" font-family="sans-serif">資料ごとに散らばっていた</text>
+<g stroke="#b9c6d2" fill="#eef2f5">
+<rect x="318" y="216" width="34" height="44" transform="rotate(-10 335 238)"/>
+<rect x="336" y="210" width="34" height="44" transform="rotate(4 353 232)"/>
+<rect x="354" y="218" width="34" height="44" transform="rotate(14 371 240)"/>
+</g>
+<polygon points="430,218 458,230 430,242" fill="#e8833a"/>
+<rect x="480" y="170" width="380" height="120" rx="12" fill="#ffffff"/>
+<text x="504" y="198" font-size="13" font-weight="bold" fill="#e8833a" font-family="sans-serif">ゴール</text>
+<text x="504" y="228" font-size="15" fill="#22303e" font-family="sans-serif">仕様を 1 か所に集約し、要件から</text>
+<text x="504" y="252" font-size="15" fill="#22303e" font-family="sans-serif">実装とテストまで辿れる形で明確にする</text>
+<rect x="764" y="204" width="42" height="54" rx="4" fill="#eef4fa" stroke="#1f3a5f" stroke-width="2"/>
+<line x1="772" y1="218" x2="798" y2="218" stroke="#1f3a5f" stroke-width="2"/>
+<line x1="772" y1="228" x2="798" y2="228" stroke="#1f3a5f" stroke-width="2"/>
+<line x1="772" y1="238" x2="790" y2="238" stroke="#1f3a5f" stroke-width="2"/>
+<circle cx="806" cy="256" r="12" fill="#e8833a"/>
+<path d="M800 256 l4 4 l8 -8" fill="none" stroke="#ffffff" stroke-width="2.5"/>
+<!-- 要件 -->
+<text x="40" y="330" font-size="20" font-weight="bold" fill="#1f3a5f" font-family="sans-serif">要件</text>
+<!-- panel A -->
+<rect x="40" y="348" width="400" height="372" rx="12" fill="#ffffff"/>
+<rect x="40" y="348" width="400" height="8" rx="4" fill="#2e8b74"/>
+<circle cx="168" cy="424" r="16" fill="#1f3a5f"/>
+<path d="M144 488 c0 -26 11 -39 24 -39 c13 0 24 13 24 39 z" fill="#1f3a5f"/>
+<line x1="204" y1="452" x2="226" y2="452" stroke="#e8833a" stroke-width="3"/>
+<polygon points="226,446 238,452 226,458" fill="#e8833a"/>
+<rect x="246" y="390" width="62" height="122" rx="4" fill="#dfe7ee" stroke="#1f3a5f" stroke-width="2"/>
+<circle cx="298" cy="454" r="4.5" fill="#e8833a"/>
+<circle cx="330" cy="404" r="9" fill="none" stroke="#e8833a" stroke-width="4"/>
+<line x1="337" y1="411" x2="352" y2="426" stroke="#e8833a" stroke-width="4"/>
+<line x1="347" y1="416" x2="355" y2="414" stroke="#e8833a" stroke-width="4"/>
+<text x="240" y="556" font-size="17" font-weight="bold" fill="#22303e" text-anchor="middle" font-family="sans-serif">メールアドレスとパスワードでログインできる</text>
+<text x="240" y="588" font-size="14" fill="#22303e" text-anchor="middle" font-family="sans-serif">登録済みの利用者は、メールアドレスと</text>
+<text x="240" y="610" font-size="14" fill="#22303e" text-anchor="middle" font-family="sans-serif">パスワードでログインできる</text>
+<rect x="60" y="652" width="360" height="46" rx="8" fill="#f0f4f8"/>
+<text x="240" y="680" font-size="12.5" fill="#5b6b7a" text-anchor="middle" font-family="sans-serif">ねらい: 本人だけがシステムを利用できるようにするため</text>
+<!-- panel B -->
+<rect x="460" y="348" width="400" height="372" rx="12" fill="#ffffff"/>
+<rect x="460" y="348" width="400" height="8" rx="4" fill="#c0392b"/>
+<g stroke="#c0392b" stroke-width="3.5">
+<line x1="584" y1="392" x2="596" y2="404"/><line x1="596" y1="392" x2="584" y2="404"/>
+<line x1="654" y1="380" x2="666" y2="392"/><line x1="666" y1="380" x2="654" y2="392"/>
+<line x1="724" y1="392" x2="736" y2="404"/><line x1="736" y1="392" x2="724" y2="404"/>
+</g>
+<path d="M634 446 v-18 a26 26 0 0 1 52 0 v18" fill="none" stroke="#1f3a5f" stroke-width="7"/>
+<rect x="616" y="446" width="88" height="68" rx="10" fill="#1f3a5f"/>
+<circle cx="660" cy="470" r="7" fill="#ffffff"/>
+<rect x="657" y="474" width="6" height="12" fill="#ffffff"/>
+<text x="660" y="556" font-size="17" font-weight="bold" fill="#22303e" text-anchor="middle" font-family="sans-serif">連続失敗したアカウントを一時的にロックする</text>
+<text x="660" y="588" font-size="14" fill="#22303e" text-anchor="middle" font-family="sans-serif">不正ログインを防ぐため、パスワード入力を</text>
+<text x="660" y="610" font-size="14" fill="#22303e" text-anchor="middle" font-family="sans-serif">連続して失敗したアカウントを一時的にロックする</text>
+<text x="660" y="640" font-size="13" fill="#c0392b" text-anchor="middle" font-family="sans-serif">条件: ロック中も管理者による解除は可能であること</text>
+<rect x="480" y="652" width="360" height="46" rx="8" fill="#f0f4f8"/>
+<text x="660" y="680" font-size="12.5" fill="#5b6b7a" text-anchor="middle" font-family="sans-serif">ねらい: 総当たり攻撃による不正アクセスを抑止するため</text>
+<!-- 対象範囲 -->
+<text x="40" y="766" font-size="20" font-weight="bold" fill="#1f3a5f" font-family="sans-serif">対象範囲</text>
+<g font-family="sans-serif" font-size="14" font-weight="bold">
+<rect x="40" y="784" width="262" height="48" rx="24" fill="#1f3a5f"/>
+<text x="171" y="814" fill="#ffffff" text-anchor="middle">ログイン</text>
+<rect x="319" y="784" width="262" height="48" rx="24" fill="#1f3a5f"/>
+<text x="450" y="814" fill="#ffffff" text-anchor="middle">失敗回数の管理</text>
+<rect x="598" y="784" width="262" height="48" rx="24" fill="#1f3a5f"/>
+<text x="729" y="814" fill="#ffffff" text-anchor="middle">アカウントロックと自動解除</text>
+</g>
+<!-- 対象外 -->
+<rect x="40" y="860" width="820" height="60" rx="10" fill="#eceff2"/>
+<text x="64" y="896" font-size="13.5" font-weight="bold" fill="#5b6b7a" font-family="sans-serif">対象外</text>
+<text x="140" y="896" font-size="13.5" fill="#5b6b7a" font-family="sans-serif">パスワード再発行 ・ 多要素認証 ・ シングルサインオン</text>
+</svg>

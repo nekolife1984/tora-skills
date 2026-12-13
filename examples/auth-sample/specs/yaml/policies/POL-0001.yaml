@@ -1,0 +1,33 @@
+id: POL-0001
+type: policy
+title: 認証情報の取り扱い方針
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 8f54461e5d174ec3
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-20
+tags: []
+links:
+  upstream: [DEC-0001]
+  downstream: []
+description: |
+  認証情報（パスワードとトークン）を、保存と記録の両面でどう扱うかの方針である。
+rationale: |
+  パスワードの平文保存やログへの出力は、一度起きると取り返しがつかないため、個別の判断に委ねずルールとして固定する。
+scope: 認証ドメイン全体（保存、照合、ログ、テストデータ）
+policy: |
+  パスワードは平文で保存しない。
+  認証情報（パスワード、トークン）はログに出力しない。
+  テストデータにも本物の認証情報を使わない。
+exceptions: |
+  なし
+reference: なし
+uses_params: []
+error_codes: []
+log_events: []
+open_questions: []

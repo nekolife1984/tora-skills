@@ -1,0 +1,28 @@
+id: REQ-AUTH-001
+type: requirement
+title: メールアドレスとパスワードでログインできる
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: dac3a18dff95ea34
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-20
+tags: [auth]
+verification_method: test
+summary: 登録済みの利用者がメールアドレスとパスワードでログインできること。
+links:
+  upstream: []
+  downstream: [SPEC-AUTH-001, NFR-AUTH-001]
+description: |
+  登録済みの利用者は、メールアドレスとパスワードでログインできる。
+rationale: |
+  本人だけがシステムを利用できるようにするための基本要件である。
+source: サンプル要件（検証用）
+priority: must
+category: functional
+constraints: []
+acceptance_refs: [SPEC-AUTH-001]

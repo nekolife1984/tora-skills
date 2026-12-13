@@ -1,0 +1,13 @@
+tokens:
+  - name: エラー表示色
+    kind: 色
+    value: "#B3261E"
+    description: エラー表示に使う色
+  - name: 基準文字サイズ
+    kind: 文字
+    value: 16px
+    description: 本文の基準の文字サイズ
+  - name: 画面幅の区切り（小）
+    kind: 画面幅
+    value: 768px
+    description: これ未満の幅では1段組みにする

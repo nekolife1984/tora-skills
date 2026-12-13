@@ -1,0 +1,3 @@
+parameters:
+  - { name: auth.max_login_attempts, value: 5, unit: 回, description: アカウントロックまでの連続ログイン失敗回数 }
+  - { name: auth.lock_minutes, value: 30, unit: 分, description: アカウントロックの継続時間 }

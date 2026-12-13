@@ -1,0 +1,3 @@
+rules:
+  - { from: specification, to: requirement, link_type: satisfies }
+  - { from: screen, to: specification }

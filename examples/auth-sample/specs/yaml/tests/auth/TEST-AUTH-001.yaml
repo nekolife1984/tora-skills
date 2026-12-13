@@ -1,0 +1,34 @@
+id: TEST-AUTH-001
+type: test
+title: ログイン成功と失敗の確認
+domain: auth
+component: backend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 5ce9ef9e0f4d9088
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, test]
+links:
+  upstream: [SPEC-AUTH-001, IF-AUTH-001, DES-AUTH-001, DDES-AUTH-001]
+  downstream: []
+link_types: { SPEC-AUTH-001: verifies }
+description: |
+  SPEC-AUTH-001 の正常系と異常系を確認する。
+rationale: |
+  ログインの失敗には失敗回数の増加という副作用があり、応答だけでは確認できないため、正常系と異常系の両方を確認する。
+target: SPEC-AUTH-001
+kind: acceptance
+preconditions: [登録済みユーザーが存在する]
+steps:
+  - { action: 正しいパスワードでログイン, expected: result=ok }
+  - { action: 誤ったパスワードでログイン, expected: AUTH_FAILED、失敗回数が1増える }
+automation: not_yet
+code_ref: null
+suspect:
+  - item: SPEC-AUTH-001
+    since: 2026-11-21
+    via: ears-pattern-introduction

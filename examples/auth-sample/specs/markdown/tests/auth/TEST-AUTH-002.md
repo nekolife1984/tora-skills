@@ -1,0 +1,67 @@
+---
+id: TEST-AUTH-002
+title: アカウントロックの確認
+type: test
+domain: auth
+component: backend
+status: approved
+version: 1.0
+created: 2026-11-20
+updated: 2026-11-21
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+tags:
+- auth
+- test
+- security
+- tora/test
+upstream:
+- SPEC-AUTH-002
+- DES-AUTH-001
+- DDES-AUTH-001
+- FLOW-AUTH-001
+---
+
+# アカウントロックの確認
+
+> 生成物につき編集禁止。正本は specs/ のYAMLである。
+
+## 目次
+
+- [概要](#概要)
+- [基本情報](#基本情報)
+- [事前条件](#事前条件)
+- [手順](#手順)
+- [関係](#関係)
+
+
+## 概要
+
+[SPEC-AUTH-002](../../specifications/common/auth/SPEC-AUTH-002.md) の[ロック](../../_project/glossary.md)開始とロック中の拒否を確認する。
+
+**理由**: セキュリティ仕様は境界値の確認が要であるためである。
+
+## 基本情報
+| 項目 | 内容 |
+|---|---|
+| 対象 | [SPEC-AUTH-002](../../specifications/common/auth/SPEC-AUTH-002.md) |
+| 種別 | 受け入れ |
+| 自動化 | 未実施 |
+
+## 事前条件
+- 失敗回数=4 のユーザーが存在する
+
+## 手順
+| 行うこと | 期待結果 |
+|---|---|
+| 誤ったパスワードでログイン | AUTH_FAILED、失敗回数=5、ロック開始 |
+| 正しいパスワードでログイン | AUTH_LOCKED |
+
+## 関係
+
+### 上位
+
+- 業務フロー: [アカウントロック対応フロー（FLOW-AUTH-001）](../../flows/auth/FLOW-AUTH-001.md)
+- 機能仕様: [アカウントロックの振る舞い（SPEC-AUTH-002）](../../specifications/common/auth/SPEC-AUTH-002.md)（検証する）
+- 設計: [AuthService.login（詳細設計）（DDES-AUTH-001）](../../designs/backend/DDES-AUTH-001.md)
+- 設計: [認証サービス（バックエンド基本設計）（DES-AUTH-001）](../../designs/backend/DES-AUTH-001.md)

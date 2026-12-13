@@ -1,0 +1,32 @@
+id: POL-0002
+type: policy
+title: 秘密情報と個人情報の取り扱い
+domain: common
+component: common
+status: draft
+version: 0.1
+owner: <担当>
+created: 2026-11-20
+updated: 2026-11-20
+tags: [starter]
+links:
+  upstream: []
+  downstream: []
+description: |
+  秘密情報と個人情報を、保存と記録の両面でどう扱うかの方針である。
+rationale: |
+  漏えいの経路を、仕様と実装の両面から断つため。
+scope: プロジェクト全体（実装、ログ、テストデータ、サンプル、文書）
+policy: |
+  パスワード、トークン、APIキーの秘密情報を、ログ、テストデータ、サンプル、文書に含めない。
+  本物の個人情報を、テストデータとサンプルに使わない。
+  秘密情報を保存する場合は、平文で保存しない。
+exceptions: |
+  公開情報として扱うことが決まっている値は対象外とする。
+reference: なし
+uses_params: []
+error_codes: []
+log_events: []
+approved_by: null
+approved_at: null
+open_questions: []

@@ -1,0 +1,38 @@
+id: OPS-AUTH-001
+type: operation
+title: 認証DBのポイントインタイム復元
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: a429e91d1deea35f
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, operation, restore]
+links:
+  upstream: [DATA-USER-001, DES-AUTH-001, NFR-AUTH-001]
+  downstream: [TEST-AUTH-005]
+description: |
+  障害やデータ破損で認証DBを復元する必要が生じた場合に、バックアップからポイントインタイム復元を行い、業務を再開するまでの対応を定める。
+rationale: |
+  復元の完了をDBの起動だけで判断すると、業務が再開できていない状態で対応を終えてしまうおそれがあるためである。
+targets: [認証DB（ユーザー情報）]
+environments: [本番環境]
+trigger_condition: 認証DBの障害またはデータ破損が確認され、復元が必要と責任者が判断した場合
+responders: 運用担当が実施する。開始と完了を管理者へ通知する
+prerequisites: 自動バックアップが有効で、復元点が選べること。実施には管理者権限が必要である
+steps:
+  - { action: 復元点を選択する, confirm: 障害発生直前の復元点であること }
+  - { action: 予備環境へ復元する, confirm: 復元がエラーなく完了すること }
+  - { action: データの整合性を確認する, confirm: ユーザー件数と失敗回数のデータが復元時点と一致すること }
+  - { action: 本番の向き先を復元したDBへ切り替える, confirm: ログインが正常に行えること }
+escalation: 復元が2時間以内に完了しない場合は、責任者へエスカレーションする
+completion: ログインが正常に行え、ユーザー情報と失敗回数のデータが復元時点と一致することを確認する
+verifiable: true
+uses_params: []
+error_codes: []
+log_events: []
+open_questions: []

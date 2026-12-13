@@ -1,0 +1,32 @@
+id: DATA-AUTH-001
+type: data
+title: ログイン試行（論理）
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 079e1303e10b2ec6
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, data]
+links:
+  upstream: [SPEC-AUTH-002]
+  downstream: [JOB-AUTH-002]
+description: |
+  ログイン試行そのものの記録。ロック判定の元になり、月次集計の元データにもなる。
+rationale: |
+  ユーザー側の失敗回数のカウンタだけでは、試行の履歴と発生傾向が追えないためである。
+fields:
+  - { name: user_ref, type: string, required: true, unique: false, ref: DATA-USER-001, description: 試行した利用者。DATA-USER-001 の email で参照する }
+  - { name: attempted_at, type: datetime, required: true, unique: false, description: 試行日時 }
+  - { name: succeeded, type: boolean, required: true, unique: false, description: 試行が成功したかどうか }
+  - { name: failure_reason, type: string, required: false, unique: false, description: 失敗理由（パスワード不一致・ロック中・利用者不存在）。成功時は null }
+retention: 13か月
+invariants:
+  - succeeded が false のときだけ failure_reason が設定されること
+authority:
+  system_ref: auth-api
+  write_via_ref: IF-AUTH-001

@@ -1,0 +1,53 @@
+# 共通項目: id はファイル名と一致させる。status は新規作成時は draft とする。
+# links は対向側にも必ず書く。
+id: DATA-<ENTITY>-001
+type: data
+title: <エンティティ名>（論理）
+domain: <domain>
+component: common
+status: draft
+version: 0.1
+owner: <担当>
+created: <YYYY-MM-DD>
+updated: <YYYY-MM-DD>
+tags: []
+links:
+  upstream: []
+  downstream: []
+description: |
+  <意味と制約の概要>
+rationale: |
+  <1回だけ定義する理由>
+# fields の制約は、説明文ではなく制約キーで書く（必要なものだけ）。
+# 数値: min / max、文字列: min_length / max_length、形式: pattern（正規表現）。
+# 項目をまたぐ制約など、キーで表せないものは constraint に文章で書く。
+# 項目が別のデータを参照する場合は、その行に ref: <参照先のデータ項目 ID> を書く（任意）。
+# ref は、生成 Markdown の項目表の「参照先」列とデータ関係図に出る。参照先が存在しないと生成でエラーになる。
+fields:
+  - { name: <name>, type: string, required: true, unique: false, description: <説明> }
+layer: logical
+retention: <保持期間>
+invariants: []  # データ全体で常に成り立つこと（任意）
+authority:  # 正本と訂正経路（任意）
+  system_ref: <正本のシステム（systems.yaml の system_id）>
+  write_via_ref: <更新・訂正を受け付ける IF または FLOW の項目 ID（任意）>
+device_storage:  # 端末保存（端末内に保存するデータがある場合に、物理層の項目へ書く。保持期間とは別に書く）
+  migration: <旧版からの直接更新時の移行（対象の旧版と移行の進め方）>
+  restore: <バックアップからの復元時の扱い>
+  erasure: <ログアウト・利用者切替時の消去対象>
+
+table_version: <表の版（この項目が表データの場合に書く。項目自体の version とは別に、表の内容の版を持つ）>
+save_format:  # セーブ形式（セーブデータの形式を版で管理する場合に書く）
+  format_version: <セーブ形式の版>
+  readable_versions: <読める旧版の範囲>
+  written_version: <書き込む版>
+
+uses_params: []  # 参照する共通パラメータ名（params.yaml に登録した名前）
+error_codes: []  # 関係するエラーコード（errors.yaml に登録したコード）
+log_events: []  # 出力するログイベント（logs.yaml に登録したイベント名）
+metric_events: []  # 発火させる計測イベント（metrics.yaml に登録した名前）
+approved_by: null  # 承認者（ユーザーの承認時に記録する。未承認の間は null）
+approved_at: null  # 承認日 YYYY-MM-DD（ユーザーの承認時に記録する）
+approved_hash: null  # 承認時の意味欄ハッシュ（承認時に approval.py record で記録する。手では書かない）
+open_questions: []  # 未解決の矛盾や質問（あれば書く。approvedのときは空でなければならない）
+pending_confirmations: []  # 仕様は決まっているが実環境でしか確認できないこと（あれば書く。承認は止めない。各要素に what・owner・evidence・blocks を書く）

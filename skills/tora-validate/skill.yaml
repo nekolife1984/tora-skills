@@ -1,0 +1,5 @@
+name: "tora_validate"
+title: "YAML仕様書の検証"
+description: "YAML正本の仕様書類を、Schema（全9種）と重複キーとIDリンクとカバレッジで機械検証し、変更の影響範囲も出す。仕様の作成はtora-author、Markdown生成はtora-buildの仕事である。"
+category: "Work and knowledge"
+include_in_prompt: false

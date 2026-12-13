@@ -1,0 +1,5 @@
+name: "tora_router"
+title: "YAML仕様書の入口（振り分け）"
+description: "ユーザーの依頼を受け、内容に応じて tora-project-init / tora-author / tora-validate / tora-build / tora-implement の適切なスキルへ振り分ける入口。このスキル自体は仕様の作成も検証も生成も実装もしない。"
+category: "Work and knowledge"
+include_in_prompt: false

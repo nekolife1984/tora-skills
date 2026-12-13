@@ -1,0 +1,37 @@
+# 共通項目: id はファイル名と一致させる。status は新規作成時は draft とする。
+# links は対向側にも必ず書く。
+id: TEST-<DOMAIN>-001
+type: test
+title: <タイトル>
+domain: <domain>
+component: backend
+status: draft
+version: 0.1
+owner: <担当>
+created: <YYYY-MM-DD>
+updated: <YYYY-MM-DD>
+tags: []
+links:
+  upstream: []
+  downstream: []
+description: |
+  <確認内容の概要>
+rationale: |
+  <この確認が必要な理由>
+target: <SPEC-ID>
+kind: acceptance
+preconditions: []
+steps:
+  - { action: <操作>, expected: <期待結果> }
+automation: not_yet  # not_yet: 未実施 / automated: 自動化済み / not_applicable: 対象外
+code_ref: null
+
+uses_params: []  # 参照する共通パラメータ名（params.yaml に登録した名前）
+error_codes: []  # 関係するエラーコード（errors.yaml に登録したコード）
+log_events: []  # 出力するログイベント（logs.yaml に登録したイベント名）
+metric_events: []  # 発火させる計測イベント（metrics.yaml に登録した名前）
+approved_by: null  # 承認者（ユーザーの承認時に記録する。未承認の間は null）
+approved_at: null  # 承認日 YYYY-MM-DD（ユーザーの承認時に記録する）
+approved_hash: null  # 承認時の意味欄ハッシュ（承認時に approval.py record で記録する。手では書かない）
+open_questions: []  # 未解決の矛盾や質問（あれば書く。approvedのときは空でなければならない）
+pending_confirmations: []  # 仕様は決まっているが実環境でしか確認できないこと（あれば書く。承認は止めない。各要素に what・owner・evidence・blocks を書く）

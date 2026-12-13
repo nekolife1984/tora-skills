@@ -1,0 +1,107 @@
+change:
+  name: lock-policy-review
+  title: アカウントロックの閾値と時間の見直し
+  status: applied
+  created: 2026-11-20
+  reason: |
+    運用で、閾値が低く正規の利用者が入力ミスで頻繁にロックされ、問い合わせが多いことが分かったため。あわせて、ロック時間が短く総当たりへの抑止が弱い点も見直した。
+  reason_kind: operational_learning
+  approved_by: sample-reviewer
+  approved_at: 2026-11-20
+changes:
+  - item: SPEC-AUTH-002
+    kind: modify
+    before: ログイン失敗が3回連続したら10分間アカウントをロックする
+    after: ログイン失敗が5回連続したら30分間アカウントをロックする
+    summary: |
+      ロックの閾値を3回から5回へ、ロック時間を10分から30分へ変更する。
+unchanged:
+  - item: SPEC-AUTH-001
+    criterion: ログインの成否の返し方
+    note: 認証結果の返却形式は変更しない。
+impacts:
+  - item: DATA-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: DATA-USER-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: DES-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: FLOW-AUTH-001
+    direction: upstream
+    hops: 1
+    disposition: unaffected
+  - item: IF-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: JOB-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: JOB-AUTH-002
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: PERM-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: REQ-AUTH-002
+    direction: upstream
+    hops: 1
+    disposition: unaffected
+  - item: STATE-AUTH-001
+    direction: downstream
+    hops: 1
+    disposition: unaffected
+  - item: TEST-AUTH-002
+    direction: downstream
+    hops: 1
+    disposition: follow
+    note: ロックの閾値と時間の変更に合わせて確認ケースを更新した。
+  - item: PDATA-USER-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: DDES-AUTH-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: DEP-AUTH-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: DES-AUTH-002
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: OPS-AUTH-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: TEST-AUTH-001
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: TEST-AUTH-006
+    direction: downstream
+    hops: 2
+    disposition: unaffected
+  - item: TEST-AUTH-003
+    direction: downstream
+    hops: 3
+    disposition: unaffected
+  - item: TEST-AUTH-004
+    direction: downstream
+    hops: 3
+    disposition: unaffected
+  - item: TEST-AUTH-005
+    direction: downstream
+    hops: 3
+    disposition: unaffected

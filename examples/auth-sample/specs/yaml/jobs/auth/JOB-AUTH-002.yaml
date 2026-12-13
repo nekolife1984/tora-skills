@@ -1,0 +1,51 @@
+id: JOB-AUTH-002
+type: job
+title: ロック件数の月次集計ジョブ
+domain: auth
+component: backend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: b8bce0a2f9e6fa9b
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: []
+links:
+  upstream: [SPEC-AUTH-002, DATA-AUTH-001]
+  downstream: [TEST-AUTH-006]
+description: |
+  前月分のアカウントロック件数を集計し、運用の確認用に残す。
+rationale: |
+  ロックの発生傾向を月ごとに把握し、不正アクセスの兆候を見逃さないため。
+job_dependencies:
+  - { job_ref: JOB-AUTH-001, wait_for: 前月分, condition: 前月分のロック自動解除が完了していること }
+schedule: 毎月第1営業日 06:00
+calendar_ref: jp-business
+trigger: スケジューラ
+input: 前月分のロック記録
+output: 月次のロック件数集計
+idempotency: |
+  同じ月の集計は上書きするため、再実行しても結果は変わらない。
+retry: { max_attempts: 3, interval: 1時間 }
+failure_handling: |
+  失敗した場合は運用へ通知し、翌営業日に再実行する。
+timeout_minutes: 30
+target:
+  target_scope: 前月分のアカウントロック記録
+  cutoff: 月末日の23時59分59秒までに記録されたもの
+  reprocess_input: 再処理でも同じ前月分の記録を使う（締め直さない）
+  zero_handling: 記録が0件でも正当な結果として集計を完了する。入力の到着自体が確認できない場合は、未着として失敗扱いにする
+rerun:
+  resume_unit: 対象月のはじめから
+  completion: 対象月の集計が出力済みで、照合が一致していること
+  output_handling: 集計結果は上書きし、旧い出力は残さない
+completion_check:
+  refs: [DATA-USER-001]
+  criteria: 集計した件数を、対象範囲のロック記録の件数と照合する
+  on_mismatch: 差異がある場合は後続へ渡さず、運用へ通知する
+uses_params: []
+error_codes: []
+log_events: [auth.account_locked]
+open_questions: []

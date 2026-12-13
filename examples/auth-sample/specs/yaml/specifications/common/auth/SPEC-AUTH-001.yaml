@@ -1,0 +1,44 @@
+id: SPEC-AUTH-001
+type: specification
+title: ログイン処理の振る舞い
+domain: auth
+component: common
+status: approved
+error_codes: [E-AUTH-001, E-AUTH-002]
+log_events: [auth.login_success, auth.login_failure, auth.account_locked]
+metric_events: [auth.login_succeeded]
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 407d757b363500b3
+version: 1.1
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth]
+verification_method: test
+links:
+  upstream: [REQ-AUTH-001]
+  downstream: [SCR-AUTH-001, IF-AUTH-001, DATA-USER-001, DES-AUTH-001, TEST-AUTH-001, PERM-AUTH-001]
+link_types: { REQ-AUTH-001: satisfies }
+description: |
+  メールアドレスとパスワードを受け取り、認証結果を返す。
+rationale: |
+  成否の理由を区別せずに返すのは、登録済みのアカウントがどれかを外部から推測できないようにするためである。
+preconditions: [アカウントが有効であること]
+postconditions:
+  - ログインに成功したとき、セッションが開始されていること
+  - ログインに失敗したとき、失敗回数が1増えていること
+inputs:
+  - { name: email, type: string, required: true, rule: メール形式 }
+  - { name: password, type: string, required: true, rule: 8文字以上 }
+outputs:
+  - { name: result, type: enum, values: [ok, AUTH_FAILED] }
+rules:
+  event-driven:
+    - { id: E1, text: パスワードが一致したとき、システムはログイン成功（result=ok）を返す }
+  unwanted:
+    - { id: X1, text: パスワードが一致しない場合、システムは失敗回数を1増やす }
+exceptions:
+  - { code: AUTH_FAILED, condition: メールアドレスまたはパスワードが一致しない, message: メールアドレスまたはパスワードが違います }
+examples:
+  - { given: 登録済みユーザー, when: 正しいパスワードでログイン, then: result=ok }

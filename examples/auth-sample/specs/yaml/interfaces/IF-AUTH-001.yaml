@@ -1,0 +1,49 @@
+id: IF-AUTH-001
+type: interface
+title: ログインAPI
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 93802b935d2a2b5a
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, api]
+links:
+  upstream: [SPEC-AUTH-001, SPEC-AUTH-002]
+  downstream: [DES-AUTH-001, DES-AUTH-002, TEST-AUTH-001]
+description: |
+  フロントエンドからバックエンドの認証処理を呼び出すAPI。契約として両者が従う。
+rationale: |
+  成否だけでなくロック状態も応答で区別するのは、画面が利用者への案内を切り替える必要があるためである。
+kind: api
+protocol: https
+method: POST
+path: /api/v1/login
+auth: none
+request:
+  content_type: application/json
+  fields:
+    - { name: email, type: string, required: true }
+    - { name: password, type: string, required: true }
+response:
+  - { status: 200, body: "{ result: ok }" }
+  - { status: 401, body: "{ code: AUTH_FAILED }" }
+  - { status: 423, body: "{ code: AUTH_LOCKED }" }
+openapi_ref: null
+participants:
+  - { system: auth-web, role: 呼出元 }
+  - { system: auth-api, role: 提供先 }
+completion: 応答はログイン判定の結果であり、業務の確定は失敗回数の更新とロック状態の反映が終わった時点とする
+delivery:
+  sequence: 同一ユーザーへのリクエストでも順序は保証しない
+  duplicates: 重複したリクエストは、独立したログイン試行として処理する
+  resend: 応答が届かない場合の再送は利用者の操作に委ねる。再送は新しいログイン試行として扱う
+lifecycle:
+  contract_version: v1
+  status: 提供中
+  valid_from: 2026-11-20
+metric_events: [auth.lock_screen_viewed]

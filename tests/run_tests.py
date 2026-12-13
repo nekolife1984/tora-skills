@@ -1,0 +1,5616 @@
+#!/usr/bin/env python3
+"""Tests for the yaml-spec skills. Run: python3 tests/run_tests.py"""
+import atexit
+import datetime
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+EXAMPLE = REPO / "examples" / "auth-sample"
+SKILLS = REPO / "skills"
+VAL = SKILLS / "tora-validate" / "scripts"
+BLD = SKILLS / "tora-build" / "scripts"
+INIT = SKILLS / "tora-project-init" / "scripts" / "init.py"
+results: list = []
+
+def run(*args):
+    return subprocess.run([sys.executable, *map(str, args)], capture_output=True, text=True)
+
+def check(name, ok, detail=""):
+    results.append((name, ok, detail))
+    print(("PASS" if ok else "FAIL"), name, detail)
+
+tmp = pathlib.Path(tempfile.mkdtemp(dir=REPO / "tests"))
+# Later sections recreate this directory after the first batch removes it.
+atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+try:
+    # 1. example validates clean
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    check("example validate OK", r.returncode == 0 and "0 errors, 0 warnings" in r.stdout, r.stdout.strip().splitlines()[-1] if r.stdout else r.stderr[:200])
+    # 2. broken link is detected
+    ng = tmp / "ng"; shutil.copytree(EXAMPLE, ng, ignore=shutil.ignore_patterns("__pycache__"))
+    p = ng / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    p.write_text(p.read_text(encoding="utf-8").replace("TEST-AUTH-002", "TEST-AUTH-999"), encoding="utf-8")
+    r = run(VAL / "validate.py", ng / "specs")
+    check("broken link detected", r.returncode == 1 and "TEST-AUTH-999" in r.stdout)
+    # 3. build is reproducible against the committed generated files
+    cp = tmp / "cp"; shutil.copytree(EXAMPLE, cp, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", cp / "specs")
+    same = r.returncode == 0 and "POST-BUILD CHECK: OK" in r.stdout
+    if same:
+        _gen_e = EXAMPLE / "specs" / "markdown"
+        _gen_c = cp / "specs" / "markdown"
+        _set_e = {f.relative_to(_gen_e) for f in _gen_e.rglob("*") if f.is_file()}
+        _set_c = {f.relative_to(_gen_c) for f in _gen_c.rglob("*") if f.is_file()}
+        if _set_e != _set_c:
+            same = False; print("  file set diff:", sorted(_set_e ^ _set_c))
+        for f in sorted(_gen_e.rglob("*")):
+            if f.is_file() and (_gen_c / f.relative_to(_gen_e)).read_bytes() != f.read_bytes():
+                same = False; print("  diff:", f.relative_to(EXAMPLE))
+    check("build reproducible", same)
+    # 4. impact lists transitive downstream tests
+    r = run(VAL / "impact.py", EXAMPLE / "specs", "REQ-AUTH-002")
+    check("impact REQ-AUTH-002", r.returncode == 0 and "TEST-AUTH-002" in r.stdout and "SPEC-AUTH-002" in r.stdout)
+    # 5. init creates a project that validates empty, and is idempotent
+    proj = tmp / "proj"
+    r1 = run(INIT, proj, "--name", "demo")
+    v = run(proj / "specs/yaml/tools/validate.py", proj / "specs") if (proj / "specs/yaml/tools/validate.py").exists() else None
+    r2 = run(INIT, proj, "--name", "demo")
+    check("init + empty validate + idempotent",
+          r1.returncode == 0 and v is not None and v.returncode == 0 and "items: 0" in v.stdout
+          and r2.returncode == 0 and "skipped" in r2.stdout,
+          (v.stdout.strip().splitlines()[-1] if v and v.stdout else ""))
+    # 7. schemas for the other five types reject a missing type-specific required field
+    cases = [
+        ("specs/yaml/specifications/frontend/auth/SCR-AUTH-001.yaml", "fields:", "xfields:"),
+        ("specs/yaml/interfaces/IF-AUTH-001.yaml", "method:", "xmethod:"),
+        ("specs/yaml/data/logical/DATA-USER-001.yaml", "fields:", "xfields:"),
+        ("specs/yaml/nonfunctional/NFR-AUTH-001.yaml", "metrics:", "xmetrics:"),
+        ("specs/yaml/decisions/DEC-0001.yaml", "\ndecision: ", "\nxdecision: "),
+    ]
+    all_ok = True
+    for i, (rel, old, new) in enumerate(cases):
+        c = tmp / f"schema{i}"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+        f = c / rel
+        txt = f.read_text(encoding="utf-8")
+        if old not in txt:
+            all_ok = False; print("  case setup failed:", rel); continue
+        f.write_text(txt.replace(old, new, 1), encoding="utf-8")
+        r = run(VAL / "validate.py", c / "specs")
+        if not (r.returncode == 1 and "schema" in r.stdout):
+            all_ok = False; print("  schema case not detected:", rel, r.stdout[-200:])
+    check("schemas for other 5 types reject missing fields", all_ok)
+    # 8. duplicate YAML keys are rejected
+    c = tmp / "dup"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    f = c / "specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    f.write_text(f.read_text(encoding="utf-8") + "\ntitle: duplicate title\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    check("duplicate key detected", r.returncode == 1 and "duplicate key" in r.stdout, r.stdout.strip().splitlines()[-2] if r.stdout else "")
+    # 9. build gate: invalid specs abort the build and leave generated files untouched
+    c = tmp / "gate"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    before: dict = {f.relative_to(c): f.read_bytes() for f in (c / "specs" / "markdown").rglob("*") if f.is_file()}
+    f = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    f.write_text(f.read_text(encoding="utf-8").replace("TEST-AUTH-002", "TEST-AUTH-999"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    after: dict = {f.relative_to(c): f.read_bytes() for f in (c / "specs" / "markdown").rglob("*") if f.is_file()}
+    check("build gate aborts on invalid specs", r.returncode == 1 and "BUILD ABORTED" in r.stdout and before == after)
+    r = run(BLD / "build.py", c / "specs", "--no-validate")
+    check("build --no-validate bypass is explicit", r.returncode == 0 and "validation SKIPPED" in r.stdout)
+    # 10. tora-author finish_check passes on the example and fails on a broken copy
+    FINISH = SKILLS / "tora-author" / "scripts" / "finish_check.py"
+    c = tmp / "finishok"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(FINISH, c / "specs")
+    ok1 = r.returncode == 0 and "AUTHOR CHECK: OK" in r.stdout and "generated docs rebuilt" in r.stdout
+    c = tmp / "finish"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    f = c / "specs/yaml/data/logical/DATA-USER-001.yaml"
+    f.write_text(f.read_text(encoding="utf-8").replace("fields:", "xfields:"), encoding="utf-8")
+    r = run(FINISH, c / "specs")
+    ok2 = r.returncode == 1 and "AUTHOR CHECK: NG" in r.stdout
+    r = run(FINISH, EXAMPLE / "specs", "--no-build")
+    ok3 = r.returncode == 0 and "build skipped by --no-build" in r.stdout
+    check("author finish_check --no-build skips build", ok3)
+    check("author finish_check OK/NG", ok1 and ok2)
+    # 11. post-build check: OK standalone, NG when a generated item file is removed
+    r = run(VAL / "check_generated.py", EXAMPLE / "specs")
+    ok1 = r.returncode == 0 and "POST-BUILD CHECK: OK" in r.stdout
+    c = tmp / "postcheck"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").unlink()
+    r = run(VAL / "check_generated.py", c / "specs")
+    ok2 = r.returncode == 1 and "POST-BUILD CHECK: NG" in r.stdout
+    check("post-build check OK/NG", ok1 and ok2)
+    # 12. impl_check: fixture OK, missing reference NG, unapproved item BLOCKED
+    IMPL = SKILLS / "tora-implement" / "scripts" / "impl_check.py"
+    ROUTER = SKILLS / "tora-router" / "scripts"
+    r = run(IMPL, EXAMPLE / "specs", EXAMPLE / "impl")
+    ok1 = r.returncode == 0 and "IMPL CHECK: OK" in r.stdout
+    c = tmp / "implmiss"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    f = c / "impl/src/auth/login.py"
+    f.write_text(f.read_text(encoding="utf-8").replace("DDES-AUTH-001", "DDES-AUTH-XXX"), encoding="utf-8")
+    r = run(IMPL, c / "specs", c / "impl")
+    ok2 = r.returncode == 1 and "MISSING" in r.stdout and "IMPL CHECK: NG" in r.stdout
+    c = tmp / "implblock"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    f = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    f.write_text(f.read_text(encoding="utf-8").replace("status: approved", "status: draft"), encoding="utf-8")
+    r = run(IMPL, c / "specs", c / "impl")
+    ok3 = r.returncode == 1 and "BLOCKED" in r.stdout
+    check("impl_check OK/missing/blocked", ok1 and ok2 and ok3)
+    # 13. project-defined components are validated; the output does not depend on the profile
+    c = tmp / "generic"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    pj = c / "specs/yaml/_project/project.yaml"
+    pj.write_text(pj.read_text(encoding="utf-8").replace("components: [common, frontend, backend]", "components: [common, batch]").replace("profile: web", "profile: generic"), encoding="utf-8")
+    for f in (c / "specs").rglob("*.yaml"):
+        if "_schemas" in f.parts or "_templates" in f.parts or f.name in ("project.yaml", "glossary.yaml"):
+            continue
+        txt = f.read_text(encoding="utf-8")
+        txt = txt.replace("component: frontend", "component: batch").replace("component: backend", "component: batch")
+        f.write_text(txt, encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0
+    r = run(BLD / "build.py", c / "specs")
+    gen13 = c / "specs" / "markdown"
+    ok2 = r.returncode == 0 and "POST-BUILD CHECK: OK" in r.stdout and (gen13 / "index.md").exists() \
+        and (gen13 / "specifications" / "common" / "auth" / "SPEC-AUTH-001.md").exists() and not list(gen13.glob("01_*.md"))
+    f = next((c / "specs").rglob("SPEC-AUTH-001.yaml"))
+    f.write_text(f.read_text(encoding="utf-8").replace("component: common", "component: web"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "not defined in project.yaml" in r.stdout
+    check("generic profile + project-defined components", ok1 and ok2 and ok3)
+    # 14. plan lifecycle: create order, progress survives refresh, status cross-checks code
+    PLAN = SKILLS / "tora-implement" / "scripts" / "plan.py"
+    c = tmp / "plan"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(PLAN, "create", c / "specs", c / "impl", "auth", "--domain", "auth")
+    plan_md = (c / "specs/yaml/_plans/auth.plan.md").read_text(encoding="utf-8") if (c / "specs/yaml/_plans/auth.plan.md").exists() else ""
+    ok1 = r.returncode == 0 and plan_md.index("SPEC-AUTH-001") < plan_md.index("TEST-AUTH-001")
+    run(PLAN, "mark", c / "specs", "auth", "SPEC-AUTH-001", "done", "--files", "src/auth/login.py", "--evidence", "pytest: all passed")
+    r = run(PLAN, "create", c / "specs", c / "impl", "auth", "--domain", "auth")
+    r2 = run(PLAN, "status", c / "specs", c / "impl", "auth")
+    ok2 = "progress preserved for 1" in r.stdout and "done 1 / total 28" in r2.stdout and "NEXT: FLOW-AUTH-001" in r2.stdout
+    empty = tmp / "emptycode"; empty.mkdir()
+    r = run(PLAN, "status", c / "specs", empty, "auth")
+    ok3 = r.returncode == 1 and "NEEDS ATTENTION" in r.stdout
+    check("plan create/mark/refresh/status", ok1 and ok2 and ok3)
+    # 15. open_questions block approval; vague wording warns but passes
+    c = tmp / "oq"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    f = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    f.write_text(f.read_text(encoding="utf-8") + "\nopen_questions:\n  - ロック時間は30分でよいか\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 1 and "open question" in r.stdout
+    f.write_text(f.read_text(encoding="utf-8").replace("status: approved", "status: draft"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 0 and "open question" in r.stdout
+    f.write_text(f.read_text(encoding="utf-8").replace("アカウントロックの振る舞い", "アカウントロックの振る舞い（速やかに対応）"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 0 and "vague" in r.stdout
+    check("open_questions gate + vague warning", ok1 and ok2 and ok3)
+    # 16. router detect: example state and missing-specs routing
+    r = run(ROUTER / "detect.py", EXAMPLE)
+    ok1 = "specs present, items 28" in r.stdout and "approved 28" in r.stdout
+    empty = tmp / "noproj"; empty.mkdir()
+    r = run(ROUTER / "detect.py", empty)
+    ok2 = "specs missing" in r.stdout and "tora-project-init" in r.stdout
+    check("router detect", ok1 and ok2)
+    # 17. change flows documented and referenced from router/author/implement
+    cf = ROUTER.parent / "references/change-flows.md"
+    ok1 = cf.exists() and all(w in cf.read_text(encoding="utf-8") for w in ("新規作成", "仕様変更", "機能追加", "バグ修正", "切り分け", "廃止", "承認", "導入", "定期点検", "緊急修正"))
+    ok2 = "change-flows.md" in (ROUTER.parent / "SKILL.md").read_text(encoding="utf-8")
+    ok3 = "change-flows" in (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+    ok4 = "change-flows" in (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8")
+    check("change flows documented and linked", ok1 and ok2 and ok3 and ok4)
+    # 49. hand-back guidance: shared guide exists and every skill points at the next action
+    def section(text, heading):
+        i = text.find(heading)
+        if i < 0:
+            return ""
+        rest = text[i + len(heading):]
+        cut = len(rest)
+        for j, line in enumerate(rest.splitlines(keepends=True)):
+            if j > 0 and line.startswith("#"):
+                cut = sum(len(x) for x in rest.splitlines(keepends=True)[:j])
+                break
+        return rest[:cut]
+    hg = ROUTER.parent / "references/handback-guide.md"
+    ok1 = hg.exists() and all(w in hg.read_text(encoding="utf-8") for w in ("結果と状態", "ユーザーに必要な判断", "次のアクション", "承認依頼"))
+    hsecs = (("tora-router", "結果を集めて伝える"), ("tora-project-init", "### 4. 報告する"),
+             ("tora-validate", "## 完了時の案内"), ("tora-build", "### 5. 報告する"),
+             ("tora-implement", "### 6. 終了チェックと報告"))
+    ok2 = all("次のアクション" in section((SKILLS / f"{name}/SKILL.md").read_text(encoding="utf-8"), head) for name, head in hsecs)
+    atext = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+    ok3 = "handback-guide" in section(atext, "### 8. 承認を依頼する（必須）")
+    ok4 = 0 <= atext.find("承認を依頼する") < atext.find("### 9. 報告する")
+    ok5 = "次のアクション" in section(atext, "### 9. 報告する")
+    check("hand-back guidance", ok1 and ok2 and ok3 and ok4 and ok5)
+    # 18. single-folder layout: init puts everything under specs/
+    proj2 = tmp / "onefolder"
+    r = run(INIT, proj2, "--name", "demo")
+    ok = (r.returncode == 0
+          and (proj2 / "specs/yaml/tools/validate.py").exists()
+          and (proj2 / "specs/yaml/tools/build.py").exists()
+          and (proj2 / "specs/markdown").is_dir()
+          and (proj2 / "specs/yaml/_plans").is_dir()
+          and not (proj2 / "tools").exists()
+          and not (proj2 / "generated").exists()
+          and not (proj2 / "plans").exists())
+    check("single-folder layout under specs/", ok)
+    # 19. physical data + file interface: validate, schema enum, generated files
+    c = tmp / "phys"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    phys_dir = c / "specs/yaml/data/physical"; phys_dir.mkdir(parents=True, exist_ok=True)
+    (phys_dir / "PDATA-USER-001.yaml").write_text(
+        "id: PDATA-USER-001\ntype: data\ntitle: usersテーブル（物理）\ndomain: auth\ncomponent: backend\n"
+        "status: draft\nversion: 0.1\nowner: test\ncreated: 2026-11-20\nupdated: 2026-11-20\ntags: []\n"
+        "links:\n  upstream: [DATA-USER-001]\n  downstream: []\ndescription: usersテーブルの物理定義\n"
+        "rationale: 論理データを物理化するため\nlayer: physical\ntable: users\nengine: PostgreSQL\n"
+        "fields:\n  - { name: id, column: id, physical_type: bigint, primary_key: true, required: true }\n"
+        "indexes:\n  - { name: idx_users_email, columns: [email], unique: true }\nretention: 退会後1年\n",
+        encoding="utf-8")
+    lf = c / "specs/yaml/data/logical/DATA-USER-001.yaml"
+    lf.write_text(lf.read_text(encoding="utf-8").replace("downstream: [DES-AUTH-001]", "downstream: [DES-AUTH-001, PDATA-USER-001]"), encoding="utf-8")
+    (c / "specs/yaml/interfaces/IF-AUTH-002.yaml").write_text(
+        "id: IF-AUTH-002\ntype: interface\ntitle: ユーザー連携ファイル\ndomain: auth\ncomponent: common\n"
+        "status: draft\nversion: 0.1\nowner: test\ncreated: 2026-11-20\nupdated: 2026-11-20\ntags: []\n"
+        "links:\n  upstream: []\n  downstream: []\ndescription: 日次で出力する連携ファイル\n"
+        "rationale: 外部システムとの契約のため\nkind: file\ndirection: output\nformat: csv\nencoding: UTF-8\n"
+        "delimiter: \",\"\nline_ending: LF\nheader: true\ntrailer: false\n"
+        "file_name_pattern: users_YYYYMMDD.csv\nlocation: SFTP /outgoing\ntiming: 日次バッチ後\n"
+        "records:\n  - { name: id, position: 1, length: 10, type: string, required: true }\n",
+        encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0
+    r = run(BLD / "build.py", c / "specs")
+    gen19 = c / "specs/markdown"
+    ok2 = r.returncode == 0 and (gen19 / "data/physical/PDATA-USER-001.md").exists() and (gen19 / "interfaces/IF-AUTH-002.md").exists()
+    bad = phys_dir / "PDATA-USER-001.yaml"
+    bad.write_text(bad.read_text(encoding="utf-8").replace("layer: physical", "layer: bogus"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1
+    check("physical data + file interface", ok1 and ok2 and ok3)
+    # 20. approval record: approved without record fails; stale record on draft warns
+    c = tmp / "appr"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    f = c / "specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    f.write_text(f.read_text(encoding="utf-8").replace("approved_by: sample-reviewer\n", ""), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 1 and "approval record" in r.stdout
+    f.write_text(f.read_text(encoding="utf-8").replace("approved_by:", "approved_by:").replace("status: approved", "status: draft"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 0 and "approval record" in r.stdout
+    check("approval record gate", ok1 and ok2)
+    # 21. permission type + params registry: schema, reference checks, placement
+    c = tmp / "perm"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    gen21 = c / "specs/markdown"
+    params21 = (gen21 / "_project/params.md").read_text(encoding="utf-8") if (gen21 / "_project/params.md").exists() else ""
+    ok1 = r.returncode == 0 and (gen21 / "permissions/auth/PERM-AUTH-001.md").exists() and params21.startswith("# 共通パラメータ\n") and "auth.lock_minutes" in params21
+    pf = c / "specs/yaml/permissions/auth/PERM-AUTH-001.yaml"
+    pf.write_text(pf.read_text(encoding="utf-8").replace("matrix:", "xmatrix:"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "schema" in r.stdout
+    s2 = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    s2.write_text(s2.read_text(encoding="utf-8").replace("auth.lock_minutes", "auth.unknown_param"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "unknown parameter" in r.stdout
+    check("permission type + params registry", ok1 and ok2 and ok3)
+    # 22. state type + job type + errors registry
+    c = tmp / "statejob"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    gen22 = c / "specs/markdown"
+    errors22 = (gen22 / "_project/errors.md").read_text(encoding="utf-8") if (gen22 / "_project/errors.md").exists() else ""
+    ok1 = r.returncode == 0 and (gen22 / "states/auth/STATE-AUTH-001.md").exists() and errors22.startswith("# エラーコード一覧\n") and (gen22 / "jobs/auth/JOB-AUTH-001.md").exists()
+    sf = c / "specs/yaml/states/auth/STATE-AUTH-001.yaml"
+    sf.write_text(sf.read_text(encoding="utf-8").replace("to: 通常, trigger: 管理者", "to: 存在しない状態, trigger: 管理者"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "not in states" in r.stdout
+    s1 = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    s1.write_text(s1.read_text(encoding="utf-8").replace("E-AUTH-002", "E-AUTH-999"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "unknown code" in r.stdout
+    jf = c / "specs/yaml/jobs/auth/JOB-AUTH-001.yaml"
+    jf.write_text(jf.read_text(encoding="utf-8").replace("schedule:", "xschedule:"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 1 and "schema" in r.stdout
+    proj = tmp / "init3"; run(INIT, proj)
+    ok5 = (proj / "specs/yaml/_project/errors.yaml").exists() and not (proj / "specs/yaml/states").exists() and not (proj / "specs/yaml/jobs").exists()
+    check("state + job types and errors registry", ok1 and ok2 and ok3 and ok4 and ok5)
+    # 23. log registry: reference checks and the _project table
+    c = tmp / "logs"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    logs23p = c / "specs/markdown/_project/logs.md"
+    logs23 = logs23p.read_text(encoding="utf-8") if logs23p.exists() else ""
+    ok1 = r.returncode == 0 and logs23.startswith("# ログ一覧\n") and "auth.login_success" in logs23
+    s1 = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    s1.write_text(s1.read_text(encoding="utf-8").replace("auth.login_success", "auth.unknown_event"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "unknown event" in r.stdout
+    proj = tmp / "init4"; run(INIT, proj)
+    ok3 = (proj / "specs/yaml/_project/logs.yaml").exists()
+    check("log registry", ok1 and ok2 and ok3)
+    # 24. design tech_stack field: rendered and schema-checked
+    c = tmp / "stack"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    des24p = c / "specs/markdown/designs/backend/DES-AUTH-001.md"
+    des24 = des24p.read_text(encoding="utf-8") if des24p.exists() else ""
+    ok1 = r.returncode == 0 and "技術スタック" in des24 and "PostgreSQL" in des24
+    df = c / "specs/yaml/designs/backend/DES-AUTH-001.yaml"
+    txt = df.read_text(encoding="utf-8")
+    block = "tech_stack:\n  - { name: Python, category: 言語, version: '3.12' }\n  - { name: PostgreSQL, category: データベース, version: '15' }"
+    df.write_text(txt.replace(block, "tech_stack: notalist"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "schema" in r.stdout
+    check("design tech_stack field", ok1 and ok2)
+    # 27. design layout fields: directories/layers/classes render and validate
+    c = tmp / "layout"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    ddes27p = c / "specs/markdown/designs/backend/DDES-AUTH-001.md"
+    ddes27 = ddes27p.read_text(encoding="utf-8") if ddes27p.exists() else ""
+    des27p = c / "specs/markdown/designs/backend/DES-AUTH-001.md"
+    des27 = des27p.read_text(encoding="utf-8") if des27p.exists() else ""
+    ok1 = r.returncode == 0 and "フォルダ構成" in des27 and "クラス構成" in ddes27 and "AuthService" in ddes27
+    df = c / "specs/yaml/designs/backend/DDES-AUTH-001.yaml"
+    _blk = "classes:\n  - { name: AuthService, responsibility: ログイン処理とロック判定, location: src/auth/login.py }\n  - { name: UnlockJob, responsibility: 期限切れロックの自動解除, location: src/auth/unlock_job.py }"
+    df.write_text(df.read_text(encoding="utf-8").replace(_blk, "classes: notalist"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "schema" in r.stdout
+    check("design layout fields", ok1 and ok2)
+    # 28. policy type: standing rules with approval
+    c = tmp / "policy"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    pol28p = c / "specs/markdown/policies/POL-0001.md"
+    ok1 = r.returncode == 0 and pol28p.exists() and "id: POL-0001" in pol28p.read_text(encoding="utf-8")
+    pf = c / "specs/yaml/policies/POL-0001.yaml"
+    _blk = pf.read_text(encoding="utf-8")
+    pf.write_text(_blk.replace("policy: |", "xpolicy: |"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "schema" in r.stdout
+    check("policy type", ok1 and ok2)
+    # 50. evidence records: semantic-check locations use the fixed notation and are verified
+    EVDIR = SKILLS / "tora-implement" / "scripts"
+    evrep = (EXAMPLE / "specs/yaml/_plans/auth-semantic-check.md").read_text(encoding="utf-8")
+    ok1 = "根拠箇所" in evrep and "src/auth/login.py: login()" in evrep and "src/auth/unlock_job.py: run_unlock_job()" in evrep
+    r = run(EVDIR / "evidence_check.py", EXAMPLE / "specs", EXAMPLE / "impl")
+    ok2 = r.returncode == 0 and "EVIDENCE CHECK: OK" in r.stdout and "conditions: 5" in r.stdout and "locations checked: 6" in r.stdout
+    c = tmp / "evidence"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    lf = c / "impl/src/auth/login.py"
+    lforig = lf.read_text(encoding="utf-8")
+    lf.write_text(lforig.replace("def login", "def sign_in"), encoding="utf-8")
+    r = run(EVDIR / "evidence_check.py", c / "specs", c / "impl")
+    ok3 = r.returncode == 1 and "EVIDENCE CHECK: NG" in r.stdout
+    lf.write_text(lforig, encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture-semantic-check.md").write_text(
+        "# 意味的チェック: fixture\n\n| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C1 | 充足 | （なし） | 根拠なし |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture2-semantic-check.md").write_text(
+        "# 意味的チェック: fixture2\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C2 | 充足 |\n\n"
+        "| 条件 | 判定 | 根拠 | 備考 |\n|---|---|---|---|\n| C3 | 充足 | どこか | |\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n"
+        "| C4 | 部分的 | src/auth/login.py: password() | 引数名だけ |\n"
+        "| C5 | 部分的 | src/auth/login.py:login() | 空白なし |\n"
+        "| C6 | 部分的 | ../outside.py: f() | 範囲外 |\n"
+        "| C7 | 充足 | src/auth/login.py: login() |\n"
+        "| C8 | 部分的 | src/auth/login.py: Missing.login() | 修飾名違い |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture3-semantic-check.md").write_text(
+        "# 意味的チェック: fixture3\n\n"
+        "  | 条件 | 判定 | 根拠 | 備考 |\n  |---|---|---|---|\n  | C9 | 充足 | どこか | |\n\n"
+        "| 条件数 | 判定内訳 |\n|---|---|\n| 5 | 充足 5 |\n", encoding="utf-8")
+    (c / "impl/src/auth/stringy.py").write_text('S = """\ndef phantom():\n    pass\n"""\n', encoding="utf-8")
+    (c / "impl/src/auth/cond.py").write_text("if True:\n    def conditional_fn():\n        return 1\n", encoding="utf-8")
+    (c / "impl/src/auth/methods.py").write_text("class Auth:\n    def method_only(self):\n        return 1\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture4-semantic-check.md").write_text(
+        "# 意味的チェック: fixture4\n\n| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n"
+        "| C10 | 部分的 | src/auth/login.py: login();src/auth/unlock_job.py: run_unlock_job() | 区切りの空白なし |\n"
+        "| C11 | 部分的 | src/auth/stringy.py: phantom() | 文字列内のdef |\n"
+        "| C12 | 部分的 | src/auth/login.py: login() ||\n"
+        "| C13 | 部分的 | src/auth/login.py: login() | 備考 ||\n"
+        "| C14 | 部分的 | src/auth/methods.py: method_only() | メソッドを裸名で |\n"
+        "| C15 | 部分的 | src/auth/methods.py: Auth.method_only() | 修飾名 |\n"
+        "| C16 | 部分的 | src/auth/cond.py: conditional_fn() | 条件分岐内 |\n"
+        "| C18 | 部分的 | src/auth/login.py: login() | A\\|B |\n"
+        "| C19 | 部分的 | src/auth/exc.py: fallback_fn() | except節内 |\n"
+        "| C20 | 部分的 | src/auth/bom.py: bom_fn() | BOM付き |\n"
+        "| C21 | 部分的 | src/auth/\x00x.py: f() | NULパス |\n"
+        "| C23 | 部分的 | src/auth/../auth/login.py: login() | ドットドット |\n"
+        "| C24 | 部分的 | src/auth/uni.py: 認証() | 日本語の関数名 |\n"
+        "| C26 | 部分的 | src/auth/escape.py: login() | シンボリックリンクで外へ |\n"
+        "| C31 | 部分的 | src/auth/a\\|b.py: piped() | パイプ入りファイル名 |\n"
+        "| C54 | 部分的 | src/auth/service.ts: AuthService.login() | TypeScriptのメソッド |\n"
+        "| C55 | 部分的 | src/auth/api.ts: $fetch() | ドル名 |\n"
+        "| C56 | 部分的 | src/auth/api.ts: fetch() | ドルなし誤記 |\n", encoding="utf-8")
+    (c / "impl/src/auth/escape.py").symlink_to(EXAMPLE / "impl/src/auth/login.py")
+    (c / "impl/src/auth/uni.py").write_text("def 認証():\n    return 1\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture7-semantic-check.md").write_text(
+        "# 意味的チェック: fixture7\n\n"
+        "条件 | 判定 | 根拠箇所 | 備考\n--- | --- | --- | ---\n"
+        "C27\nC28 | 充足 | （なし） | 後続行\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture8-semantic-check.md").write_text(
+        "# 意味的チェック: fixture8\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n"
+        "| C29 | **充足** | （なし） | 装飾つき |\n"
+        "| C30 | 充足済 | （なし） | 未知の区分 |\n\n"
+        "条件 | 判定 | 根拠箇所 | 備考\n--- | --- | --- | ---\n"
+        "#1 | 充足 | （なし） | 条件名がシャープ始まり\n", encoding="utf-8")
+    (c / "impl/src/auth/a|b.py").write_text("def piped():\n    return 1\n", encoding="utf-8")
+    (c / "impl/src/auth/service.ts").write_text("class AuthService {\n  login() { return 1; }\n}\n", encoding="utf-8")
+    (c / "impl/src/auth/api.ts").write_text("export function $fetch() { return 1; }\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture9-semantic-check.md").write_text(
+        "# 意味的チェック: fixture9\n\n```\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C32 | 不明 | （なし） | 書式例 |\n```\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture10-semantic-check.md").write_text(
+        "# 意味的チェック: fixture10\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C33 | 部分的 | src/auth/login.py: login() | 正常な表 |\n\n"
+        "| 条件 | 判定結果 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C34 | 充足 | （なし） | 見出し誤記 |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture11-semantic-check.md").write_text(
+        "# 意味的チェック: fixture11\n\n~~~~\n```\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C35 | 不明 | （なし） | 例 |\n~~~~\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture12-semantic-check.md").write_text(
+        "# 意味的チェック: fixture12\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 根拠箇所 |\n|---|---|---|---|\n"
+        "| C36 | 部分的 | src/auth/login.py: login() | src/auth/nope.py: f() |\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n|  | 不明 | （なし） | 条件なし |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture13-semantic-check.md").write_text(
+        "# 意味的チェック: fixture13\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C37 | 部分的 | src/auth/login.py: login() | 正常な表 |\n\n"
+        "```例```\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C38 | 充足 | （なし） | フェンス誤認で漏らさない |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture14-semantic-check.md").write_text(
+        "# 意味的チェック: fixture14\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture15-semantic-check.md").write_text(
+        "# 意味的チェック: fixture15\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C39 | 部分的 | src/auth/login.py: login() | 正常な表 |\n\n"
+        "    ~~~\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C40 | 充足 | （なし） | 字下げフェンスで漏らさない |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture16-semantic-check.md").write_text(
+        "# 意味的チェック: fixture16\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n| C41 | 部分的 | src/auth/login.py: login() | 区切り行なし |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture17-semantic-check.md").write_text(
+        "# 意味的チェック: fixture17\n\n"
+        "| 条件 | 判定 | 根拠箇所 |\n|---|---|---|\n| C42 | 部分的 | src/auth/login.py: login() |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture18-semantic-check.md").write_text(
+        "# 意味的チェック: fixture18\n\n"
+        "    | 条件 | 判定 | 根拠箇所 | 備考 |\n    |---|---|---|---|\n    | C43 | 不明 | （なし） | 字下げコード例 |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture19-semantic-check.md").write_text(
+        "# 意味的チェック: fixture19\n\n<!--\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C44 | 不明 | （なし） | コメント内の例 |\n\n-->\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture20-semantic-check.md").write_text(
+        "# 意味的チェック: fixture20\n\n```\n\t```\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C45 | 不明 | （なし） | 例 |\n```\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture21-semantic-check.md").write_text(
+        "# 意味的チェック: fixture21\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n"
+        "| C46 | 部分的 | src/auth/login.py: login() | 正常 |\n"
+        "| C47 | 部分的 | src/auth/login.py: login() | <!-- メモ --> |\n"
+        "| C48 | 充足 | （なし） | コメント行の後 |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture22-semantic-check.md").write_text(
+        "# 意味的チェック: fixture22\n\n<!--\n~~~\n-->\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C49 | 充足 | （なし） | コメント後の表 |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture23-semantic-check.md").write_text(
+        "# 意味的チェック: fixture23\n\n    <!-- 例\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C50 | 充足 | （なし） | 字下げコードの後 |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture24-semantic-check.md").write_text(
+        "# 意味的チェック: fixture24\n\n<!-- A | B\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C51 | 不明 | （なし） | コメント内の例 |\n-->\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture25-semantic-check.md").write_text(
+        "# 意味的チェック: fixture25\n\n# 書式例\n"
+        "    | 条件 | 判定 | 根拠箇所 | 備考 |\n    |---|---|---|---|\n    | C52 | 不明 | （なし） | 見出し直後の字下げ例 |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture26-semantic-check.md").write_text(
+        "# 意味的チェック: fixture26\n\n"
+        "| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C53 | 部分的 | src/auth/login.py: login() | 正常な表 |\n\n"
+        "| 項目 | 説明 |\n|---|---|\n| 判定 | レビュー結果 |\n", encoding="utf-8")
+    (c / "specs/yaml/_plans/fixture6-semantic-check.md").write_text(
+        "# 意味的チェック: fixture6\n\n"
+        "| 条件 | 判定結果 | 根拠箇所 | 備考 |\n|---|---|---|---|\n| C25 | 充足 | （なし） | 見出し誤記 |\n", encoding="utf-8")
+    (c / "impl/src/auth/exc.py").write_text("try:\n    pass\nexcept ImportError:\n    def fallback_fn():\n        return 2\n", encoding="utf-8")
+    (c / "impl/src/auth/bom.py").write_bytes(b"\xef\xbb\xbfdef bom_fn():\n    return 3\n")
+    (c / "specs/yaml/_plans/fixture5-semantic-check.md").write_text(
+        "# 意味的チェック: fixture5\n\n"
+        "条件 | 判定 | 根拠箇所 | 備考\n--- | --- | --- | ---\n"
+        "C17 | 充足 | （なし） | 外側のパイプなし\n", encoding="utf-8")
+    r = run(EVDIR / "evidence_check.py", c / "specs", c / "impl")
+    ok4 = (r.returncode == 1 and "Traceback" not in r.stderr
+        and "C1: 充足なのに根拠箇所がありません" in r.stdout
+        and "C2: セルの数が見出しと一致しません" in r.stdout
+        and "fixture2-semantic-check.md: 根拠箇所の列がありません" in r.stdout
+        and "C4: 関数が見つかりません: src/auth/login.py: password()" in r.stdout
+        and "C5: 根拠箇所の記法が違います" in r.stdout
+        and "C6: 根拠箇所に「..」は使えません" in r.stdout
+        and "C7: セルの数が見出しと一致しません" in r.stdout
+        and "C8: 関数が見つかりません: src/auth/login.py: Missing.login()" in r.stdout
+        and "fixture3-semantic-check.md: 根拠箇所の列がありません" in r.stdout
+        and "C10: 根拠箇所の記法が違います" in r.stdout
+        and "C11: 関数が見つかりません: src/auth/stringy.py: phantom()" in r.stdout
+        and "C12" not in r.stdout
+        and "C13: セルの数が見出しと一致しません" in r.stdout
+        and "C14: 関数が見つかりません: src/auth/methods.py: method_only()" in r.stdout
+        and "C15" not in r.stdout
+        and "conditional_fn" not in r.stdout
+        and "C17: 充足なのに根拠箇所がありません" in r.stdout
+        and "C18" not in r.stdout
+        and "fallback_fn" not in r.stdout
+        and "bom_fn" not in r.stdout
+        and "C21: 根拠箇所のパスを解決できません" in r.stdout
+        and "C23: 根拠箇所に「..」は使えません" in r.stdout
+        and "認証" not in r.stdout
+        and "fixture6-semantic-check.md: 条件表が見つかりません" in r.stdout
+        and "C26: 根拠箇所がコードの場所の外を指しています" in r.stdout)
+    ok8 = ("fixture24-semantic-check.md: 条件表が見つかりません" in r.stdout
+        and "fixture25-semantic-check.md: 条件表が見つかりません" in r.stdout
+        and "fixture26" not in r.stdout
+        and "C48: 充足なのに根拠箇所がありません" in r.stdout
+        and "C47" not in r.stdout
+        and "C49: 充足なのに根拠箇所がありません" in r.stdout
+        and "C50: 充足なのに根拠箇所がありません" in r.stdout
+        and "fixture18-semantic-check.md: 条件表が見つかりません" in r.stdout
+        and "fixture19-semantic-check.md: 条件表が見つかりません" in r.stdout
+        and "fixture20-semantic-check.md: 条件表が見つかりません" in r.stdout
+        and "C40: 充足なのに根拠箇所がありません" in r.stdout
+        and "fixture16-semantic-check.md: 条件表に区切り行がありません" in r.stdout
+        and "fixture17-semantic-check.md: 備考の列がありません" in r.stdout
+        and "C38: 充足なのに根拠箇所がありません" in r.stdout
+        and "fixture14-semantic-check.md: 条件表にデータ行がありません" in r.stdout
+        and "fixture11-semantic-check.md: 条件表が見つかりません" in r.stdout
+        and "fixture12-semantic-check.md: 見出しの列が重複しています" in r.stdout
+        and "fixture12-semantic-check.md: 条件のセルが空です" in r.stdout
+        and "fixture10-semantic-check.md: 条件表の見出しが様式と違います" in r.stdout
+        and "fixture9-semantic-check.md: 条件表が見つかりません" in r.stdout
+        and "C31" not in r.stdout and "piped" not in r.stdout and "C54" not in r.stdout and "AuthService" not in r.stdout
+        and "C55" not in r.stdout and "C56: 関数が見つかりません: src/auth/api.ts: fetch()" in r.stdout)
+    ok7 = ("C27: セルの数が見出しと一致しません" in r.stdout and "C28: 充足なのに根拠箇所がありません" in r.stdout
+        and "C29: 判定は 充足・部分的・未充足・不明 のいずれかで書いてください" in r.stdout
+        and "C30: 判定は 充足・部分的・未充足・不明 のいずれかで書いてください" in r.stdout
+        and "#1: 充足なのに根拠箇所がありません" in r.stdout)
+    es = tmp / "evidence2"; (es / "specs/yaml/_plans").mkdir(parents=True)
+    (es / "specs/yaml/_plans/only-semantic-check.md").write_text(
+        "# 意味的チェック: only\n\n| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n"
+        "| C22 | 部分的 | src/auth/login.py: login() | 正常な行 |\n||\n", encoding="utf-8")
+    r = run(EVDIR / "evidence_check.py", es / "specs", c / "impl")
+    ok6 = r.returncode == 1 and "セルの数が見出しと一致しません" in r.stdout
+    r = run(EVDIR / "evidence_check.py", EXAMPLE / "specs", EXAMPLE / "impl", "extra")
+    ok5 = r.returncode == 1 and "EVIDENCE CHECK: NG" in r.stdout
+    r = run(EVDIR / "evidence_check.py", EXAMPLE / "specs")
+    ok5 = ok5 and r.returncode == 1 and "EVIDENCE CHECK: NG" in r.stdout
+    es3 = tmp / "evidence3"; (es3 / "specs/yaml").mkdir(parents=True)
+    r = run(EVDIR / "evidence_check.py", es3 / "specs", EXAMPLE / "impl")
+    ok9 = r.returncode == 1 and "対象の意味的チェックレポートがありません" in r.stdout
+    es4 = tmp / "evidence4"; (es4 / "specs/yaml/_plans").mkdir(parents=True)
+    (es4 / "specs/yaml/_plans/positive-semantic-check.md").write_text(
+        "# 意味的チェック: positive\n\n| 条件 | 判定 | 根拠箇所 | 備考 |\n|---|---|---|---|\n"
+        "| P1 | 充足 | src/auth/login.py: login() | 正常 |\n"
+        "| P2 | 充足 | src/auth/methods.py: Auth.method_only() | 修飾名 |\n"
+        "| P3 | 部分的 | src/auth/login.py: login() | A\\|B |\n", encoding="utf-8")
+    r = run(EVDIR / "evidence_check.py", es4 / "specs", c / "impl")
+    ok10 = r.returncode == 0 and "EVIDENCE CHECK: OK" in r.stdout and "conditions: 3" in r.stdout and "locations checked: 3" in r.stdout
+    check("evidence records", ok1 and ok2 and ok10)
+    check("evidence check negatives", ok3 and ok4)
+    check("evidence check args", ok5 and ok9)
+    check("evidence check broken rows", ok6 and ok7 and ok8)
+    # 29. semantic check prep: material pack resolves registries and code candidates
+    IMPLDIR = SKILLS / "tora-implement" / "scripts"
+    r = run(IMPLDIR / "semantic_prep.py", EXAMPLE / "specs", EXAMPLE / "impl", "SPEC-AUTH-002")
+    ok1 = r.returncode == 0 and "auth.max_login_attempts" in r.stdout and "E-AUTH-003" in r.stdout and "login.py" in r.stdout and "TEST-AUTH-002" in r.stdout and "POL-0001" in r.stdout
+    r = run(IMPLDIR / "semantic_prep.py", EXAMPLE / "specs", EXAMPLE / "impl", "SPEC-NOPE-999")
+    ok2 = r.returncode == 1 and "UNKNOWN" in r.stdout
+    check("semantic prep", ok1 and ok2)
+    # 32. starter policies: selected ones deploy as approved; unselected do not deploy
+    import datetime as _dt32
+    sp = tmp / "starter"
+    r = run(INIT, sp, "--with-starter-policies", "--approved-by", "tester")
+    pdir = sp / "specs/yaml/policies"
+    files = sorted(f.name for f in pdir.glob("POL-*.yaml"))
+    ok1 = r.returncode == 0 and files == ["POL-0001.yaml", "POL-0002.yaml", "POL-0003.yaml", "POL-0004.yaml", "POL-0005.yaml", "POL-0006.yaml"]
+    pol1 = (pdir / "POL-0001.yaml").read_text(encoding="utf-8")
+    ok2 = "status: approved" in pol1 and "approved_by: tester" in pol1 and f"approved_at: {_dt32.date.today().isoformat()}" in pol1
+    r = run(VAL / "validate.py", sp / "specs")
+    ok3 = r.returncode == 0
+    sp2 = tmp / "nostarter"
+    run(INIT, sp2)
+    ok4 = not list((sp2 / "specs/yaml/policies").glob("POL-*.yaml"))
+    sp3 = tmp / "starter-subset"
+    r = run(INIT, sp3, "--starter-policies", "POL-0002,POL-0005", "--approved-by", "tester")
+    ok5 = r.returncode == 0 and sorted(f.name for f in (sp3 / "specs/yaml/policies").glob("POL-*.yaml")) == ["POL-0002.yaml", "POL-0005.yaml"]
+    sp4 = tmp / "starter-unknown"
+    r = run(INIT, sp4, "--starter-policies", "POL-9999", "--approved-by", "tester")
+    ok6 = r.returncode != 0 and "POL-9999" in (r.stdout + r.stderr)
+    sp5 = tmp / "starter-noapprover"
+    r = run(INIT, sp5, "--with-starter-policies")
+    ok7 = r.returncode != 0 and not list((sp5 / "specs/yaml/policies").glob("POL-*.yaml"))
+    pol2 = (sp3 / "specs/yaml/policies/POL-0002.yaml").read_text(encoding="utf-8")
+    r = run(VAL / "validate.py", sp3 / "specs")
+    ok8 = "status: approved" in pol2 and "approved_by: tester" in pol2 and r.returncode == 0
+    sp6 = tmp / "starter-both"
+    r = run(INIT, sp6, "--with-starter-policies", "--starter-policies", "POL-0001", "--approved-by", "tester")
+    ok9 = r.returncode != 0 and not (sp6 / "specs").exists()
+    check("starter policies", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9)
+    # 33. init creates only structural folders; item folders grow on demand
+    mp = tmp / "minimal"
+    run(INIT, mp)
+    src = mp / "specs/yaml"
+    item_dirs = ["requirements", "specifications", "designs", "data", "interfaces",
+                 "nonfunctional", "decisions", "tests", "permissions", "states", "jobs", "policies"]
+    ok1 = all(not (src / d).exists() for d in item_dirs)
+    ok2 = (src / "tools").is_dir() and (mp / "specs/markdown").is_dir()
+    tpl = (src / "_templates/requirement.yaml").read_text(encoding="utf-8")
+    (src / "requirements").mkdir(parents=True)
+    (src / "requirements/REQ-DEMO-001.yaml").write_text(
+        tpl.replace("REQ-<DOMAIN>-001", "REQ-DEMO-001").replace("<domain>", "demo"), encoding="utf-8")
+    r = run(VAL / "validate.py", mp / "specs")
+    ok3 = r.returncode == 0 and "items: 1" in r.stdout
+    check("init minimal + on-demand folders", ok1 and ok2 and ok3)
+    # 34. project files live in _project only; the legacy root location is not read
+    pj = tmp / "projfiles"
+    run(INIT, pj)
+    ok1 = (pj / "specs/yaml/_project/project.yaml").exists() and (pj / "specs/yaml/_project/glossary.yaml").exists() \
+        and (pj / "specs/yaml/tools/requirements.txt").exists() and not (pj / "specs/yaml/project.yaml").exists()
+    lg = tmp / "legacy"; shutil.copytree(EXAMPLE, lg, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml"):
+        shutil.move(str(lg / "specs/yaml/_project" / name), str(lg / "specs/yaml" / name))
+    r = run(BLD / "build.py", lg / "specs")
+    ok2 = r.returncode == 0 and not (lg / "specs/markdown/_project/params.md").exists()
+    check("project files in _project (no legacy compat)", ok1 and ok2)
+    # 35. the pre-split flat layout is rejected with a clear error
+    fl = tmp / "flat"; shutil.copytree(EXAMPLE, fl, ignore=shutil.ignore_patterns("__pycache__"))
+    for child in list((fl / "specs/yaml").iterdir()):
+        shutil.move(str(child), str(fl / "specs" / child.name))
+    (fl / "specs/yaml").rmdir()
+    r = run(VAL / "validate.py", fl / "specs")
+    ok1 = r.returncode == 1 and "split layout" in r.stdout
+    r = run(BLD / "build.py", fl / "specs")
+    ok2 = r.returncode == 1 and "split layout" in r.stdout
+    check("flat layout rejected", ok1 and ok2)
+    # 36. impl_check: the specs tree is not evidence; IDs match as whole tokens
+    IMPL = SKILLS / "tora-implement" / "scripts"
+    r = run(IMPL / "impl_check.py", EXAMPLE / "specs", EXAMPLE / "impl")
+    ok1 = r.returncode == 0 and "IMPL CHECK: OK" in r.stdout
+    r = run(IMPL / "impl_check.py", EXAMPLE / "specs", EXAMPLE / "specs")
+    ok2 = r.returncode == 1 and "MISSING" in r.stdout
+    cd = tmp / "codex36"; cd.mkdir()
+    (cd / "a.py").write_text("# SPEC-AUTH-0011 only\n", encoding="utf-8")
+    r = run(IMPL / "impl_check.py", EXAMPLE / "specs", cd, "SPEC-AUTH-001")
+    ok3 = r.returncode == 1 and "MISSING" in r.stdout
+    check("impl_check evidence rules", ok1 and ok2 and ok3)
+    # 37. build is atomic on failure: a failed build leaves the previous output untouched
+    c = tmp / "atomic"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    sf = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    sf.write_text(sf.read_text(encoding="utf-8").replace("component: common", "component: frontend"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    ok1 = r.returncode == 0 and (c / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").exists()
+    before = {str(f.relative_to(c)): f.read_bytes() for f in (c / "specs/markdown").rglob("*") if f.is_file()}
+    lf = c / "specs/yaml/specifications/frontend/auth/SCR-AUTH-001.yaml"
+    lf.write_text(lf.read_text(encoding="utf-8").replace("assets/layout-login.svg", "assets/no-such-layout.svg"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs", "--no-validate")
+    after = {str(f.relative_to(c)): f.read_bytes() for f in (c / "specs/markdown").rglob("*") if f.is_file()}
+    ok2 = r.returncode == 1 and "ERROR" in r.stdout and before == after
+    check("build atomicity", ok1 and ok2)
+    # 38. approved requirement coverage: REQ->TEST fails, REQ->SCR->TEST passes
+    c = tmp / "covfail"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    rq = c / "specs/yaml/requirements/auth/REQ-AUTH-002.yaml"
+    rq.write_text(rq.read_text(encoding="utf-8").replace("downstream: [SPEC-AUTH-002, FLOW-AUTH-001]", "downstream: [TEST-AUTH-002]"), encoding="utf-8")
+    sp = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    sp.write_text(sp.read_text(encoding="utf-8").replace("upstream: [REQ-AUTH-002, FLOW-AUTH-001]", "upstream: []"), encoding="utf-8")
+    te = c / "specs/yaml/tests/auth/TEST-AUTH-002.yaml"
+    te.write_text(te.read_text(encoding="utf-8").replace("upstream: [SPEC-AUTH-002,", "upstream: [REQ-AUTH-002, SPEC-AUTH-002,"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "REQ-AUTH-002: approved requirement has no downstream specification" in r.stdout
+    rc38 = run(VAL / "checkup.py", c / "specs")
+    seg38 = rc38.stdout.split("## 下流の仕様が未作成の承認済み要件", 1)[-1].split("## ", 1)[0] if "## 下流の仕様が未作成の承認済み要件" in rc38.stdout else ""
+    ok3 = "REQ-AUTH-002" in seg38 and "REQ-AUTH-001" not in seg38
+    c = tmp / "covok"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    rq = c / "specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    rq.write_text(rq.read_text(encoding="utf-8").replace("downstream: [SPEC-AUTH-001, NFR-AUTH-001]", "downstream: [SCR-AUTH-001, NFR-AUTH-001]"), encoding="utf-8")
+    sp = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    sp.write_text(sp.read_text(encoding="utf-8").replace("upstream: [REQ-AUTH-001]", "upstream: []"), encoding="utf-8")
+    scf = next((c / "specs/yaml").rglob("SCR-AUTH-001.yaml"))
+    scf.write_text(scf.read_text(encoding="utf-8").replace("upstream: [SPEC-AUTH-001]", "upstream: [SPEC-AUTH-001, REQ-AUTH-001]"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 0
+    check("requirement coverage rule", ok1 and ok2 and ok3)
+    # 39. a broken registry is an error in validate and aborts build
+    c = tmp / "badreg"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    ef = c / "specs/yaml/_project/errors.yaml"
+    ef.write_text(ef.read_text(encoding="utf-8") + "\n  - broken: [\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 1 and "errors.yaml" in r.stdout
+    before = {f.name: f.read_bytes() for f in (c / "specs/markdown").glob("*") if f.is_file()}
+    r = run(BLD / "build.py", c / "specs", "--no-validate")
+    after = {f.name: f.read_bytes() for f in (c / "specs/markdown").glob("*") if f.is_file()}
+    ok2 = r.returncode == 1 and "errors.yaml" in r.stdout and before == after
+    c = tmp / "badreg2"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    pf = c / "specs/yaml/_project/params.yaml"
+    pf.write_text(pf.read_text(encoding="utf-8").replace(", value: 5,", ","), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "params.yaml" in r.stdout and "missing required key 'value'" in r.stdout
+    check("broken registry is an error", ok1 and ok2 and ok3)
+    # 40. check_generated: an extra item file and a lost index link are caught
+    c = tmp / "duphead"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    extra40 = c / "specs/markdown/specifications/common/auth/SPEC-AUTH-001-COPY.md"
+    extra40.write_text((c / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8"), encoding="utf-8")
+    r = run(VAL / "check_generated.py", c / "specs")
+    ok1 = r.returncode == 1 and "no source item" in r.stdout
+    c = tmp / "tracerow"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    idx40 = c / "specs/markdown/index.md"
+    idx40.write_text("\n".join(l for l in idx40.read_text(encoding="utf-8").splitlines() if "REQ-AUTH-001" not in l) + "\n", encoding="utf-8")
+    r = run(VAL / "check_generated.py", c / "specs")
+    ok2 = r.returncode == 1 and "REQ-AUTH-001" in r.stdout and "not linked from index.md" in r.stdout
+    check("check_generated strictness", ok1 and ok2)
+    # 48. item loading keys on specs-relative paths: a parent folder named tools changes nothing
+    rproj = tmp / "tools" / "proj"; rproj.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(EXAMPLE, rproj, ignore=shutil.ignore_patterns("__pycache__"))
+    rv = run(VAL / "validate.py", rproj / "specs")
+    rb = run(BLD / "build.py", rproj / "specs")
+    ok1 = rv.returncode == 0 and "items: 28" in rv.stdout
+    ok2 = rb.returncode == 0 and any(l.startswith("items written: 28") for l in rb.stdout.splitlines())
+    check("relative-path item loading", ok1 and ok2)
+    # 41. validate reports malformed structures instead of crashing
+    base = "id: {iid}\ntype: {typ}\ntitle: malformed\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 1\nowner: test\ncreated: 2026-11-20\nupdated: 2026-11-20\n{extra}description: malformed\nrationale: malformed\n"
+    mcases = []
+    c = tmp / "badid"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/requirements/auth/REQ-AUTH-011.yaml").write_text(base.format(iid="[REQ-AUTH-011]", typ="requirement", extra="links: {up: [], down: []}\n".replace("up: [], down: []", "upstream: [], downstream: []")), encoding="utf-8")
+    mcases.append((c, "id must be a string"))
+    c = tmp / "badlinks"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/requirements/auth/REQ-AUTH-009.yaml").write_text(base.format(iid="REQ-AUTH-009", typ="requirement", extra="links: [foo]\n"), encoding="utf-8")
+    mcases.append((c, "schema"))
+    c = tmp / "badtype"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/requirements/auth/REQ-AUTH-010.yaml").write_text(base.format(iid="REQ-AUTH-010", typ="widget", extra="links: {}\n"), encoding="utf-8")
+    mcases.append((c, "unknown type"))
+    ok = True
+    for c, marker in mcases:
+        r = run(VAL / "validate.py", c / "specs")
+        ok = ok and r.returncode == 1 and "RESULT: NG" in r.stdout and marker in r.stdout and "Traceback" not in r.stderr
+    check("validate survives malformed items", ok)
+    # 46. checkup report: per-section expectations, malformed inputs, init deployment
+    def _sections(text):
+        out = {}
+        for chunk in ("\n" + text).split("\n## "):
+            if chunk.strip():
+                out[chunk.split("\n", 1)[0].strip()] = chunk
+        return out
+    r = run(VAL / "checkup.py", EXAMPLE / "specs")
+    secs = _sections(r.stdout)
+    ok1 = r.returncode == 0 and "| 承認済み | 28 |" in secs.get("状態別の件数", "") and "| 合計 | 28 |" in secs.get("状態別の件数", "")
+    ok2 = "（該当なし）" in secs.get("長く止まっている項目", "") and "（該当なし）" in secs.get("未解決の確認事項がある項目", "") \
+        and all(x in secs.get("承認済みで下流のない項目", "") for x in ("POL-0001", "TEST-AUTH-001", "TEST-AUTH-006")) \
+        and "JOB-AUTH-001" not in secs.get("承認済みで下流のない項目", "") and "PERM-AUTH-001" not in secs.get("承認済みで下流のない項目", "") \
+        and secs.get("参照されていない登録簿", "").count("（なし）") == 7 and "（該当なし）" in secs.get("廃止済みの項目", "")
+    c = tmp / "checkup"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    rf = c / "specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    rf.write_text(rf.read_text(encoding="utf-8").replace("status: approved", "status: draft").replace("updated: 2026-11-20", "updated: 2020-01-01")
+                  + "\nopen_questions:\n  - 確認が終わっていない\n", encoding="utf-8")
+    pf = c / "specs/yaml/policies/POL-0001.yaml"
+    pf.write_text(pf.read_text(encoding="utf-8").replace("status: approved", "status: deprecated"), encoding="utf-8")
+    (c / "specs/yaml/requirements/auth/REQ-AUTH-099.yaml").write_text(
+        "id: REQ-AUTH-099\ntype: requirement\ntitle: 型の壊れた項目\ndomain: auth\ncomponent: common\n"
+        "status: [draft]\nversion: 1\nowner: test\ncreated: 2026-11-20\nupdated: 2026-11-20\n"
+        "links: [x]\ndescription: malformed\nrationale: malformed\n", encoding="utf-8")
+    (c / "specs/yaml/requirements/auth/REQ-AUTH-098.yaml").write_text("id: [broken\n", encoding="utf-8")
+    prm = c / "specs/yaml/_project/params.yaml"
+    prm.write_text(prm.read_text(encoding="utf-8") + "  - { name: auth.unused_param, value: 1, unit: 回, description: 未参照の確認用 }\n", encoding="utf-8")
+    dup_src = (c / "specs/yaml/requirements/auth/REQ-AUTH-002.yaml").read_text(encoding="utf-8")
+    (c / "specs/yaml/requirements/auth/REQ-AUTH-097.yaml").write_text(dup_src, encoding="utf-8")
+    (c / "specs/yaml/requirements/auth/REQ-AUTH-096.yaml").write_text("id: 123\ntitle: IDが数値の項目\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    secs = _sections(r.stdout)
+    ok3 = r.returncode == 0 and "REQ-AUTH-001" in secs.get("長く止まっている項目", "") and "2020-01-01" in secs.get("長く止まっている項目", "") \
+        and "確認が終わっていない" in secs.get("未解決の確認事項がある項目", "") and "POL-0001" in secs.get("廃止済みの項目", "") \
+        and "| 下書き | 1 |" in secs.get("状態別の件数", "") and "| 承認済み | 26 |" in secs.get("状態別の件数", "") and "| 合計 | 29 |" in secs.get("状態別の件数", "")
+    ok4 = "（不明）" in secs.get("状態別の件数", "") and "REQ-AUTH-098" in secs.get("集計から除いたファイル", "") \
+        and "REQ-AUTH-096" in secs.get("集計から除いたファイル", "") and "REQ-AUTH-002.yaml" in secs.get("集計から除いたファイル", "") \
+        and "auth.unused_param" in secs.get("参照されていない登録簿", "") and "未参照の判定は不完全" in secs.get("参照されていない登録簿", "")
+    r = run(EXAMPLE / "specs/yaml/tools/checkup.py", "--stale-days", "7")
+    ok5 = r.returncode == 0 and "停滞の目安: 7日" in r.stdout and "項目数: 28" in r.stdout
+    proj = tmp / "init6"; run(INIT, proj)
+    ok6 = (proj / "specs/yaml/tools/checkup.py").exists()
+    r = run(proj / "specs/yaml/tools/checkup.py", proj / "specs")
+    ok6 = ok6 and r.returncode == 0 and "項目数: 0" in r.stdout and _sections(r.stdout).get("参照されていない登録簿", "").count("（登録値なし）") == 7
+    c = tmp / "checkup3"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/_project/params.yaml").write_text("parameters: {}\n", encoding="utf-8")
+    ef = c / "specs/yaml/_project/errors.yaml"
+    ef.write_text(ef.read_text(encoding="utf-8") + "\n  - broken: [\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    reg_secs = {}
+    for chunk in ("\n" + _sections(r.stdout).get("参照されていない登録簿", "")).split("\n### "):
+        if chunk.strip():
+            reg_secs[chunk.split("\n", 1)[0].strip()] = chunk
+    ok7 = r.returncode == 0 and "未参照を確定できない" in reg_secs.get("共通パラメータ", "") and "未参照を確定できない" in reg_secs.get("エラーコード", "")
+    check("checkup report", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+    # 42. finish_check finds sibling tools by owner when the project has none deployed
+    c = tmp / "notools"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    for f in (c / "specs/yaml/tools").glob("*.py"):
+        f.unlink()
+    r = run(SKILLS / "tora-author" / "scripts" / "finish_check.py", c / "specs")
+    ok = r.returncode == 0 and "AUTHOR CHECK: OK" in r.stdout and "generated docs rebuilt" in r.stdout
+    check("finish_check sibling lookup by owner", ok)
+    # 43. the type lists agree everywhere: init prefixes, schemas, skill docs
+    import yaml as _yaml
+    proj = tmp / "typesproj"
+    run(INIT, proj)
+    _types = _yaml.safe_load((proj / "specs/yaml/_project/project.yaml").read_text(encoding="utf-8"))["id_rules"]["types"]
+    ok1 = set(_types) == {"REQ", "SPEC", "FLOW", "SCR", "IF", "DATA", "PDATA", "NFR", "PERM", "STATE", "JOB", "DEP", "OPS", "DES", "DDES", "DEC", "TEST", "POL"}
+    _schemas = {f.name.split(".")[0] for f in (SKILLS / "tora-project-init" / "assets/scaffold/specs/yaml/_schemas").glob("*.schema.json")}
+    ok2 = _schemas == {"requirement", "specification", "flow", "screen", "interface", "data", "nonfunctional", "permission", "state", "job", "deployment", "operation", "design", "decision", "test", "policy",
+                       "registry-glossary", "registry-params", "registry-errors", "registry-logs", "registry-systems", "registry-metrics", "registry-calendars", "registry-design", "project"}
+    ok3 = "全16種" in (SKILLS / "tora-validate" / "SKILL.md").read_text(encoding="utf-8")
+    check("type lists consistent", ok1 and ok2 and ok3)
+    # 44. field labels are type-aware at the item top level; nested keys keep global labels
+    c = tmp / "labels"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    scf = next((c / "specs/yaml").rglob("SCR-AUTH-001.yaml"))
+    scf.write_text(scf.read_text(encoding="utf-8").replace(
+        "- { on: ok, to: ダッシュボード画面 }",
+        "- { on: ok, to: ダッシュボード画面, actions: 通知を送る }"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    gen44 = c / "specs/markdown"
+    scr44 = (gen44 / "specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8").splitlines()
+    state44 = (gen44 / "states/auth/STATE-AUTH-001.md").read_text(encoding="utf-8").splitlines()
+    pol44 = (gen44 / "policies/POL-0001.md").read_text(encoding="utf-8").splitlines()
+    spec44 = (gen44 / "specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8").splitlines()
+    ok1 = r.returncode == 0 and "## 画面遷移" in scr44 and "## 操作" in scr44 and "## 状態遷移" not in scr44
+    ok2 = any("遷移時の処理: 通知を送る" in line for line in scr44)
+    ok3 = "## 状態遷移" in state44
+    ok4 = "| 例外 | なし |" in pol44 and "## 例外処理" not in pol44
+    ok5 = "## 例外処理" in spec44
+    check("type-aware field labels", ok1 and ok2 and ok3 and ok4 and ok5)
+    # 47. test kind value renders in Japanese; interface kind values are unchanged
+    kc = tmp / "kindlabels"; shutil.copytree(EXAMPLE, kc, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", kc / "specs")
+    gen47 = kc / "specs/markdown"
+    kfe = (gen47 / "tests/frontend/TEST-AUTH-003.md").read_text(encoding="utf-8")
+    kbe = (gen47 / "tests/auth/TEST-AUTH-001.md").read_text(encoding="utf-8")
+    ksy = (gen47 / "interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = r.returncode == 0 and "| 種別 | 受け入れ |" in kfe and "| 種別 | 受け入れ |" in kbe
+    ok2 = "| 種別 | acceptance |" not in kfe and "| 種別 | acceptance |" not in kbe
+    ok3 = "| 種別 | API |" in ksy
+    (kc / "specs/yaml/interfaces/IF-AUTH-002.yaml").write_text(
+        "id: IF-AUTH-002\ntype: interface\ntitle: ユーザー連携ファイル\ndomain: auth\ncomponent: common\n"
+        "status: draft\nversion: 0.1\nowner: test\ncreated: 2026-11-20\nupdated: 2026-11-20\ntags: []\n"
+        "links:\n  upstream: []\n  downstream: []\ndescription: 日次で出力する連携ファイル\n"
+        "rationale: 外部システムとの契約のため\nkind: file\ndirection: output\nformat: csv\nencoding: UTF-8\n"
+        "delimiter: \",\"\nline_ending: LF\nheader: true\ntrailer: false\n"
+        "file_name_pattern: users_YYYYMMDD.csv\nlocation: SFTP /outgoing\ntiming: 日次バッチ後\n"
+        "records:\n  - { name: id, position: 1, length: 10, type: string, required: true }\n",
+        encoding="utf-8")
+    r = run(BLD / "build.py", kc / "specs")
+    ksy = (kc / "specs/markdown/interfaces/IF-AUTH-002.md").read_text(encoding="utf-8")
+    ok4 = r.returncode == 0 and "| 種別 | ファイル |" in ksy
+    check("test kind value label", ok1 and ok2 and ok3 and ok4)
+    # 6. scaffold assets stay in sync with the canonical skills
+    sync = True
+    for name, canon in (("validate.py", VAL), ("impact.py", VAL), ("check_generated.py", VAL), ("checkup.py", VAL), ("suspect.py", VAL), ("approval.py", VAL), ("proposal_impact.py", VAL), ("proposal_conflicts.py", VAL), ("build.py", BLD), ("context.py", BLD), ("build_html.py", BLD)):
+        if (SKILLS / "tora-project-init/assets/scaffold/specs/yaml/tools" / name).read_bytes() != (canon / name).read_bytes():
+            sync = False; print("  tool out of sync:", name)
+        if (EXAMPLE / "specs/yaml/tools" / name).read_bytes() != (canon / name).read_bytes():
+            sync = False; print("  example tool out of sync:", name)
+    for f in (SKILLS / "tora-author/templates").glob("*.yaml"):
+        if (SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_templates" / f.name).read_bytes() != f.read_bytes():
+            sync = False; print("  template out of sync:", f.name)
+    check("scaffold assets in sync", sync)
+    # 51. install script: deploy, check, restore, prune
+    inst_target = tmp / "inst-target"
+    r = run(REPO / "install.py", "--target", inst_target)
+    ok_i1 = r.returncode == 0 and "INSTALL: OK" in r.stdout and (inst_target / "tora-implement" / "scripts" / "evidence_check.py").is_file()
+    r = run(REPO / "install.py", "--target", inst_target, "--check")
+    ok_i2 = r.returncode == 0 and "INSTALL CHECK: OK" in r.stdout
+    victim = inst_target / "tora-router" / "SKILL.md"
+    victim.write_text("tampered\n", encoding="utf-8")
+    (inst_target / "tora-router" / "stale.txt").write_text("stale\n", encoding="utf-8")
+    (inst_target / "other-skill").mkdir()
+    (inst_target / "other-skill" / "keep.txt").write_text("keep\n", encoding="utf-8")
+    r = run(REPO / "install.py", "--target", inst_target, "--check")
+    ok_i3 = r.returncode == 1 and "INSTALL CHECK: NG" in r.stdout
+    ok_i3b = victim.read_text(encoding="utf-8") == "tampered\n" and (inst_target / "tora-router" / "stale.txt").is_file()
+    r = run(REPO / "install.py", "--target", inst_target)
+    ok_i4 = (r.returncode == 0 and "INSTALL: OK" in r.stdout
+        and victim.read_text(encoding="utf-8") == (SKILLS / "tora-router" / "SKILL.md").read_text(encoding="utf-8")
+        and not (inst_target / "tora-router" / "stale.txt").exists()
+        and (inst_target / "other-skill" / "keep.txt").is_file())
+    check("install script", ok_i1 and ok_i2 and ok_i3 and ok_i3b and ok_i4)
+    # 52. install script: file/directory transitions, symlinks, default target
+    fake = tmp / "fakerepo"; (fake / "skills" / "demo").mkdir(parents=True)
+    shutil.copy2(REPO / "install.py", fake / "install.py")
+    (fake / "skills" / "demo" / "foo").write_text("v1 foo\n", encoding="utf-8")
+    (fake / "skills" / "demo" / "baz").mkdir()
+    (fake / "skills" / "demo" / "baz" / "x.md").write_text("v1 x\n", encoding="utf-8")
+    ftarget = tmp / "fake-target"
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_t1 = r.returncode == 0 and (ftarget / "demo" / "foo").is_file() and (ftarget / "demo" / "baz" / "x.md").is_file()
+    (fake / "skills" / "demo" / "foo").unlink(); (fake / "skills" / "demo" / "foo").mkdir()
+    (fake / "skills" / "demo" / "foo" / "bar.md").write_text("v2 bar\n", encoding="utf-8")
+    shutil.rmtree(fake / "skills" / "demo" / "baz"); (fake / "skills" / "demo" / "baz").write_text("v2 baz\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_t1 = ok_t1 and r.returncode == 0 and "INSTALL: OK" in r.stdout and (ftarget / "demo" / "foo" / "bar.md").is_file() and (ftarget / "demo" / "baz").is_file()
+    outside = tmp / "outside.txt"; outside.write_text("outside\n", encoding="utf-8")
+    (ftarget / "demo" / "baz").unlink(); (ftarget / "demo" / "baz").symlink_to(outside)
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_t2 = r.returncode == 1
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_t2 = ok_t2 and r.returncode == 0 and not (ftarget / "demo" / "baz").is_symlink() and (ftarget / "demo" / "baz").read_text(encoding="utf-8") == "v2 baz\n" and outside.read_text(encoding="utf-8") == "outside\n"
+    proj = tmp / "proj-dir"; proj.mkdir()
+    r = subprocess.run([sys.executable, str(fake / "install.py")], cwd=proj, capture_output=True, text=True)
+    ok_t3 = r.returncode == 0 and (proj / ".agents" / "skills" / "demo" / "baz").is_file()
+    check("install transitions and links", ok_t1 and ok_t2 and ok_t3)
+    # 53. install script: linked target root stops, skill folder as a file, empty dirs in check
+    real_root = tmp / "real-root"; real_root.mkdir()
+    link_root = tmp / "link-root"; link_root.symlink_to(real_root, target_is_directory=True)
+    r = run(fake / "install.py", "--target", link_root / "skills")
+    ok_u1 = r.returncode == 1 and "symbolic link" in r.stdout and not (real_root / "skills").exists()
+    r = run(fake / "install.py", "--target", link_root / "skills", "--check")
+    ok_u1 = ok_u1 and r.returncode == 1 and "INSTALL CHECK: NG" in r.stdout
+    shutil.rmtree(ftarget / "demo"); (ftarget / "demo").write_text("not a dir\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_u2 = r.returncode == 1
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_u2 = ok_u2 and r.returncode == 0 and (ftarget / "demo" / "baz").is_file()
+    (ftarget / "demo" / "empty" / "nested").mkdir(parents=True)
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_u3 = r.returncode == 1 and "INSTALL CHECK: NG" in r.stdout
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_u3 = ok_u3 and r.returncode == 0 and not (ftarget / "demo" / "empty").exists()
+    (ftarget / "demo" / "__pycache__").mkdir()
+    (ftarget / "demo" / "__pycache__" / "x.pyc").write_text("pyc\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_u4 = r.returncode == 0 and "INSTALL CHECK: OK" in r.stdout
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_u4 = ok_u4 and r.returncode == 0 and (ftarget / "demo" / "__pycache__" / "x.pyc").is_file()
+    (ftarget / "demo" / "__pycache__" / "x.pyc").unlink()
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_u5 = r.returncode == 0 and "INSTALL CHECK: OK" in r.stdout
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_u5 = ok_u5 and r.returncode == 0 and (ftarget / "demo" / "__pycache__").is_dir()
+    check("install guards", ok_u1 and ok_u2 and ok_u3 and ok_u4 and ok_u5)
+    # 54. install script: a hard-linked deployed file is replaced, never written through
+    backup = tmp / "baz-backup.txt"
+    os.link(ftarget / "demo" / "baz", backup)
+    (fake / "skills" / "demo" / "baz").write_text("v3 baz\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_v1 = (r.returncode == 0 and "INSTALL: OK" in r.stdout
+        and (ftarget / "demo" / "baz").read_text(encoding="utf-8") == "v3 baz\n"
+        and backup.read_text(encoding="utf-8") == "v2 baz\n")
+    check("install hardlink safety", ok_v1)
+    # 55. install script: updating a .py drops its stale bytecode cache (end to end)
+    (fake / "skills" / "demo" / "mod.py").write_text("def val():\n    return 1\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    def import_val():
+        rr = subprocess.run([sys.executable, "-E", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import mod; print(mod.val())", str(ftarget / "demo")], capture_output=True, text=True)
+        return rr.stdout.strip()
+    ok_w1 = r.returncode == 0 and import_val() == "1" and list((ftarget / "demo" / "__pycache__").glob("mod.*.pyc"))
+    mod_dst = ftarget / "demo" / "mod.py"
+    (fake / "skills" / "demo" / "mod.py").write_text("def val():\n    return 2\n", encoding="utf-8")
+    st = mod_dst.stat()
+    os.utime(fake / "skills" / "demo" / "mod.py", (st.st_atime, st.st_mtime))
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_w1 = ok_w1 and r.returncode == 0 and "INSTALL: OK" in r.stdout and not list((ftarget / "demo" / "__pycache__").glob("mod.*.pyc")) and import_val() == "2"
+    check("install bytecode invalidation", ok_w1)
+    # 56. install script: cache edges (folder kept for an empty cache, linked cache untouched)
+    (fake / "skills" / "demo" / "sub").mkdir()
+    (fake / "skills" / "demo" / "sub" / "mod2.py").write_text("m2\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    (ftarget / "demo" / "sub" / "__pycache__").mkdir()
+    shutil.rmtree(fake / "skills" / "demo" / "sub")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_x1 = r.returncode == 0 and not (ftarget / "demo" / "sub" / "mod2.py").exists() and (ftarget / "demo" / "sub" / "__pycache__").is_dir()
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_x1 = ok_x1 and r.returncode == 0 and "INSTALL CHECK: OK" in r.stdout
+    cache_real = tmp / "cache-real"; cache_real.mkdir()
+    (cache_real / "mod.cpython-311.pyc").write_text("linked bytecode\n", encoding="utf-8")
+    shutil.rmtree(ftarget / "demo" / "__pycache__"); (ftarget / "demo" / "__pycache__").symlink_to(cache_real, target_is_directory=True)
+    (fake / "skills" / "demo" / "mod.py").write_text("v3\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_x2 = (r.returncode == 1 and "stopped" in r.stdout
+        and (cache_real / "mod.cpython-311.pyc").is_file()
+        and (ftarget / "demo" / "mod.py").read_text(encoding="utf-8") != "v3\n")
+    (cache_real / "mod.cpython-311.pyc").unlink()
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_x2 = ok_x2 and r.returncode == 0 and (ftarget / "demo" / "mod.py").read_text(encoding="utf-8") == "v3\n"
+    (cache_real / "mod.cpython-311.pyc").write_text("linked bytecode\n", encoding="utf-8")
+    check("install cache edges", ok_x1 and ok_x2)
+    # 57. install script: conflicting targets stop before anything is written
+    (fake / "skills" / "demo" / "thing").mkdir()
+    (fake / "skills" / "demo" / "thing" / "a.py").write_text("a\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    (ftarget / "demo" / "thing" / "__pycache__").mkdir()
+    (ftarget / "demo" / "thing" / "__pycache__" / "a.pyc").write_text("cache\n", encoding="utf-8")
+    shutil.rmtree(fake / "skills" / "demo" / "thing"); (fake / "skills" / "demo" / "thing").write_text("now a file\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_y1 = (r.returncode == 1 and "stopped" in r.stdout
+        and (ftarget / "demo" / "thing" / "a.py").is_file() and (ftarget / "demo" / "thing" / "__pycache__" / "a.pyc").is_file())
+    shutil.rmtree(ftarget / "demo" / "thing" / "__pycache__")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_y1 = ok_y1 and r.returncode == 0 and (ftarget / "demo" / "thing").is_file()
+    (fake / "skills" / "demo" / "mod.py").write_text("v4\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_y2 = (r.returncode == 1 and "stopped" in r.stdout
+        and (ftarget / "demo" / "mod.py").read_text(encoding="utf-8") == "v3\n")
+    check("install conflict stops", ok_y1 and ok_y2)
+    # 58. install script: a conflict anywhere stops the run before anything is written
+    fake2 = tmp / "fakerepo2"; (fake2 / "skills" / "aaa").mkdir(parents=True); (fake2 / "skills" / "bbb").mkdir()
+    shutil.copy2(REPO / "install.py", fake2 / "install.py")
+    (fake2 / "skills" / "aaa" / "one.txt").write_text("a1\n", encoding="utf-8")
+    (fake2 / "skills" / "bbb" / "blk").mkdir()
+    (fake2 / "skills" / "bbb" / "blk" / "x.txt").write_text("b1\n", encoding="utf-8")
+    t2 = tmp / "fake2-target"
+    r = run(fake2 / "install.py", "--target", t2)
+    (t2 / "bbb" / "blk" / "__pycache__").mkdir()
+    (t2 / "bbb" / "blk" / "__pycache__" / "x.pyc").write_text("c\n", encoding="utf-8")
+    (fake2 / "skills" / "aaa" / "one.txt").write_text("a2\n", encoding="utf-8")
+    shutil.rmtree(fake2 / "skills" / "bbb" / "blk"); (fake2 / "skills" / "bbb" / "blk").write_text("file\n", encoding="utf-8")
+    r = run(fake2 / "install.py", "--target", t2)
+    ok_z1 = (r.returncode == 1 and "stopped" in r.stdout
+        and (t2 / "aaa" / "one.txt").read_text(encoding="utf-8") == "a1\n"
+        and (t2 / "bbb" / "blk" / "x.txt").is_file())
+    shutil.rmtree(t2 / "bbb" / "blk" / "__pycache__")
+    r = run(fake2 / "install.py", "--target", t2)
+    ok_z1 = ok_z1 and r.returncode == 0 and (t2 / "aaa" / "one.txt").read_text(encoding="utf-8") == "a2\n" and (t2 / "bbb" / "blk").is_file()
+    (fake2 / "skills" / "bbb" / "blk2").mkdir()
+    (fake2 / "skills" / "bbb" / "blk2" / "y.txt").write_text("y\n", encoding="utf-8")
+    r = run(fake2 / "install.py", "--target", t2)
+    (t2 / "bbb" / "blk2" / "__pycache__").mkdir()
+    shutil.rmtree(fake2 / "skills" / "bbb" / "blk2"); (fake2 / "skills" / "bbb" / "blk2").write_text("file2\n", encoding="utf-8")
+    r = run(fake2 / "install.py", "--target", t2)
+    ok_z1 = ok_z1 and r.returncode == 1 and "stopped" in r.stdout and (t2 / "bbb" / "blk2" / "y.txt").is_file()
+    check("install all-skill preflight", ok_z1)
+    # 59. install script: a linked source skill stops the run
+    (fake2 / "skills" / "ccc").mkdir()
+    (fake2 / "skills" / "ccc" / "real.txt").write_text("real\n", encoding="utf-8")
+    link_src = tmp / "linked-skill"; shutil.copytree(fake2 / "skills" / "ccc", link_src)
+    shutil.rmtree(fake2 / "skills" / "ccc"); (fake2 / "skills" / "ccc").symlink_to(link_src, target_is_directory=True)
+    r = run(fake2 / "install.py", "--target", t2)
+    ok_z2 = r.returncode == 1 and "stopped" in r.stdout and not (t2 / "ccc").exists()
+    r = run(fake2 / "install.py", "--target", t2, "--check")
+    ok_z2 = ok_z2 and r.returncode == 1 and "INSTALL CHECK: NG" in r.stdout
+    check("install linked source stop", ok_z2)
+    # 60. install script: a broken source link also stops; a replaced ancestor link is not inspected
+    (fake2 / "skills" / "ddd").symlink_to(tmp / "no-such-place", target_is_directory=True)
+    r = run(fake2 / "install.py", "--target", t2, "--check")
+    ok_z3 = r.returncode == 1 and "INSTALL CHECK: NG" in r.stdout and "ddd" in r.stdout
+    (fake / "skills" / "demo" / "pkg").mkdir()
+    (fake / "skills" / "demo" / "pkg" / "mod.py").write_text("pm1\n", encoding="utf-8")
+    (cache_real / "mod.cpython-311.pyc").unlink()
+    r = run(fake / "install.py", "--target", ftarget)
+    outside_pkg = tmp / "outside-pkg"; outside_pkg.mkdir()
+    cache_real3 = tmp / "cache-real3"; cache_real3.mkdir()
+    (cache_real3 / "mod.cpython-311.pyc").write_text("linked bytecode\n", encoding="utf-8")
+    (outside_pkg / "__pycache__").symlink_to(cache_real3, target_is_directory=True)
+    (outside_pkg / "mod.py").write_text("old\n", encoding="utf-8")
+    shutil.rmtree(ftarget / "demo" / "pkg"); (ftarget / "demo" / "pkg").symlink_to(outside_pkg, target_is_directory=True)
+    (fake / "skills" / "demo" / "pkg" / "mod.py").write_text("pm2\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_z4 = (r.returncode == 0 and "INSTALL: OK" in r.stdout
+        and (ftarget / "demo" / "pkg").is_dir() and not (ftarget / "demo" / "pkg").is_symlink()
+        and (ftarget / "demo" / "pkg" / "mod.py").read_text(encoding="utf-8") == "pm2\n"
+        and (cache_real3 / "mod.cpython-311.pyc").is_file())
+    check("install source and ancestor links", ok_z3 and ok_z4)
+    # 61. install script: blocked folder skips inspection, broken cache link kept, pyc directory stops
+    (fake2 / "skills" / "ccc").unlink(); (fake2 / "skills" / "ddd").unlink()
+    shutil.rmtree(t2 / "bbb" / "blk2" / "__pycache__")
+    r = run(fake2 / "install.py", "--target", t2)
+    (fake2 / "skills" / "eee").mkdir()
+    (fake2 / "skills" / "eee" / "mod.py").write_text("e1\n", encoding="utf-8")
+    r = run(fake2 / "install.py", "--target", t2)
+    outside_eee = tmp / "outside-eee"; outside_eee.mkdir()
+    cache_real4 = tmp / "cache-real4"; cache_real4.mkdir()
+    (cache_real4 / "mod.cpython-311.pyc").write_text("linked bytecode\n", encoding="utf-8")
+    (outside_eee / "__pycache__").symlink_to(cache_real4, target_is_directory=True)
+    (outside_eee / "mod.py").write_text("old\n", encoding="utf-8")
+    shutil.rmtree(t2 / "eee"); (t2 / "eee").symlink_to(outside_eee, target_is_directory=True)
+    (fake2 / "skills" / "eee" / "mod.py").write_text("e2\n", encoding="utf-8")
+    r = run(fake2 / "install.py", "--target", t2)
+    ok_e1 = (r.returncode == 0 and "INSTALL: OK" in r.stdout
+        and (t2 / "eee").is_dir() and not (t2 / "eee").is_symlink()
+        and (t2 / "eee" / "mod.py").read_text(encoding="utf-8") == "e2\n"
+        and (cache_real4 / "mod.cpython-311.pyc").is_file())
+    (ftarget / "demo" / "__pycache__").unlink(); (ftarget / "demo" / "__pycache__").symlink_to(tmp / "gone")
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_e2 = r.returncode == 0 and "INSTALL CHECK: OK" in r.stdout
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_e2 = ok_e2 and r.returncode == 0 and (ftarget / "demo" / "__pycache__").is_symlink()
+    (ftarget / "demo" / "__pycache__").unlink(); (ftarget / "demo" / "__pycache__").mkdir()
+    (ftarget / "demo" / "__pycache__" / "mod.cpython-311.pyc").mkdir()
+    (fake / "skills" / "demo" / "mod.py").write_text("v5\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_e3 = (r.returncode == 1 and "stopped" in r.stdout
+        and (ftarget / "demo" / "mod.py").read_text(encoding="utf-8") == "v4\n")
+    check("install cache link edges", ok_e1 and ok_e2 and ok_e3)
+    # 62. install script: a plain __pycache__ file is kept, a linked skills root stops, unreadable source stops preflight
+    shutil.rmtree(ftarget / "demo" / "__pycache__")
+    r = run(fake / "install.py", "--target", ftarget)
+    (ftarget / "demo" / "__pycache__").write_text("not a dir\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_f1 = r.returncode == 0 and "INSTALL CHECK: OK" in r.stdout
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_f1 = ok_f1 and r.returncode == 0 and (ftarget / "demo" / "__pycache__").is_file()
+    fake3 = tmp / "fake3"; (tmp / "fake3real" / "skills" / "demo").mkdir(parents=True)
+    (tmp / "fake3real" / "skills" / "demo" / "x.txt").write_text("x\n", encoding="utf-8")
+    fake3.mkdir(); shutil.copy2(REPO / "install.py", fake3 / "install.py")
+    (fake3 / "skills").symlink_to(tmp / "fake3real" / "skills", target_is_directory=True)
+    r = run(fake3 / "install.py", "--target", tmp / "fake3-target")
+    ok_f2 = r.returncode == 1 and "symbolic link" in r.stdout and not (tmp / "fake3-target").exists()
+    import socket as _socket
+    _cwd = os.getcwd(); os.chdir(fake2 / "skills" / "bbb")
+    _sock = _socket.socket(_socket.AF_UNIX); _sock.bind("sock.py"); _sock.close()
+    os.chdir(_cwd)
+    (fake2 / "skills" / "aaa" / "one.txt").write_text("a3\n", encoding="utf-8")
+    r = run(fake2 / "install.py", "--target", t2)
+    ok_f3 = (r.returncode == 1 and ("cannot read" in r.stdout or "special file" in r.stdout)
+        and (t2 / "aaa" / "one.txt").read_text(encoding="utf-8") == "a2\n")
+    (fake2 / "skills" / "bbb" / "sock.py").unlink()
+    (fake2 / "skills" / "aaa" / "one.txt").write_text("a2\n", encoding="utf-8")
+    check("install source guards", ok_f1 and ok_f2 and ok_f3)
+    # 63. install script: special files are removed or replaced; source/target overlap stops
+    _cwd = os.getcwd(); os.chdir(ftarget / "demo")
+    _sock = _socket.socket(_socket.AF_UNIX); _sock.bind("junk.sock"); _sock.close()
+    os.chdir(_cwd)
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_g1 = r.returncode == 1
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_g1 = ok_g1 and r.returncode == 0 and not (ftarget / "demo" / "junk.sock").exists()
+    r = run(fake / "install.py", "--target", ftarget, "--check")
+    ok_g1 = ok_g1 and r.returncode == 0
+    (ftarget / "demo" / "baz").unlink(); os.chdir(ftarget / "demo")
+    _sock = _socket.socket(_socket.AF_UNIX); _sock.bind("baz"); _sock.close()
+    os.chdir(_cwd)
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_g2 = (r.returncode == 0 and "INSTALL: OK" in r.stdout
+        and (ftarget / "demo" / "baz").is_file() and (ftarget / "demo" / "baz").read_text(encoding="utf-8") == "v3 baz\n")
+    r = subprocess.run([sys.executable, str(fake / "install.py")], cwd=fake / "skills" / "demo", capture_output=True, text=True)
+    ok_g3 = r.returncode == 1 and ("overlap" in r.stdout or "inside the source" in r.stdout) and not (fake / "skills" / "demo" / ".agents").exists()
+    check("install special files and overlap", ok_g1 and ok_g2 and ok_g3)
+    # 64. install script: target inside source stops, source special file stops, bracket names match literally
+    r = subprocess.run([sys.executable, str(fake2 / "install.py"), "--target", "skills/staging"], cwd=fake2, capture_output=True, text=True)
+    ok_h1 = r.returncode == 1 and "inside the source" in r.stdout and not (fake2 / "skills" / "staging").exists()
+    os.mkfifo(fake2 / "skills" / "aaa" / "pipe.py")
+    r = run(fake2 / "install.py", "--target", t2)
+    ok_h2 = r.returncode == 1 and "special file" in r.stdout
+    (fake2 / "skills" / "aaa" / "pipe.py").unlink()
+    (fake / "skills" / "demo" / "br[1].py").write_text("b1\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    cache_dir = ftarget / "demo" / "__pycache__"
+    if cache_dir.is_file():
+        cache_dir.unlink()
+    cache_dir.mkdir(exist_ok=True)
+    (cache_dir / "br[1].cpython-311.pyc").write_text("own\n", encoding="utf-8")
+    (cache_dir / "br1.cpython-311.pyc").write_text("decoy\n", encoding="utf-8")
+    (fake / "skills" / "demo" / "br[1].py").write_text("b2\n", encoding="utf-8")
+    r = run(fake / "install.py", "--target", ftarget)
+    ok_h3 = (r.returncode == 0 and "INSTALL: OK" in r.stdout
+        and not (cache_dir / "br[1].cpython-311.pyc").exists()
+        and (cache_dir / "br1.cpython-311.pyc").is_file())
+    check("install root overlap and literals", ok_h1 and ok_h2 and ok_h3)
+    # 65. install script: a circular link as the target skill folder is replaced, not a crash
+    t3 = tmp / "t3"; t3.mkdir(); (t3 / "aaa").symlink_to(t3 / "aaa")
+    r = run(fake2 / "install.py", "--target", t3)
+    ok_i1 = (r.returncode == 0 and "INSTALL: OK" in r.stdout
+        and (t3 / "aaa").is_dir() and not (t3 / "aaa").is_symlink()
+        and (t3 / "aaa" / "one.txt").read_text(encoding="utf-8") == "a2\n")
+    check("install circular target link", ok_i1)
+    # 66. install script: another module's cache is neither a conflict nor deleted
+    cache_dir2 = t3 / "aaa" / "__pycache__"; cache_dir2.mkdir()
+    (cache_dir2 / "one.extra.cpython-311.pyc").symlink_to(cache_real)
+    (fake2 / "skills" / "aaa" / "one.txt").write_text("a3\n", encoding="utf-8")
+    (fake2 / "skills" / "aaa" / "one.py").write_text("x = 1\n", encoding="utf-8")
+    r = run(fake2 / "install.py", "--target", t3)
+    (cache_dir2 / "one.cpython-311.pyc").write_text("own cache\n", encoding="utf-8")
+    (fake2 / "skills" / "aaa" / "one.py").write_text("x = 2\n", encoding="utf-8")
+    r = run(fake2 / "install.py", "--target", t3)
+    ok_j1 = (r.returncode == 0 and "INSTALL: OK" in r.stdout
+        and (cache_dir2 / "one.extra.cpython-311.pyc").is_symlink()
+        and not (cache_dir2 / "one.cpython-311.pyc").exists())
+    (fake2 / "skills" / "aaa" / "one.txt").write_text("a2\n", encoding="utf-8")
+    (fake2 / "skills" / "aaa" / "one.py").unlink()
+    check("install own cache only", ok_j1)
+    # 67. plan boundary: recorded via mark, preserved on refresh, status flags out-of-boundary files
+    c = tmp / "plan-boundary"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    run(PLAN, "create", c / "specs", c / "impl", "auth", "--domain", "auth")
+    run(PLAN, "mark", c / "specs", "auth", "SPEC-AUTH-001", "in_progress", "--boundary", "src/auth")
+    run(PLAN, "mark", c / "specs", "auth", "SPEC-AUTH-001", "done", "--files", "src/auth/login.py", "--evidence", "pytest: all passed")
+    run(PLAN, "create", c / "specs", c / "impl", "auth", "--domain", "auth")
+    plan_md = (c / "specs/yaml/_plans/auth.plan.md").read_text(encoding="utf-8")
+    line1 = next((l for l in plan_md.splitlines() if "SPEC-AUTH-001" in l), "")
+    ok1 = "boundary: src/auth" in line1
+    r = run(PLAN, "status", c / "specs", c / "impl", "auth")
+    ok2 = "BOUNDARY VIOLATION" not in r.stdout
+    run(PLAN, "mark", c / "specs", "auth", "SPEC-AUTH-002", "done", "--files", "src/users/repo.py", "--boundary", "src/auth", "--evidence", "pytest: all passed")
+    r = run(PLAN, "status", c / "specs", c / "impl", "auth")
+    ok3 = r.returncode == 1 and "BOUNDARY VIOLATION" in r.stdout and "SPEC-AUTH-002" in r.stdout
+    check("plan boundary record/preserve/violation", ok1 and ok2 and ok3)
+    # 68. plan evidence: recorded via mark, preserved on refresh, status flags done without evidence
+    c = tmp / "plan-evidence"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    run(PLAN, "create", c / "specs", c / "impl", "auth", "--domain", "auth")
+    run(PLAN, "mark", c / "specs", "auth", "SPEC-AUTH-001", "done", "--files", "src/auth/login.py", "--evidence", "pytest tests/test_login.py: 12 passed")
+    run(PLAN, "create", c / "specs", c / "impl", "auth", "--domain", "auth")
+    plan_md = (c / "specs/yaml/_plans/auth.plan.md").read_text(encoding="utf-8")
+    line1 = next((l for l in plan_md.splitlines() if "SPEC-AUTH-001" in l), "")
+    ok1 = "evidence: pytest" in line1
+    r = run(PLAN, "status", c / "specs", c / "impl", "auth")
+    ok2 = r.returncode == 0 and "NO EVIDENCE" not in r.stdout
+    run(PLAN, "mark", c / "specs", "auth", "SPEC-AUTH-002", "done", "--files", "src/users/repo.py")
+    r = run(PLAN, "status", c / "specs", c / "impl", "auth")
+    ok3 = r.returncode == 1 and "NO EVIDENCE" in r.stdout and "SPEC-AUTH-002" in r.stdout
+    check("plan evidence record/preserve/missing", ok1 and ok2 and ok3)
+    # 69. data constraints: standard keys render with Japanese labels; guidance in templates/docs
+    c = tmp / "data-constraints"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    dp69 = c / "specs/yaml/data/logical/DATA-USER-001.yaml"
+    dt69 = dp69.read_text(encoding="utf-8")
+    dt69 = dt69.replace("description: ログインIDとして使うメールアドレス }", "description: ログインIDとして使うメールアドレス, min_length: 3, max_length: 254, pattern: '^[^@]+@[^@]+$' }")
+    dt69 = dt69.replace("description: 連続ログイン失敗回数 }", "description: 連続ログイン失敗回数, min: 0, max: 999, constraint: ロック中は数えない }")
+    dp69.write_text(dt69, encoding="utf-8")
+    run(BLD / "build.py", c / "specs")
+    book69 = (c / "specs/markdown/data/logical/DATA-USER-001.md").read_text(encoding="utf-8")
+    ok1 = "| 名前 | 型 | 必須 | 一意 | パターン | 最小文字数 | 最大文字数 | 最小 | 最大 | 制約 | 説明 |" in book69 and "| ^[^@]+@[^@]+$ | 3 | 254 |" in book69
+    ok2 = "| 0 | 999 | ロック中は数えない |" in book69
+    tpl69 = (SKILLS / "tora-author" / "templates" / "data.yaml").read_text(encoding="utf-8")
+    tpl69b = (SKILLS / "tora-project-init" / "assets" / "scaffold" / "specs" / "yaml" / "_templates" / "data.yaml").read_text(encoding="utf-8")
+    ok3 = "min_length" in tpl69 and "constraint" in tpl69 and tpl69 == tpl69b
+    wo69 = (SKILLS / "tora-author" / "references" / "writing-others.md").read_text(encoding="utf-8")
+    cl69 = (SKILLS / "tora-author" / "references" / "clarify.md").read_text(encoding="utf-8")
+    hr69 = (SKILLS / "tora-author" / "references" / "hearing.md").read_text(encoding="utf-8")
+    ok4 = "制約キー" in wo69 and "min_length" in wo69 and "データ項目（DATA）のフィールドに" in cl69 and "最小と最大と文字数" in hr69
+    check("data constraint keys render + guidance", ok1 and ok2 and ok3 and ok4)
+    # 70. policies: each POL gets its own file; empty and generic cases still build
+    c = tmp / "policies-book"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    gen70 = c / "specs/markdown"
+    pol70p = gen70 / "policies/POL-0001.md"
+    ok1 = r.returncode == 0 and pol70p.exists()
+    heads70 = sum(p.read_text(encoding="utf-8").count("\nid: POL-0001\n") for p in gen70.rglob("*.md"))
+    ok2 = heads70 == 1
+    c = tmp / "policies-empty"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    for f in (c / "specs/yaml/policies").glob("*.yaml"):
+        f.unlink()
+    dec70 = c / "specs/yaml/decisions/DEC-0001.yaml"
+    dec70.write_text(dec70.read_text(encoding="utf-8").replace(", POL-0001]", "]"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    ok3 = r.returncode == 0 and not list((c / "specs/markdown").rglob("POL-*.md"))
+    c = tmp / "policies-generic"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    pj70 = c / "specs/yaml/_project/project.yaml"
+    pj70.write_text(pj70.read_text(encoding="utf-8").replace("profile: web", "profile: generic"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    ok4 = r.returncode == 0 and (c / "specs/markdown/policies/POL-0001.md").exists()
+    check("policies files/empty/generic", ok1 and ok2 and ok3 and ok4)
+    # 73. plan --only: narrows to targets plus upstream context, preserved on refresh, unknown IDs error
+    c = tmp / "plan-only"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(PLAN, "create", c / "specs", c / "impl", "narrow", "--only", "SPEC-AUTH-001")
+    plan73 = _yaml.safe_load((c / "specs/yaml/_plans/narrow.plan.yaml").read_text(encoding="utf-8"))
+    st73 = {e["id"]: e["status"] for e in plan73["items"]}
+    ok1 = r.returncode == 0 and st73.get("SPEC-AUTH-001") == "pending" and st73.get("REQ-AUTH-001") == "context" and "DATA-USER-001" not in st73
+    ok2 = plan73["plan"]["scope"]["items"] == ["SPEC-AUTH-001"]
+    run(PLAN, "mark", c / "specs", "narrow", "SPEC-AUTH-001", "done", "--evidence", "pytest: ok")
+    r = run(PLAN, "create", c / "specs", c / "impl", "narrow")
+    plan73 = _yaml.safe_load((c / "specs/yaml/_plans/narrow.plan.yaml").read_text(encoding="utf-8"))
+    st73 = {e["id"]: e["status"] for e in plan73["items"]}
+    ok3 = r.returncode == 0 and "DATA-USER-001" not in st73 and st73.get("SPEC-AUTH-001") == "done"
+    r = run(PLAN, "create", c / "specs", c / "impl", "bad", "--only", "NOPE-999")
+    ok4 = r.returncode == 1 and "NOPE-999" in r.stdout
+    du73 = c / "specs/yaml/data/logical/DATA-USER-001.yaml"
+    du73.write_text(du73.read_text(encoding="utf-8").replace("domain: auth", "domain: user"), encoding="utf-8")
+    run(PLAN, "create", c / "specs", c / "impl", "domplan", "--domain", "auth")
+    run(PLAN, "create", c / "specs", c / "impl", "domplan")
+    plan73 = _yaml.safe_load((c / "specs/yaml/_plans/domplan.plan.yaml").read_text(encoding="utf-8"))
+    ok5 = plan73["plan"]["scope"]["domain"] == "auth" and all(e["id"] != "DATA-USER-001" for e in plan73["items"])
+    run(PLAN, "create", c / "specs", c / "impl", "promote", "--only", "TEST-AUTH-001")
+    plan73 = _yaml.safe_load((c / "specs/yaml/_plans/promote.plan.yaml").read_text(encoding="utf-8"))
+    st73 = {e["id"]: e["status"] for e in plan73["items"]}
+    run(PLAN, "create", c / "specs", c / "impl", "promote", "--only", "TEST-AUTH-001,SPEC-AUTH-001")
+    plan73 = _yaml.safe_load((c / "specs/yaml/_plans/promote.plan.yaml").read_text(encoding="utf-8"))
+    st73b = {e["id"]: e["status"] for e in plan73["items"]}
+    ok6 = st73.get("SPEC-AUTH-001") == "context" and st73b.get("SPEC-AUTH-001") == "pending"
+    check("plan --only narrow/context/preserve/unknown", ok1 and ok2 and ok3 and ok4 and ok5 and ok6)
+    # 74. flow type: validates, renders in its file, plans as an implementation target, schema enforced
+    c = tmp / "flow-type"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "items: 28" in r.stdout and "'flow': 1" in r.stdout
+    book74 = (EXAMPLE / "specs/markdown/flows/auth/FLOW-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = "id: FLOW-AUTH-001" in book74 and "引渡し条件" in book74
+    r = run(PLAN, "create", c / "specs", c / "impl", "flowplan", "--only", "FLOW-AUTH-001")
+    plan74 = _yaml.safe_load((c / "specs/yaml/_plans/flowplan.plan.yaml").read_text(encoding="utf-8"))
+    st74 = {e["id"]: e["status"] for e in plan74["items"]}
+    ok3 = r.returncode == 0 and st74.get("FLOW-AUTH-001") == "pending" and st74.get("REQ-AUTH-002") == "context"
+    bad74 = c / "specs/yaml/flows/auth/FLOW-AUTH-002.yaml"
+    bad74.write_text("id: FLOW-AUTH-002\ntype: flow\ntitle: 不完全なフロー\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 0.1\nowner: t\nlinks: {upstream: [], downstream: []}\ndescription: x\nrationale: x\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 1 and "FLOW-AUTH-002" in r.stdout
+    check("flow type validate/build/plan/schema", ok1 and ok2 and ok3 and ok4)
+    # 75. deployment type: validates, renders in its file, plans as an implementation target, schema enforced
+    c = tmp / "deployment-type"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "items: 28" in r.stdout and "'deployment': 1" in r.stdout
+    book75 = (EXAMPLE / "specs/markdown/deployments/auth/DEP-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = "id: DEP-AUTH-001" in book75 and "昇格経路" in book75 and "切り戻し" in book75
+    r = run(PLAN, "create", c / "specs", c / "impl", "depplan", "--only", "DEP-AUTH-001")
+    plan75 = _yaml.safe_load((c / "specs/yaml/_plans/depplan.plan.yaml").read_text(encoding="utf-8"))
+    st75 = {e["id"]: e["status"] for e in plan75["items"]}
+    ok3 = r.returncode == 0 and st75.get("DEP-AUTH-001") == "pending" and st75.get("DES-AUTH-001") == "context"
+    bad75 = c / "specs/yaml/deployments/auth/DEP-AUTH-002.yaml"
+    bad75.write_text("id: DEP-AUTH-002\ntype: deployment\ntitle: 不完全なデプロイ\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 0.1\nowner: t\nlinks: {upstream: [], downstream: []}\ndescription: x\nrationale: x\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 1 and "DEP-AUTH-002" in r.stdout
+    check("deployment type validate/build/plan/schema", ok1 and ok2 and ok3 and ok4)
+    # 76. operation type: validates, renders in its file, plans as an implementation target, schema enforced, verifiable gate
+    c = tmp / "operation-type"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "items: 28" in r.stdout and "'operation': 1" in r.stdout
+    book76 = (EXAMPLE / "specs/markdown/operations/auth/OPS-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = "id: OPS-AUTH-001" in book76 and "完了判定" in book76 and "開始・観測条件" in book76
+    r = run(PLAN, "create", c / "specs", c / "impl", "opsplan", "--only", "OPS-AUTH-001")
+    plan76 = _yaml.safe_load((c / "specs/yaml/_plans/opsplan.plan.yaml").read_text(encoding="utf-8"))
+    st76 = {e["id"]: e["status"] for e in plan76["items"]}
+    ok3 = r.returncode == 0 and st76.get("OPS-AUTH-001") == "pending" and st76.get("DATA-USER-001") == "context"
+    ops2 = c / "specs/yaml/operations/auth/OPS-AUTH-002.yaml"
+    ops2.write_text("id: OPS-AUTH-002\ntype: operation\ntitle: 問い合わせ窓口\ndomain: auth\ncomponent: common\nstatus: approved\napproved_by: t\napproved_at: 2026-11-20\nversion: 1.0\nowner: t\nlinks: {upstream: [], downstream: []}\ndescription: x\nrationale: x\ntargets: [問い合わせ窓口]\ntrigger_condition: 利用者から問い合わせがあった場合\nresponders: 運用担当\nprerequisites: 特になし\nsteps:\n  - { action: 問い合わせを受ける, confirm: 内容を記録したこと }\ncompletion: 回答を送ったこと\nverifiable: false\nopen_questions: []\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 0 and "OPS-AUTH-002: approved operation has no downstream test" not in r.stdout
+    rc76 = run(VAL / "checkup.py", c / "specs")
+    seg76 = rc76.stdout.split("## テストに届いていない項目", 1)[-1].split("## ", 1)[0] if "## テストに届いていない項目" in rc76.stdout else ""
+    ok4 = ok4 and "OPS-AUTH-002" not in seg76
+    ops2.write_text(ops2.read_text(encoding="utf-8").replace("verifiable: false", "verifiable: true"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode == 0 and "OPS-AUTH-002: approved operation has no downstream test" in r.stdout
+    ops2.write_text(ops2.read_text(encoding="utf-8").replace("verifiable: true\n", ""), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok7 = r.returncode == 0 and "OPS-AUTH-002: approved operation has no downstream test" in r.stdout
+    ops2.unlink()
+    bad76 = c / "specs/yaml/operations/auth/OPS-AUTH-003.yaml"
+    bad76.write_text("id: OPS-AUTH-003\ntype: operation\ntitle: 不完全な運用\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 0.1\nowner: t\nlinks: {upstream: [], downstream: []}\ndescription: x\nrationale: x\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 1 and "OPS-AUTH-003" in r.stdout
+    check("operation type validate/build/plan/schema/verifiable", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+    # 77. systems registry: rendered, participants resolve, unknown system fails, unreferenced system reported, init deploys
+    c = tmp / "systems"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    sys77p = c / "specs/markdown/_project/systems.md"
+    sys77 = sys77p.read_text(encoding="utf-8") if sys77p.exists() else ""
+    ok1 = r.returncode == 0 and sys77.startswith("# 連携システム一覧\n") and "auth-api" in sys77
+    iff = next((c / "specs/yaml").rglob("IF-AUTH-001.yaml"))
+    iff.write_text(iff.read_text(encoding="utf-8").replace("system: auth-web", "system: auth-unknown"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "unknown system" in r.stdout
+    iff.write_text(iff.read_text(encoding="utf-8").replace("system: auth-unknown", "system: auth-web"), encoding="utf-8")
+    syf = c / "specs/yaml/_project/systems.yaml"
+    syf.write_text(syf.read_text(encoding="utf-8") + "  - { system_id: legacy-batch, name: 旧バッチシステム, provider: 自社, owner_dept: 開発チーム, contact: 窓口, status: 利用中 }\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok3 = r.returncode == 0 and "legacy-batch" in _sections(r.stdout).get("参照されていない登録簿", "")
+    proj = tmp / "init7"; run(INIT, proj)
+    ok4 = (proj / "specs/yaml/_project/systems.yaml").exists()
+    check("systems registry + participants", ok1 and ok2 and ok3 and ok4)
+    # 78. data authority + interface completion/delivery: resolve, unknown references fail, rendered
+    c = tmp / "authority"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0
+    gen78 = EXAMPLE / "specs/markdown"
+    b1 = (gen78 / "data/logical/DATA-USER-001.md").read_text(encoding="utf-8")
+    b3 = (gen78 / "interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
+    bops = (gen78 / "operations/auth/OPS-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = "正本と訂正経路" in b1 and "正本システム" in b1 and "業務完了の意味" in b3 and "配送の保証" in b3 and "完了判定" in bops
+    df = next((c / "specs/yaml").rglob("DATA-USER-001.yaml"))
+    df.write_text(df.read_text(encoding="utf-8").replace("system_ref: auth-api", "system_ref: auth-unknown"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "authority references unknown system" in r.stdout
+    df.write_text(df.read_text(encoding="utf-8").replace("system_ref: auth-unknown", "system_ref: auth-api").replace("write_via_ref: IF-AUTH-001", "write_via_ref: IF-AUTH-999"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 1 and "authority references unknown item" in r.stdout
+    df.write_text(df.read_text(encoding="utf-8").replace("write_via_ref: IF-AUTH-999", "write_via_ref: TEST-AUTH-001"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode == 1 and "is not an interface or flow item" in r.stdout
+    df.write_text(df.read_text(encoding="utf-8").replace("write_via_ref: TEST-AUTH-001", "write_via_ref: FLOW-AUTH-001"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 0
+    check("data authority + interface completion/delivery", ok1 and ok2 and ok3 and ok4 and ok5 and ok6)
+    # 79. interface mapping + lifecycle: references resolve, unknown references fail, rendered
+    c = tmp / "if-extra"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0
+    b3 = (EXAMPLE / "specs/markdown/interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = "契約の状態と期間" in b3 and "契約バージョン" in b3
+    ifp = next((c / "specs/yaml").rglob("IF-AUTH-001.yaml"))
+    txt = ifp.read_text(encoding="utf-8")
+    txt += "mapping:\n  source_ref: DATA-USER-001\n  target_ref: DATA-USER-001\n  key_fields: [email]\n  conversion: そのまま対応させる\n  unmatched: エラーにする\n  multiple: エラーにする\n"
+    ifp.write_text(txt, encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 0
+    ifp.write_text(txt.replace("target_ref: DATA-USER-001", "target_ref: DATA-USER-999"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 1 and "mapping references unknown item" in r.stdout
+    ifp.write_text(txt.replace("valid_from: 2026-11-20", "valid_from: 2026-11-20\n  successor_ref: IF-AUTH-999"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode == 1 and "lifecycle references unknown item" in r.stdout
+    ifp.write_text(txt.replace("source_ref: DATA-USER-001", "source_ref: SPEC-AUTH-001"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 1 and "is not a data item" in r.stdout
+    ifp.write_text(txt.replace("valid_from: 2026-11-20", "valid_from: 2026-11-20\n  successor_ref: IF-AUTH-001"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok7 = r.returncode == 1 and "must not be the item itself" in r.stdout
+    ifp.write_text(txt.replace("valid_from: 2026-11-20", "valid_from: 2026-11-20\n  successor_ref: TEST-AUTH-001"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok8 = r.returncode == 1 and "is not an interface item" in r.stdout
+    ifp.write_text(txt, encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    cb3 = (c / "specs/markdown/interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
+    ok9 = r.returncode == 0 and "項目対応" in cb3 and "変換規則" in cb3 and "照合キー" in cb3
+    check("interface mapping + lifecycle", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9)
+    # 80. metrics registry: rendered, references resolve, unknown event fails, unreferenced reported, init deploys
+    c = tmp / "metrics"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    met80p = c / "specs/markdown/_project/metrics.md"
+    met80 = met80p.read_text(encoding="utf-8") if met80p.exists() else ""
+    ok1 = r.returncode == 0 and met80.startswith("# 計測イベント一覧\n") and "auth.login_succeeded" in met80
+    sf = next((c / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    sf.write_text(sf.read_text(encoding="utf-8").replace("auth.login_succeeded", "auth.unknown_event"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "unknown metric" in r.stdout
+    sf.write_text(sf.read_text(encoding="utf-8").replace("auth.unknown_event", "auth.login_succeeded"), encoding="utf-8")
+    mf = c / "specs/yaml/_project/metrics.yaml"
+    mf.write_text(mf.read_text(encoding="utf-8") + "  - { name: auth.unused_event, meaning: 使われていないイベント, trigger: なし, source: クライアント, properties: [], counting: 数える }\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok3 = r.returncode == 0 and "auth.unused_event" in _sections(r.stdout).get("参照されていない登録簿", "")
+    proj = tmp / "init8"; run(INIT, proj)
+    ok4 = (proj / "specs/yaml/_project/metrics.yaml").exists()
+    check("metrics registry", ok1 and ok2 and ok3 and ok4)
+    # 81. calendars registry: rendered, job reference resolves, unknown calendar fails, unreferenced reported, init deploys
+    c = tmp / "calendars"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    cal81p = c / "specs/markdown/_project/calendars.md"
+    cal81 = cal81p.read_text(encoding="utf-8") if cal81p.exists() else ""
+    ok1 = r.returncode == 0 and cal81.startswith("# 営業日カレンダー一覧\n") and "jp-business" in cal81
+    jf81 = next((c / "specs/yaml").rglob("JOB-AUTH-002.yaml"))
+    jf81.write_text(jf81.read_text(encoding="utf-8").replace("calendar_ref: jp-business", "calendar_ref: unknown-cal"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "unknown calendar" in r.stdout
+    jf81.write_text(jf81.read_text(encoding="utf-8").replace("calendar_ref: unknown-cal", "calendar_ref: jp-business"), encoding="utf-8")
+    cf81 = c / "specs/yaml/_project/calendars.yaml"
+    cf81.write_text(cf81.read_text(encoding="utf-8") + "  - { calendar_id: legacy-cal, version: \"2025\", name: 旧カレンダー, holidays: 土日, exceptions: なし, valid_from: 2025-01-01, valid_to: 2025-12-31 }\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok3 = r.returncode == 0 and "legacy-cal" in _sections(r.stdout).get("参照されていない登録簿", "")
+    proj = tmp / "init9"; run(INIT, proj)
+    ok4 = (proj / "specs/yaml/_project/calendars.yaml").exists()
+    c = tmp / "calendars2"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    cf81 = c / "specs/yaml/_project/calendars.yaml"
+    base81 = cf81.read_text(encoding="utf-8")
+    cf81.write_text(base81 + "  - { calendar_id: jp-business, version: \"2026\", name: 重複した行, holidays: 土日, exceptions: なし, valid_from: 2026-01-01, valid_to: 2026-12-31 }\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode == 1 and "duplicate calendar" in r.stdout
+    cf81.write_text(base81 + "  - { calendar_id: legacy-cal, version: \"2025\", name: 旧カレンダー, holidays: 土日, exceptions: なし, valid_from: 2025-01-01, valid_to: 2025-12-31 }\n  - { calendar_id: legacy-cal, version: \"2024\", name: 旧カレンダー, holidays: 土日, exceptions: なし, valid_from: 2024-01-01, valid_to: 2024-12-31 }\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok6 = r.returncode == 0 and _sections(r.stdout).get("参照されていない登録簿", "").count("legacy-cal") == 1
+    cf81.unlink()
+    r = run(VAL / "validate.py", c / "specs")
+    ok7 = r.returncode == 1 and "unknown calendar" in r.stdout
+    check("calendars registry", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+    # 82. job structure: target/rerun/completion_check rendered and checked, job_dependencies checked, logs common_fields
+    c = tmp / "jobstruct"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    gen82 = c / "specs/markdown"
+    job82 = (gen82 / "jobs/auth/JOB-AUTH-002.md").read_text(encoding="utf-8")
+    logs82p = gen82 / "_project/logs.md"
+    logs82 = logs82p.read_text(encoding="utf-8") if logs82p.exists() else ""
+    ok1 = r.returncode == 0 and "処理対象" in job82 and "再実行" in job82 and "業務上の完了判定" in job82 and "実行ID" in logs82
+    jf82 = next((c / "specs/yaml").rglob("JOB-AUTH-002.yaml"))
+    orig82 = jf82.read_text(encoding="utf-8")
+    # The sample JOB-AUTH-002 now declares a dependency of its own;
+    # this fixture appends dependency variants, so start from the
+    # file without its declared block to avoid a duplicate key.
+    orig82 = "\n".join(l for l in orig82.splitlines() if not l.startswith("job_dependencies:") and "job_ref: JOB-AUTH-001, wait_for: 前月分" not in l) + "\n"
+    jf82.write_text(orig82.replace("refs: [DATA-USER-001]", "refs: [JOB-AUTH-001]"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "not a specification or data" in r.stdout
+    jf82.write_text(orig82 + "job_dependencies:\n  - { job_ref: JOB-AUTH-999, wait_for: 同じ業務日, condition: 完了していること }\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "unknown item JOB-AUTH-999" in r.stdout
+    jf82.write_text(orig82 + "job_dependencies:\n  - { job_ref: JOB-AUTH-001, wait_for: 対象月の最終処理回, condition: 業務上の完了判定を満たしていること }\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 0
+    lf82 = c / "specs/yaml/_project/logs.yaml"
+    lf82.write_text(lf82.read_text(encoding="utf-8").replace("common_fields: [実行ID, 対象業務日, 入力版, 処理版, 出力識別子, 照合結果, 再実行元ID]", "common_fields: 実行ID"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode == 1 and "common_fields must be a list" in r.stdout
+    jf82.write_text(orig82.replace("refs: [DATA-USER-001]", "refs: DATA-USER-001"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 1 and "refs must be a list" in r.stdout
+    c = tmp / "jobstruct2"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    for yf in (c / "specs/yaml").rglob("*.yaml"):
+        if yf.name == "logs.yaml":
+            continue
+        ytxt = yf.read_text(encoding="utf-8")
+        if "log_events:" in ytxt:
+            yf.write_text("\n".join(l for l in ytxt.splitlines() if not l.startswith("log_events:")) + "\n", encoding="utf-8")
+    (c / "specs/yaml/_project/logs.yaml").write_text("common_fields: [実行ID, 対象業務日, 入力版, 処理版, 出力識別子, 照合結果, 再実行元ID]\nlogs: []\n", encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    logs82bp = c / "specs/markdown/_project/logs.md"
+    logs82b = logs82bp.read_text(encoding="utf-8") if logs82bp.exists() else ""
+    ok7 = r.returncode == 0 and logs82b.startswith("# ログ一覧\n") and "実行ID" in logs82b
+    check("job structure fields", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+    # 83. deployment channels: store distribution states render and validate, minimum version via params
+    c = tmp / "channels"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    df83 = next((c / "specs/yaml").rglob("DEP-AUTH-001.yaml"))
+    df83.write_text(df83.read_text(encoding="utf-8").replace("uses_params: []", "uses_params: [app.min_version.ios]")
+                    + "channels:\n  - { name: App Store, platform: iOS, store_review: 提出前に審査を受ける, availability: 審査通過後に取得開始, rollout: 段階公開は行わず一斉公開, recovery: 公開停止後も導入済みの版は動き続けるため、修正版の再提出で回復する }\n", encoding="utf-8")
+    pf83 = c / "specs/yaml/_project/params.yaml"
+    pf83.write_text(pf83.read_text(encoding="utf-8") + "  - { name: app.min_version.ios, value: 3.2.0, unit: '', description: iOS版の最低利用可能版 }\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0
+    r = run(BLD / "build.py", c / "specs")
+    b1 = (c / "specs/markdown/deployments/auth/DEP-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = r.returncode == 0 and "配布経路" in b1 and "App Store" in b1 and "段階公開" in b1 and "審査: 提出前" in b1 and "取得開始: 審査通過後" in b1 and "停止後の回復策: 公開停止後" in b1
+    check("deployment channels", ok1 and ok2)
+    # 84. device state: SPEC os_permissions and DATA device_storage render and validate
+    c = tmp / "device"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    sf84 = next((c / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    sf84.write_text(sf84.read_text(encoding="utf-8") + "os_permissions:\n  - { permission_kind: カメラ, request_trigger: プロフィール画像の撮影を開始したとき, permission_scope: 撮影のみ（ライブラリへの保存は求めない）, when_denied: 撮影はできないが、登録済み画像の表示は可能, recheck_trigger: 設定アプリで許可が変更された後の次回起動時 }\n", encoding="utf-8")
+    df84 = next((c / "specs/yaml").rglob("DATA-USER-001.yaml"))
+    df84.write_text(df84.read_text(encoding="utf-8") + "device_storage:\n  migration: 旧版（1.x）からの直接更新では、端末内の下書きを新しい形式へ変換して引き継ぐ\n  restore: バックアップからの復元では、下書きは復元対象に含めない\n  erasure: ログアウト時に下書きと認証トークンを消去する\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0
+    r = run(BLD / "build.py", c / "specs")
+    gen84 = c / "specs/markdown"
+    sp84 = (gen84 / "specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    da84 = (gen84 / "data/logical/DATA-USER-001.md").read_text(encoding="utf-8")
+    ok2 = r.returncode == 0 and "OS のアクセス許可" in sp84 and "カメラ" in sp84 and "再判定の契機" in sp84 and "端末保存" in da84 and "消去対象" in da84 and "ログアウト時に下書きと認証トークンを消去する" in da84
+    check("device state fields", ok1 and ok2)
+    # 85. versioned references: table_refs validation, table/save versions, applied versions render
+    c = tmp / "versioned"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    df85 = next((c / "specs/yaml").rglob("DATA-USER-001.yaml"))
+    df85.write_text(df85.read_text(encoding="utf-8") + "table_version: '2'\nsave_format:\n  format_version: '3'\n  readable_versions: 2 以降\n  written_version: '3'\n", encoding="utf-8")
+    sf85 = next((c / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    sf85.write_text(sf85.read_text(encoding="utf-8") + "table_refs:\n  - { ref: DATA-USER-001, version: '2', fixed_at: ログイン処理の開始時 }\n", encoding="utf-8")
+    sc85 = next((c / "specs/yaml").rglob("SCR-AUTH-001.yaml"))
+    sc85.write_text(sc85.read_text(encoding="utf-8") + "table_refs:\n  - { ref: DATA-USER-001, version: '2', fixed_at: 画面の表示時 }\n", encoding="utf-8")
+    pf85 = next((c / "specs/yaml").rglob("DEP-AUTH-001.yaml"))
+    pf85.write_text(pf85.read_text(encoding="utf-8") + "applied_versions:\n  - { subject: 認証ポリシーの配信, client_version: '3.2', server_version: '5.0', content_version: '7', audience: 全利用者, period: 2026-12-01 から, fixed_at: ログイン処理の開始時, granted_handling: 差し戻し前に配布済みのものはそのまま有効とする }\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0
+    r = run(BLD / "build.py", c / "specs")
+    gen85 = c / "specs/markdown"
+    sp85t = (gen85 / "specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    da85t = (gen85 / "data/logical/DATA-USER-001.md").read_text(encoding="utf-8")
+    de85t = (gen85 / "deployments/auth/DEP-AUTH-001.md").read_text(encoding="utf-8")
+    sc85t = (gen85 / "specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = r.returncode == 0 and "参照する表" in sp85t and "表の版" in da85t and "セーブ形式" in da85t and "適用版" in de85t and "版の確定時点" in de85t and "参照する表" in sc85t
+    sf85.write_text(sf85.read_text(encoding="utf-8").replace("ref: DATA-USER-001", "ref: SPEC-AUTH-002"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode != 0 and "table_refs" in r.stdout and "not a data item" in r.stdout
+    sf85.write_text(sf85.read_text(encoding="utf-8").replace("ref: SPEC-AUTH-002", "ref: DATA-GAME-999"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode != 0 and "unknown item" in r.stdout
+    sf85.write_text(sf85.read_text(encoding="utf-8").replace("table_refs:\n  - { ref: DATA-GAME-999, version: '2', fixed_at: ログイン処理の開始時 }\n", "table_refs: DATA-USER-001\n"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode != 0 and "table_refs must be a list" in r.stdout
+    check("versioned references", ok1 and ok2 and ok3 and ok4 and ok5)
+    # 86. realtime sync: IF realtime renders and validates
+    c = tmp / "realtime"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    if86 = next((c / "specs/yaml").rglob("IF-AUTH-001.yaml"))
+    if86.write_text(if86.read_text(encoding="utf-8") + "realtime:\n  decider: サーバーが入力の確定と結果の判定を行う\n  tick: 入力は送信時の tick 番号を持ち、その tick の入力として扱う\n  late_arrival: 対象の tick を過ぎた入力は破棄し、次の tick の状態で補正する\n  resync: 状態の不一致が続く場合は、サーバーの状態を正として再同期する\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0
+    r = run(BLD / "build.py", c / "specs")
+    b1 = (c / "specs/markdown/interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = r.returncode == 0 and "リアルタイム同期" in b1 and "確定主体" in b1 and "遅着時の扱い" in b1 and "再同期の条件" in b1
+    check("realtime sync fields", ok1 and ok2)
+    # 87. checkup suspect: downstream not updated after an upstream change is flagged
+    r = run(VAL / "checkup.py", EXAMPLE / "specs")
+    secs87 = _sections(r.stdout)
+    ok1 = r.returncode == 0 and "（該当なし）" in secs87.get("上流の変更後に更新されていない下流（要再確認）", "")
+    c = tmp / "suspect"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    rf87 = next((c / "specs/yaml").rglob("REQ-AUTH-001.yaml"))
+    rf87.write_text(rf87.read_text(encoding="utf-8").replace("updated: 2026-11-20", "updated: 2026-12-01"), encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok2 = r.returncode == 0 and "| SPEC-AUTH-001 | 2026-11-21 | REQ-AUTH-001 | 2026-12-01 |" in r.stdout
+    check("checkup suspect downstream", ok1 and ok2)
+    # 88. vague wording in rules: located warning with the rule id, no duplicate generic warning
+    c = tmp / "vague-rules"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    sf88 = next((c / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    sf88.write_text(sf88.read_text(encoding="utf-8").replace("パスワードが一致したとき、システムはログイン成功（result=ok）を返す",
+                    "パスワードが一致したとき、システムは効率的にログイン成功（result=ok）を返す"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "SPEC-AUTH-001: possibly vague wording in rules E1: 効率的に" in r.stdout
+    ok2 = r.stdout.count("SPEC-AUTH-001: possibly vague wording") == 1
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok3 = r.returncode == 0 and "0 warnings" in r.stdout
+    check("vague wording in rules", ok1 and ok2 and ok3)
+    # 89. expanded vague words: located warning for rules text, generic warning elsewhere
+    c = tmp / "vague-expanded"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    sf89 = next((c / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    t89 = sf89.read_text(encoding="utf-8")
+    t89 = t89.replace("パスワードが一致したとき、システムはログイン成功（result=ok）を返す",
+                      "パスワードが一致したとき、システムは素早くログイン成功（result=ok）を返す")
+    t89 = t89.replace("メールアドレスとパスワードを受け取り、認証結果を返す。",
+                      "基本的にメールアドレスとパスワードを受け取り、認証結果を返す。")
+    sf89.write_text(t89, encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "SPEC-AUTH-001: possibly vague wording in rules E1: 素早く" in r.stdout
+    ok2 = "SPEC-AUTH-001: possibly vague wording: 基本的に" in r.stdout
+    check("expanded vague words", ok1 and ok2)
+    # 90. contract fields: postconditions (SPEC) and invariants (DATA/STATE) render in the item files
+    gen90 = EXAMPLE / "specs/markdown"
+    spec90 = (gen90 / "specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    data90 = (gen90 / "data/logical/DATA-USER-001.md").read_text(encoding="utf-8")
+    state90 = (gen90 / "states/auth/STATE-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = "## 事後条件" in spec90 and "セッションが開始されていること" in spec90
+    ok2 = (data90 + state90).count("## 不変条件") == 2 and "failed_count は0以上であること" in data90 + state90 and "セッションが新規に開始されないこと" in data90 + state90
+    ok3 = "postconditions" in (SKILLS / "tora-author" / "templates" / "specification.yaml").read_text(encoding="utf-8") \
+        and "invariants" in (SKILLS / "tora-author" / "templates" / "data.yaml").read_text(encoding="utf-8") \
+        and "invariants" in (SKILLS / "tora-author" / "templates" / "state.yaml").read_text(encoding="utf-8")
+    check("contract fields postconditions/invariants", ok1 and ok2 and ok3)
+    # 91. legacy outputs (books, items folder, generated HTML) are removed on build
+    c = tmp / "legacy-out"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/markdown/01_system-spec.md").write_text("old book", encoding="utf-8")
+    (c / "specs/markdown/index.json").write_text("{}", encoding="utf-8")
+    items91 = c / "specs/markdown/items"; items91.mkdir(parents=True)
+    (items91 / "SPEC-AUTH-001.md").write_text("old items output", encoding="utf-8")
+    html91d = c / "specs/html/generated"; html91d.mkdir(parents=True)
+    (html91d / "index.html").write_text("old html", encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    gen91 = c / "specs/markdown"
+    ok1 = r.returncode == 0 and not (gen91 / "01_system-spec.md").exists() and not (gen91 / "index.json").exists() \
+        and not items91.exists() and not html91d.exists() and "legacy HTML output removed:" in r.stdout
+    ok2 = (gen91 / "specifications/common/auth/SPEC-AUTH-001.md").exists() and (gen91 / "index.md").exists()
+    check("legacy outputs removed on build", ok1 and ok2)
+    # 93. checkup source maps: per-status counts and leftover pending/unconfirmed sections
+    r = run(VAL / "checkup.py", EXAMPLE / "specs")
+    ok1 = r.returncode == 0 and "## 原典の対応表" not in r.stdout
+    c = tmp / "checkup-sourcemap"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    map93 = c / "specs/yaml/_plans/legacy.source-map.yaml"
+    map93.write_text(
+        "source: docs/legacy.md\n"
+        "entries:\n"
+        "  - section: \"1. ログイン\"\n"
+        "    status: mapped\n"
+        "    items: [SPEC-AUTH-001]\n"
+        "  - section: \"2. 付録\"\n"
+        "    status: out_of_scope\n"
+        "    reason: 紐付けは不要なため\n"
+        "  - section: \"3. 業務ルール\"\n"
+        "    status: pending\n"
+        "  - section: \"4. 障害時\"\n"
+        "    status: unconfirmed\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok2 = r.returncode == 0 and "## 原典の対応表" in r.stdout and "### legacy.source-map.yaml" in r.stdout \
+        and "- 節の数: 4（未対応 1 / 未確認 1 / 対応済み 1 / 対象外 1）" in r.stdout \
+        and "  - 3. 業務ルール" in r.stdout and "  - 4. 障害時" in r.stdout
+    map93.write_text(
+        "source: docs/legacy.md\n"
+        "entries:\n"
+        "  - section: \"1. ログイン\"\n"
+        "    status: mapped\n"
+        "    items: [SPEC-AUTH-001]\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok3 = r.returncode == 0 and "- 未対応・未確認の節はない" in r.stdout
+    map93.write_text("entries: [broken\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok4 = r.returncode == 0 and "（対応表を読み込めない、または形式が不正）" in r.stdout
+    map93b = c / "specs/yaml/_plans/other.source-map.yaml"
+    map93b.write_text(
+        "source: docs/other.md\n"
+        "entries:\n"
+        "  - section: \"9. 謎\"\n"
+        "    status: bogus\n"
+        "  - \"ただの文字列\"\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok5 = r.returncode == 0 and "### other.source-map.yaml" in r.stdout \
+        and "bogus 1" in r.stdout and "（不明） 1" in r.stdout
+    map93b.write_text("entries: 42\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok6 = r.returncode == 0 and r.stdout.count("（対応表を読み込めない、または形式が不正）") >= 2
+    check("checkup source maps", ok1 and ok2 and ok3 and ok4 and ok5 and ok6)
+    # 95. checkup test coverage: approved items that cannot reach a test are listed
+    r = run(VAL / "checkup.py", EXAMPLE / "specs")
+    sec95 = r.stdout.split("## テストに届いていない項目")[1].split("## ")[0] if "## テストに届いていない項目" in r.stdout else ""
+    ok1 = r.returncode == 0 and "（該当なし）" in sec95
+    c = tmp / "checkup-testgap"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/tests/auth/TEST-AUTH-006.yaml").unlink()
+    def _link95(item_id, add):
+        for f95 in (c / "specs/yaml").rglob("*.yaml"):
+            if f"id: {item_id}" in f95.read_text(encoding="utf-8"):
+                d95 = _yaml.safe_load(f95.read_text(encoding="utf-8"))
+                d95["links"]["downstream"] = list(d95["links"].get("downstream") or []) + add
+                f95.write_text(_yaml.safe_dump(d95, allow_unicode=True, sort_keys=False), encoding="utf-8")
+                return
+    r = run(VAL / "checkup.py", c / "specs")
+    sec95 = r.stdout.split("## テストに届いていない項目")[1].split("## ")[0] if "## テストに届いていない項目" in r.stdout else ""
+    ok2 = r.returncode == 0 and all(x in sec95 for x in ("JOB-AUTH-001", "JOB-AUTH-002", "PERM-AUTH-001", "STATE-AUTH-001")) \
+        and "IF-AUTH-001" not in sec95 and "DATA-USER-001" not in sec95
+    _link95("PERM-AUTH-001", ["TEST-AUTH-001"])
+    _link95("JOB-AUTH-001", ["JOB-AUTH-002"])
+    _link95("JOB-AUTH-002", ["JOB-AUTH-001", "NOPE-XXX-999"])
+    (c / "specs/yaml/state-auth-099.yaml").write_text(
+        "id: STATE-AUTH-099\ntype: state\ndomain: auth\nstatus: draft\ntitle: 下書きの状態\nversion: 0.1\nlinks: {upstream: [], downstream: []}\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    sec95 = r.stdout.split("## テストに届いていない項目")[1].split("## ")[0] if "## テストに届いていない項目" in r.stdout else ""
+    ok3 = r.returncode == 0 and "PERM-AUTH-001" not in sec95 and "JOB-AUTH-001" in sec95 and "JOB-AUTH-002" in sec95 and "STATE-AUTH-099" not in sec95
+    check("checkup test coverage", ok1 and ok2 and ok3)
+    # 96. link cycles are validation errors (including self-links)
+    def _link96(root, item_id, add):
+        for f96 in (root / "specs/yaml").rglob("*.yaml"):
+            if f"id: {item_id}" in f96.read_text(encoding="utf-8"):
+                d96 = _yaml.safe_load(f96.read_text(encoding="utf-8"))
+                d96["links"]["downstream"] = list(d96["links"].get("downstream") or []) + add
+                f96.write_text(_yaml.safe_dump(d96, allow_unicode=True, sort_keys=False), encoding="utf-8")
+                return
+    c = tmp / "cycle"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _link96(c, "JOB-AUTH-001", ["STATE-AUTH-001"])
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 1 and "link cycle detected" in r.stdout and "STATE-AUTH-001" in r.stdout and "JOB-AUTH-001" in r.stdout
+    c = tmp / "cycle-self"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _link96(c, "PERM-AUTH-001", ["PERM-AUTH-001"])
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 1 and "PERM-AUTH-001 -> PERM-AUTH-001" in r.stdout
+    c = tmp / "cycle-multi"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _link96(c, "JOB-AUTH-001", ["STATE-AUTH-001"])
+    _link96(c, "PERM-AUTH-001", ["PERM-AUTH-001"])
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and r.stdout.count("link cycle detected") >= 2 and "PERM-AUTH-001 -> PERM-AUTH-001" in r.stdout
+    check("link cycle check", ok1 and ok2 and ok3)
+
+    # 97. source check records the source file digest and detects updates
+    SC97 = VAL / "source_check.py"
+    p97 = tmp / "src-check"
+    (p97 / "specs/yaml/_plans").mkdir(parents=True)
+    (p97 / "docs").mkdir(parents=True)
+    src97 = p97 / "docs/src.bin"
+    src97.write_bytes(b"\x00\x01source-v1")
+    map97 = p97 / "specs/yaml/_plans/demo.source-map.yaml"
+    map97.write_text("source: docs/src.bin\nentries:\n  - section: \"1. はじめに\"\n    status: mapped\n    items: [REQ-DOC-001]\n", encoding="utf-8")
+    r = run(SC97, p97 / "specs")
+    ok1 = r.returncode == 1 and "指紋が記録されていない" in r.stdout and "SOURCE CHECK: CHANGED" in r.stdout
+    r = run(SC97, p97 / "specs", "--record")
+    d97 = _yaml.safe_load(map97.read_text(encoding="utf-8"))
+    ok2 = r.returncode == 0 and isinstance(d97.get("source_digest"), str) and len(d97["source_digest"]) == 16
+    r = run(SC97, p97 / "specs")
+    ok3 = r.returncode == 0 and "SOURCE CHECK: OK" in r.stdout and "更新はありません" in r.stdout
+    src97.write_bytes(b"\x00\x01source-v2")
+    r = run(SC97, p97 / "specs")
+    ok4 = r.returncode == 1 and "更新されています" in r.stdout and "SOURCE CHECK: CHANGED" in r.stdout
+    r = run(SC97, p97 / "specs", "--record")
+    r2 = run(SC97, p97 / "specs")
+    ok5 = r.returncode == 0 and r2.returncode == 0 and "SOURCE CHECK: OK" in r2.stdout
+    d97b = _yaml.safe_load(map97.read_text(encoding="utf-8"))
+    ok6 = d97b["entries"][0].get("items") == ["REQ-DOC-001"] and d97b["entries"][0].get("status") == "mapped"
+    src97.unlink()
+    r = run(SC97, p97 / "specs")
+    ok7 = r.returncode == 1 and "原典が読めません" in r.stdout
+    check("source check", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+
+    # 98. impl_check name check: defined names must appear verbatim in code;
+    # the plan lists the defined names per item
+    IMPL98 = SKILLS / "tora-implement" / "scripts" / "impl_check.py"
+    c = tmp / "namecheck"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(IMPL98, c / "specs", c / "impl")
+    ok1 = r.returncode == 0 and "IMPL CHECK: OK" in r.stdout
+    f = c / "impl/src/auth/login.py"
+    f.write_text(f.read_text(encoding="utf-8").replace("AuthService", "AuthenticationService"), encoding="utf-8")
+    r = run(IMPL98, c / "specs", c / "impl")
+    ok2 = r.returncode == 1 and "MISSING NAME" in r.stdout and "AuthService" in r.stdout and "IMPL CHECK: NG" in r.stdout
+    c2 = tmp / "nameplan"; shutil.copytree(EXAMPLE, c2, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(PLAN, "create", c2 / "specs", c2 / "impl", "auth", "--domain", "auth")
+    plan_md = (c2 / "specs/yaml/_plans/auth.plan.md").read_text(encoding="utf-8") if (c2 / "specs/yaml/_plans/auth.plan.md").exists() else ""
+    ok3 = r.returncode == 0 and "AuthService" in plan_md and "password_hash" in plan_md
+    c3 = tmp / "namecol"; shutil.copytree(EXAMPLE, c3, ignore=shutil.ignore_patterns("__pycache__"))
+    sf = c3 / "impl/src/auth/users_table.sql"
+    sf.write_text(sf.read_text(encoding="utf-8").replace("password_hash", "passwd_hash"), encoding="utf-8")
+    r = run(IMPL98, c3 / "specs", c3 / "impl")
+    ok4 = r.returncode == 1 and "MISSING NAME" in r.stdout and "password_hash" in r.stdout
+    check("impl name check and plan names", ok1 and ok2 and ok3 and ok4)
+
+    # 99. semantic check is a completion condition of tora-implement (not optional)
+    isk = (SKILLS / "tora-implement" / "SKILL.md").read_text(encoding="utf-8")
+    isc = (SKILLS / "tora-implement" / "references" / "semantic-check.md").read_text(encoding="utf-8")
+    irf = (SKILLS / "tora-implement" / "references" / "report-format.md").read_text(encoding="utf-8")
+    ok1 = "意味的チェックをする（任意）" not in isk and "実装の完了条件として、対象範囲の項目すべてに行う" in isk
+    ok2 = "完了として報告しない" in isk and "意味的チェックを行わなかった場合は" not in isk and "意味的チェックを行わなかった場合は" not in irf
+    ok3 = "実装の完了条件である" in isc
+    itp = (SKILLS / "tora-implement" / "templates" / "implement-spec.prompt.md").read_text(encoding="utf-8")
+    ok4 = "実装の完了条件として、対象範囲の項目すべてに行う" in itp and "ユーザーが求めた場合" not in itp
+    check("semantic check is mandatory", ok1 and ok2 and ok3 and ok4)
+
+    # 100. tora-review skill: independent review of specs and code by another agent
+    rsk = (SKILLS / "tora-review" / "SKILL.md").read_text(encoding="utf-8")
+    ok1 = "読み取り専用" in rsk and "別のエージェントが行う" in rsk and "判断過程" in rsk and "必須と提案に分ける" in rsk
+    rsp = (SKILLS / "tora-review" / "references" / "spec-review.md").read_text(encoding="utf-8")
+    rcd = (SKILLS / "tora-review" / "references" / "code-review.md").read_text(encoding="utf-8")
+    ok2 = "整合" in rsp and "充足" in rsp and "境界値" in rsp and "仕様適合の判定は" in rcd and "テストの質" in rcd
+    rrt = (SKILLS / "tora-router" / "references" / "routing-rules.md").read_text(encoding="utf-8")
+    ok3 = "tora-review" in rrt and "別の目での問題の洗い出し" in rrt
+    ok4 = "tora-review" in (REPO / "README.md").read_text(encoding="utf-8")
+    check("review skill", ok1 and ok2 and ok3 and ok4)
+
+    # 101. code review lenses follow the project's approved policies, not fixed starter policies
+    ok1 = "初期化で入れなかったスターター方針を、ここで持ち込まない" in rcd and "プロジェクトで承認済みの方針（POL）を正本から読み" in rcd
+    rtp = (SKILLS / "tora-review" / "templates" / "review.prompt.md").read_text(encoding="utf-8")
+    ryaml = (SKILLS / "tora-review" / "skill.yaml").read_text(encoding="utf-8")
+    ok2 = all(n not in t for n in ("POL-0001", "POL-0002", "POL-0003", "POL-0004", "POL-0005") for t in (rsk, rsp, rcd, rtp, ryaml))
+    check("review policy link", ok1 and ok2)
+
+    # 102. policy requests route to the policy-application flow; revision impact is stated there
+    ok1 = "方針適用の流れ" in rrt and "方針（ポリシー）を追加したい" in rrt
+    pap = (SKILLS / "tora-author" / "references" / "policy-application.md").read_text(encoding="utf-8")
+    ok2 = "自動では再判定されない" in pap and "改訂と、効力の及ぶ範囲" in pap
+    check("policy routing and flow", ok1 and ok2)
+
+    # 103. impact tracing procedure: from an item ID to affected specs and code
+    itr = (SKILLS / "tora-validate" / "references" / "impact-tracing.md").read_text(encoding="utf-8")
+    ok1 = "逆引き" in itr and "impact.py" in itr and "影響一覧" in itr and "参照漏れ" in itr
+    vsk = (SKILLS / "tora-validate" / "SKILL.md").read_text(encoding="utf-8")
+    cfl = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
+    ok2 = "impact-tracing.md" in vsk and cfl.count("impact-tracing.md") >= 3
+    check("impact tracing", ok1 and ok2)
+
+    # 104. no pre-approval review copy: approval material is the
+    # confirmation digest as the entry point plus the generated
+    # Markdown for detail (#547 two-stage presentation)
+    ask = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    hbg = (SKILLS / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
+    ok1 = "確認版" not in ask and "確認版" not in hbg
+    ok2 = "詳細は終了チェックで生成された Markdown の該当部分を案内して伝える二段構え" in ask and "詳細は生成済みの Markdown の該当部分を案内して示す二段構え" in hbg
+    check("no pre-approval review copy", ok1 and ok2)
+
+    # 105. DDD language and boundary: glossary as ubiquitous language, domain as bounded context
+    idl = (SKILLS / "tora-author" / "references" / "id-and-links.md").read_text(encoding="utf-8")
+    wot = (SKILLS / "tora-author" / "references" / "writing-others.md").read_text(encoding="utf-8")
+    ok1 = "境界づけられたコンテキスト" in idl and "ユビキタス言語" in idl and "用語集へ登録する" in idl and "ドメインごとに分けて" in idl
+    ok2 = "契約を決める側（上流）" in wot and "合わせる側（下流）" in wot and "別の軸" in wot
+    check("ddd language and boundary", ok1 and ok2)
+
+    # 108. visual-spec viewpoints in the screen writing guide
+    wsp = (REPO / "skills" / "tora-author" / "references" / "writing-specification.md").read_text(encoding="utf-8")
+    ok1 = all(s in wsp for s in ["状態の表示", "状態と操作", "条件による変化", "情報量の限界", "グラフやチャート", "表示の形式", "入力部品の見た目と動き", "メールと通知のレイアウト", "印刷時の見た目", "デザイントークンの登録簿"])
+    check("visual writing viewpoints", ok1)
+
+    # 109. design token registry: scaffolded, rendered, duplicates rejected
+    p109 = tmp / "tokens"; r = run(INIT, p109, "--name", "tokens")
+    dt = p109 / "specs" / "yaml" / "_project" / "design.yaml"
+    ok1 = r.returncode == 0 and dt.exists() and "tokens: []" in dt.read_text(encoding="utf-8")
+    c = tmp / "tokensbook"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    design109p = c / "specs/markdown/_project/design.md"
+    design109 = design109p.read_text(encoding="utf-8") if design109p.exists() else ""
+    ok2 = r.returncode == 0 and design109.startswith("# デザイントークン\n") and "| エラー表示色 | 色 | #B3261E |" in design109
+    dup = tmp / "tokensdup"; shutil.copytree(EXAMPLE, dup, ignore=shutil.ignore_patterns("__pycache__"))
+    dy = dup / "specs" / "yaml" / "_project" / "design.yaml"
+    dy.write_text(dy.read_text(encoding="utf-8") + "  - name: エラー表示色\n    kind: 色\n    value: '#000000'\n", encoding="utf-8")
+    r = run(VAL / "validate.py", dup / "specs")
+    ok3 = r.returncode != 0 and "duplicate token" in (r.stdout + r.stderr)
+    check("design tokens registry", ok1 and ok2 and ok3)
+
+    # 110. layout figures: referenced and copied; missing file rejected
+    c = tmp / "layoutfig"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    b2 = (c / "specs" / "markdown" / "specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = r.returncode == 0 and "![レイアウト図](../../../assets/layout-login.svg)" in b2 and "拘束範囲: 項目の順序とグループ分けは仕様" in b2
+    ok2 = (c / "specs" / "markdown" / "assets" / "layout-login.svg").exists()
+    (c / "specs" / "yaml" / "assets" / "layout-login.svg").unlink()
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode != 0 and "layout file not found" in (r.stdout + r.stderr)
+    (c / "specs" / "yaml" / "assets" / "fake.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    scr = c / "specs" / "yaml" / "specifications" / "frontend" / "auth" / "SCR-AUTH-001.yaml"
+    scr.write_text(scr.read_text(encoding="utf-8").replace("assets/layout-login.svg", "assets/fake.png"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode != 0 and "must be an SVG" in (r.stdout + r.stderr)
+    check("layout figures", ok1 and ok2 and ok4 and ok5)
+
+    # 111. handback guide treats the independent review as mandatory, not an offer
+    hb = (REPO / "skills" / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
+    ok1 = "承認の前に独立レビュー（tora-review の仕様レビュー）が必須で実施され" in hb
+    ok2 = "独立レビュー（tora-review のコードレビュー）が必須で実施され" in hb
+    ok3 = "独立レビューは、仕様の作成・改訂と実装では必須の工程である" in hb and "受けるかどうかを案内する" not in hb and "案内は提案であり" not in hb
+    check("handback review is mandatory", ok1 and ok2 and ok3)
+
+    # 112. fixed-shape lists render as tables: fields, transitions, responses, permission pivot
+    c = tmp / "tablerender"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    d112 = c / "specs" / "yaml" / "data" / "logical" / "DATA-USER-001.yaml"
+    d112.write_text(d112.read_text(encoding="utf-8").replace(
+        "{ name: email, type: string, required: true, unique: true, description: ログインIDとして使うメールアドレス }",
+        "{ name: email, type: string, required: true, unique: true, min_length: 3, pattern: メール形式, description: ログインIDとして使うメールアドレス }"), encoding="utf-8")
+    p112 = c / "specs" / "yaml" / "permissions" / "auth" / "PERM-AUTH-001.yaml"
+    p112.write_text(p112.read_text(encoding="utf-8").replace("  - 管理者\n", "  - 管理者\n  - 監査者\n"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    g = c / "specs" / "markdown"
+    b1 = (g / "data/logical/DATA-USER-001.md").read_text(encoding="utf-8")
+    st112 = (g / "states/auth/STATE-AUTH-001.md").read_text(encoding="utf-8")
+    pm112 = (g / "permissions/auth/PERM-AUTH-001.md").read_text(encoding="utf-8")
+    b2 = (g / "specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+    b3 = (g / "interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
+    b5 = (g / "data/physical/PDATA-USER-001.md").read_text(encoding="utf-8")
+    dd112 = (g / "designs/backend/DDES-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = "| 名前 | 型 | 必須 | 一意 | パターン | 最小文字数 | 説明 |" in b1 and "| email | string | はい | はい | メール形式 | 3 | ログインIDとして使うメールアドレス |" in b1 and "- 名前: email, 型:" not in b1
+    ok2 = "| 遷移元 | 遷移先 | きっかけ | 条件 | 遷移時の処理 |" in st112 and "| 通常 | ロック中 | ログイン失敗が上限に達した |" in st112 and "- 遷移元:" not in st112
+    ok3 = "| 対象 | 一般ユーザー | 管理者 | 監査者 |" in pm112 and "禁止（ロック解除は自分では行えない）" in pm112 and "- 対象:" not in pm112
+    ok4 = "| 名前 | ラベル | 入力部品 | 必須 |" in b2 and "| password | パスワード | password | はい |" in b2
+    ok5 = "| 名前 | 型 | 必須 |" in b3 and "| 状態 | 本文 |" in b3 and "| 401 | { code: AUTH_FAILED } |" in b3
+    ok6 = r.returncode == 0
+    ok7 = "| 名前 | カラム | 物理型 | 長さ | 必須 | 主キー | 一意 |" in b5 and "| email | email | varchar | 255 | はい | いいえ | はい |" in b5
+    ok8 = "- 名前: login" in dd112 and "  - 引数:" in dd112 and "- 名前: login, args:" not in dd112
+    check("table rendering for fixed-shape lists", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8)
+
+    # 114. approved items depending on unapproved items warn; plan status shows held scope
+    r0 = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok0 = "depends on unapproved" not in r0.stdout
+    c = tmp / "unapproved-dep"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    dd = c / "specs" / "yaml" / "designs" / "backend" / "DDES-AUTH-001.yaml"
+    dd.write_text(dd.read_text(encoding="utf-8").replace("status: approved", "status: draft"), encoding="utf-8")
+    sp = c / "specs" / "yaml" / "specifications" / "common" / "auth" / "SPEC-AUTH-001.yaml"
+    sp.write_text(sp.read_text(encoding="utf-8").replace("TEST-AUTH-001, PERM-AUTH-001]", "TEST-AUTH-001, PERM-AUTH-001, TEST-AUTH-099]"), encoding="utf-8")
+    t99 = c / "specs" / "yaml" / "tests" / "auth" / "TEST-AUTH-099.yaml"
+    t99.write_text("id: TEST-AUTH-099\ntype: test\ntitle: 下位リンクだけの参照（草案）\ndomain: auth\ncomponent: backend\nstatus: draft\nversion: 0.1\nowner: okada\nlinks:\n  upstream: [SPEC-AUTH-001]\n  downstream: []\ndescription: 承認済み項目の下位にだけいる草案のテスト。\nrationale: 参考リンクでは警告しないことを確かめるため。\ntarget: SPEC-AUTH-001\nkind: acceptance\nsteps:\n  - { action: ログインする, expected: result=ok }\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "TEST-AUTH-001: approved item depends on unapproved DDES-AUTH-001 (status: draft) via upstream" in r.stdout
+    ok2 = "depends on unapproved TEST-AUTH-099" not in r.stdout
+    r2 = run(PLAN, "create", c / "specs", c / "impl", "auth", "--domain", "auth")
+    r3 = run(PLAN, "status", c / "specs", c / "impl", "auth")
+    ok3 = r2.returncode == 0 and "HELD SCOPE" in r3.stdout and "- BLOCKED: DDES-AUTH-001" in r3.stdout and "- HELD: TEST-AUTH-001 (waits on DDES-AUTH-001)" in r3.stdout
+    idl114 = (SKILLS / "tora-author" / "references" / "id-and-links.md").read_text(encoding="utf-8")
+    rf114 = (SKILLS / "tora-implement" / "references" / "report-format.md").read_text(encoding="utf-8")
+    ok4 = "承認の単位と未決事項" in idl114 and "別の項目に分けて書く" in idl114 and "保留範囲" in rf114 and "HELD SCOPE" in rf114
+    c = tmp / "unapproved-dep2"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    sp2 = c / "specs" / "yaml" / "specifications" / "common" / "auth" / "SPEC-AUTH-001.yaml"
+    sp2.write_text(sp2.read_text(encoding="utf-8").replace("status: approved", "status: draft"), encoding="utf-8")
+    r4 = run(VAL / "validate.py", c / "specs")
+    ok5 = r4.stdout.count("TEST-AUTH-001: approved item depends on unapproved SPEC-AUTH-001") == 1
+    check("unapproved dependency warning and held scope", ok0 and ok1 and ok2 and ok3 and ok4 and ok5)
+
+    # 115. semantic prep lists one checklist row per registry reference; guides require per-value checks
+    r = run(IMPLDIR / "semantic_prep.py", EXAMPLE / "specs", EXAMPLE / "impl", "SPEC-AUTH-001")
+    out = r.stdout
+    chk = out.split("## Registry reference checklist", 1)[1].split("## ", 1)[0] if "## Registry reference checklist" in out else ""
+    ok1 = r.returncode == 0 and "NOT REGISTERED" not in out and "- [logs] auth.login_success:" in chk and "- [errors] E-AUTH-002:" in chk and "- [metrics] auth.login_succeeded:" in chk
+    ok2 = "references 3 [logs] values" in chk and "references 2 [errors] values" in chk and "[metrics] values" not in chk
+    c = tmp / "regref1"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    sf = c / "specs" / "yaml" / "specifications" / "common" / "auth" / "SPEC-AUTH-001.yaml"
+    st = sf.read_text(encoding="utf-8")
+    st = st.replace("error_codes: [E-AUTH-001, E-AUTH-002]\n", "").replace("log_events: [auth.login_success, auth.login_failure, auth.account_locked]", "log_events: [auth.login_success]").replace("metric_events: [auth.login_succeeded]\n", "")
+    sf.write_text(st, encoding="utf-8")
+    r2 = run(IMPLDIR / "semantic_prep.py", c / "specs", c / "impl", "SPEC-AUTH-001")
+    chk2 = r2.stdout.split("## Registry reference checklist", 1)[1].split("## ", 1)[0] if "## Registry reference checklist" in r2.stdout else ""
+    ok3 = "- [logs] auth.login_success:" in chk2 and "NOTE:" not in chk2
+    sc115 = (SKILLS / "tora-implement" / "references" / "semantic-check.md").read_text(encoding="utf-8")
+    wo115 = (SKILLS / "tora-author" / "references" / "writing-others.md").read_text(encoding="utf-8")
+    wt115 = (SKILLS / "tora-author" / "references" / "writing-test.md").read_text(encoding="utf-8")
+    ok4 = "登録簿の参照の照合" in sc115 and "充足と判定しない" in sc115 and "曖昧さを報告する" in sc115
+    ok5 = "どの条件でどの値を使うか" in wo115 and "登録簿の値" in wt115 and "期待結果にその値そのもの" in wt115
+    check("registry reference checklist and per-value semantic check", ok1 and ok2 and ok3 and ok4 and ok5)
+
+    # 116. source maps record the pre-approval comparison; checkup lists unverified mapped sections
+    c = tmp / "sourcemap-verify"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    map116 = c / "specs/yaml/_plans/legacy.source-map.yaml"
+    map116.write_text(
+        "source: docs/legacy.md\n"
+        "entries:\n"
+        "  - section: \"1. ログイン\"\n"
+        "    status: mapped\n"
+        "    items: [SPEC-AUTH-001]\n"
+        "    verified_at: 2026-11-20\n"
+        "    verified_by: okada\n"
+        "  - section: \"2. 業務ルール\"\n"
+        "    status: mapped\n"
+        "    items: [SPEC-AUTH-002]\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok1 = r.returncode == 0 and "- 突き合わせ未確認の節（mapped）: 1件" in r.stdout and "  - 2. 業務ルール" in r.stdout and "  - 1. ログイン" not in r.stdout
+    map116.write_text(map116.read_text(encoding="utf-8").replace(
+        "    items: [SPEC-AUTH-002]\n", "    items: [SPEC-AUTH-002]\n    verified_at: 2026-11-21\n    verified_by: okada\n"), encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok2 = r.returncode == 0 and "突き合わせ未確認の節" not in r.stdout
+    ifl116 = (SKILLS / "tora-router" / "references" / "introduction-flow.md").read_text(encoding="utf-8")
+    srv116 = (SKILLS / "tora-review" / "references" / "spec-review.md").read_text(encoding="utf-8")
+    ok3 = "verified_at" in ifl116 and "verified_by" in ifl116 and "どの項目のどこに書いたか" in ifl116 and "原典の対応表" in srv116 and "弱められていないか" in srv116
+    check("source map verification record and checkup listing", ok1 and ok2 and ok3)
+
+    # 117. source maps record intentional divergences with their DEC; validate checks the DEC
+    _map117 = (
+        "source: docs/legacy.md\n"
+        "entries:\n"
+        "  - section: \"1. ログイン\"\n"
+        "    status: mapped\n"
+        "    items: [SPEC-AUTH-001]\n"
+        "    divergence: ロックまでの失敗回数を原典の5回から3回に変えた\n"
+        "    decision: DEC-0001\n")
+    c = tmp / "sourcemap-diverge"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/_plans/legacy.source-map.yaml").write_text(_map117, encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "not found" not in r.stdout and "divergence recorded" not in r.stdout and "is not approved" not in r.stdout
+    r = run(VAL / "checkup.py", c / "specs")
+    ok2 = r.returncode == 0 and "- 原典と変えた節: 1件" in r.stdout and "1. ログイン（DEC-0001）: ロックまでの失敗回数を原典の5回から3回に変えた" in r.stdout
+    (c / "specs/yaml/_plans/legacy.source-map.yaml").write_text(_map117.replace("DEC-0001", "DEC-9999"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "decision DEC-9999 not found" in r.stdout
+    (c / "specs/yaml/_plans/legacy.source-map.yaml").write_text(_map117.replace("DEC-0001", "SPEC-AUTH-001"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 1 and "SPEC-AUTH-001 is not a decision item" in r.stdout
+    (c / "specs/yaml/_plans/legacy.source-map.yaml").write_text(_map117.replace("    decision: DEC-0001\n", ""), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode == 0 and "divergence recorded without a decision" in r.stdout
+    c2 = tmp / "sourcemap-diverge2"; shutil.copytree(EXAMPLE, c2, ignore=shutil.ignore_patterns("__pycache__"))
+    (c2 / "specs/yaml/_plans/legacy.source-map.yaml").write_text(_map117, encoding="utf-8")
+    decf = c2 / "specs" / "yaml" / "decisions" / "DEC-0001.yaml"
+    decf.write_text(decf.read_text(encoding="utf-8").replace("status: approved", "status: draft"), encoding="utf-8")
+    r = run(VAL / "validate.py", c2 / "specs")
+    ok6 = r.returncode == 0 and "decision DEC-0001 is not approved" in r.stdout
+    ifl117 = (SKILLS / "tora-router" / "references" / "introduction-flow.md").read_text(encoding="utf-8")
+    wo117 = (SKILLS / "tora-author" / "references" / "writing-others.md").read_text(encoding="utf-8")
+    ok7 = "divergence" in ifl117 and "decision" in ifl117 and "divergence" in wo117
+    (c / "specs/yaml/_plans/legacy.source-map.yaml").write_text(_map117.replace("decision: DEC-0001", "decision: [DEC-0001]"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok8 = r.returncode == 1 and "decision must be a single decision item ID" in r.stdout and "Traceback" not in r.stdout + r.stderr
+    (c / "specs/yaml/_plans/legacy.source-map.yaml").write_text(_map117.replace("status: mapped", "status: out_of_scope"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    r2 = run(VAL / "checkup.py", c / "specs")
+    ok9 = r.returncode == 0 and "not mapped" in r.stdout and "原典と変えた節" not in r2.stdout
+    check("source map divergence records and DEC checks", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9)
+
+    # 118. more list shapes render as tables; rules render as a table and functions as nested bullets since #333
+    gen118 = EXAMPLE / "specs" / "markdown"
+    b1 = "\n".join(p.read_text(encoding="utf-8") for p in sorted(gen118.rglob("*.md")))
+    ok1 = "| 名前 | 種類 | 必須 | 規則 |" in b1 and "| email | string | はい | メール形式 |" in b1
+    ok2 = "| 名前 | 種類 | 値 |" in b1 and "| コード | 条件 | メッセージ |" in b1
+    ok3 = "| 行うこと | 期待結果 |" in b1 and "| 案 | 却下理由 |" in b1 and "| 指標名 | しきい値 | 測定方法 |" in b1 and "| 行うこと | 確認すること |" in b1
+    ok4 = "| システム | ロール |" in b1
+    ok5 = "| コード | 内容 |" in b1 and "| 名前 | ラベル | 呼び出し先 |" in b1 and "| 名前 | 列 | 一意 |" in b1 and "| 分類 | 名前 | 版 |" in b1 and "| 名前 | 進行・停止条件 | 説明 |" in b1
+    ok6 = "### イベント駆動" in b1 and "### 異常対応" in b1 and "- ID: R1, 内容:" not in b1 and "- 名前: login" in b1 and "- 名前: login, args:" not in b1
+    c = tmp / "tables-exc"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    sp118 = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    sp118.write_text(sp118.read_text(encoding="utf-8").replace(", message: メールアドレスまたはパスワードが違います }", " }"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    nb1 = (c / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok7 = r.returncode == 0 and "| コード | 条件 |" in nb1 and "| AUTH_FAILED | メールアドレスまたはパスワードが一致しない |" in nb1
+    check("more list shapes render as tables", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+
+    # 120. reviews are mandatory after authoring and implementation, looped until no required findings remain
+    rsk120 = (SKILLS / "tora-review" / "SKILL.md").read_text(encoding="utf-8")
+    ask120 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    isk120 = (SKILLS / "tora-implement" / "SKILL.md").read_text(encoding="utf-8")
+    ok1 = "## 必須の実施と繰り返し" in rsk120 and "必須の指摘が無くなるまで繰り返す" in rsk120 and "収束しない場合" in rsk120 and "レビューは必須のゲートではない" not in rsk120
+    ok2 = "仕様レビューを必須で実施する" in ask120 and "必須の指摘が無くなるまで繰り返し" in ask120
+    ok3 = "### 9. コードレビューをする（必須）" in isk120 and "コードレビューを必須で実施する" in isk120
+    check("mandatory reviews with fix loop", ok1 and ok2 and ok3)
+
+    # 122. table of contents files for the generated output
+    c = tmp / "toc-out"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    toc122 = c / "specs" / "markdown" / "index.md"
+    toc122t = toc122.read_text(encoding="utf-8") if toc122.exists() else ""
+    ok1 = r.returncode == 0 and toc122.exists() and "| 設定 | [プロジェクト設定](_project/project.md) |" in toc122t \
+        and "| [ログイン処理の振る舞い（SPEC-AUTH-001）](specifications/common/auth/SPEC-AUTH-001.md) | 承認済み |" in toc122t
+    ok2 = not (c / "specs/html/generated").exists()
+    ok3 = not (EXAMPLE / "specs/markdown/polished").exists() and not (EXAMPLE / "specs/html").exists()
+    check("table of contents files", ok1 and ok2 and ok3)
+
+    # 125. approved spec without a downstream test is a warning, not an error,
+    # and checkup lists it under test-unreached items (#305)
+    c = tmp / "spectestwarn"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    dp2 = c / "specs/yaml/deployments/auth/DEP-AUTH-001.yaml"
+    dp2.write_text(dp2.read_text(encoding="utf-8").replace("downstream: [TEST-AUTH-004]", "downstream: []"), encoding="utf-8")
+    te2 = c / "specs/yaml/tests/auth/TEST-AUTH-004.yaml"
+    te2.write_text(te2.read_text(encoding="utf-8").replace("upstream: [DEP-AUTH-001]", "upstream: []"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "DEP-AUTH-001: approved specification has no downstream test" in r.stdout
+    rc125 = run(VAL / "checkup.py", c / "specs")
+    seg125 = rc125.stdout.split("## テストに届いていない項目", 1)[-1].split("## ", 1)[0] if "## テストに届いていない項目" in rc125.stdout else ""
+    ok2 = "DEP-AUTH-001" in seg125
+    sc125 = (SKILLS / "tora-implement" / "references" / "semantic-check.md").read_text(encoding="utf-8")
+    ok3 = "テスト仕様（TEST）が無い項目については" in sc125 and "充足とは判定しない" in sc125
+    check("spec test-gap warning", ok1 and ok2 and ok3)
+
+    # 127. hearing keeps wishes distinct from requirements (#315)
+    hr127 = (SKILLS / "tora-author" / "references" / "hearing.md").read_text(encoding="utf-8")
+    ok1 = "## 要望の扱い" in hr127 and "まず要望として受け取る" in hr127
+    ok2 = "発生源と、必要性" in hr127 and "対象範囲が確認できた要望だけ" in hr127
+    ok3 = "上げなかった理由を添えて作業記録として残す" in hr127 and "この記録は正本ではない" in hr127
+    check("hearing wish selection", ok1 and ok2 and ok3)
+
+    # 128. checkup shows per-behavior reachable/missing types (#316)
+    rc128 = run(VAL / "checkup.py", EXAMPLE / "specs")
+    seg128 = rc128.stdout.split("## 振る舞いの関係の網羅", 1)[-1].split("## ", 1)[0] if "## 振る舞いの関係の網羅" in rc128.stdout else ""
+    ok1 = "FLOW-AUTH-001" in seg128 and "SPEC-AUTH-002" in seg128 and "画面仕様" in seg128
+    ok2 = "SPEC-AUTH-001" not in seg128 and "欠けている種別が必ず問題なのではない" in seg128
+    check("checkup behavior coverage", ok1 and ok2)
+
+    # 129. specification writing guide covers combination rules (#317)
+    ws129 = (SKILLS / "tora-author" / "references" / "writing-specification.md").read_text(encoding="utf-8")
+    ok1 = "規則が複数の区分の組み合わせで決まるときは" in ws129 and "条件表" in ws129
+    ok2 = "軸が2つ以上あり、軸の値の組み合わせで応答が変わる規則に限る" in ws129
+    ok3 = "表の各行を、番号を振った EARS の規則に落とす" in ws129 and "正本に残すのは規則である" in ws129
+    check("spec combination rules guide", ok1 and ok2 and ok3)
+
+    # 130. skill docs cleanup: single source per rule, no drift (#321)
+    isk130 = (SKILLS / "tora-implement" / "SKILL.md").read_text(encoding="utf-8")
+    irf130 = (SKILLS / "tora-implement" / "references" / "report-format.md").read_text(encoding="utf-8")
+    ok1 = "収束ループの状態" in irf130 and "コードレビュー" in irf130 and "意味的チェックの3つ" not in isk130
+    ask130 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    ok2 = "YAML そのものを、承認の材料として示さない" not in ask130 and "「承認依頼の型」に従う" in ask130
+    pck130 = (SKILLS / "tora-implement" / "references" / "policy-check.md").read_text(encoding="utf-8")
+    ini130 = (SKILLS / "tora-project-init" / "SKILL.md").read_text(encoding="utf-8")
+    pap130 = (SKILLS / "tora-author" / "references" / "policy-application.md").read_text(encoding="utf-8")
+    ok3 = "自動では再判定しない" not in pck130 and "自動では再判定されない" not in ini130 and "自動では再判定されない" in pap130
+    rtr130 = (SKILLS / "tora-router" / "SKILL.md").read_text(encoding="utf-8")
+    dlg130 = (SKILLS / "tora-router" / "references" / "delegation-guide.md").read_text(encoding="utf-8")
+    ok4 = "サマリ行だけを根拠にしない" not in rtr130 and "サマリ行だけで、ゲートを通したことにしない" in dlg130
+    rsk130 = (SKILLS / "tora-review" / "SKILL.md").read_text(encoding="utf-8")
+    ok5 = rsk130.count("意図的に作らないと生じない") == 1
+    isc130 = (SKILLS / "tora-implement" / "references" / "semantic-check.md").read_text(encoding="utf-8")
+    ok6 = isc130.count("再チェックのレポートは、追補計画の範囲名で新しいファイルへ書く") == 1
+    hbg130 = (SKILLS / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
+    ok9 = hbg130.count("回した回数と、その結果（見送った提案とその理由を含む）") == 2
+    ok10 = "迷う場合は、再確認を提案する側に倒す" in pap130 and "内容の食い違いが疑われる場合は tora-review" in pap130
+    check("skill docs cleanup", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok9 and ok10)
+
+    # 131. per-item generated output (#323, unified as the generated output in #331)
+    c = tmp / "obsidian"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    idir = c / "specs" / "markdown"
+    if idir.exists():
+        shutil.rmtree(idir)
+    r = run(BLD / "build.py", c / "specs")
+    ok1 = r.returncode == 0 and (idir / "index.md").exists()
+    (idir / "STALE-001.md").write_text("stale", encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    files131 = sorted(p.name for p in idir.rglob("*.md") if "_project" not in p.parts and p.name != "index.md") if idir.exists() else []
+    spec131p = idir / "specifications" / "common" / "auth" / "SPEC-AUTH-001.md"
+    spec131 = spec131p.read_text(encoding="utf-8") if spec131p.exists() else ""
+    test131p = idir / "tests" / "auth" / "TEST-AUTH-001.md"
+    test131 = test131p.read_text(encoding="utf-8") if test131p.exists() else ""
+    body131 = test131.split("\n---\n", 1)[1] if "\n---\n" in test131 else ""
+    ok2 = r.returncode == 0 and "items written: 28" in r.stdout and len(files131) == 28 and "STALE-001.md" not in files131
+    ok3 = spec131.startswith("---\nid: SPEC-AUTH-001\n") and "\n- REQ-AUTH-001\n" in spec131 and "tora/specification" in spec131 \
+        and "\n# ログイン処理の振る舞い\n" in spec131 and "\n## エラーコード\n" in spec131
+    scr131p = idir / "specifications" / "frontend" / "auth" / "SCR-AUTH-001.md"
+    scr131 = scr131p.read_text(encoding="utf-8") if scr131p.exists() else ""
+    ok4 = "[SPEC-AUTH-001](../../specifications/common/auth/SPEC-AUTH-001.md)" in body131 and (idir / "assets" / "layout-login.svg").exists() \
+        and "![レイアウト図](../../../assets/layout-login.svg)" in scr131
+    probe_src = c / "specs" / "yaml" / "specifications" / "common" / "auth" / "SPEC-AUTH-002.yaml"
+    probe = _yaml.safe_load(probe_src.read_text(encoding="utf-8"))
+    probe["description"] = "関連は SPEC-AUTH-001 を参照する。コードでは `SPEC-AUTH-001` と書く。リンクは [SPEC-AUTH-001](https://example.com) とする。\n\n```\nSPEC-AUTH-001\n#### フェンス内の見出し\n```"
+    probe_src.write_text(_yaml.safe_dump(probe, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    dec_src = c / "specs" / "yaml" / "decisions" / "DEC-0001.yaml"
+    dec = _yaml.safe_load(dec_src.read_text(encoding="utf-8"))
+    dec["layout"] = {"file": "assets/layout-login.svg"}
+    dec_src.write_text(_yaml.safe_dump(dec, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    probe_outp = idir / "specifications" / "common" / "auth" / "SPEC-AUTH-002.md"
+    probe_out = probe_outp.read_text(encoding="utf-8") if probe_outp.exists() else ""
+    probe_body = probe_out.split("\n---\n", 1)[1] if "\n---\n" in probe_out else ""
+    probe_line = next((ln for ln in probe_body.splitlines() if ln.startswith("関連は")), "")
+    ok5 = r.returncode == 0 and "関連は [SPEC-AUTH-001](SPEC-AUTH-001.md) を参照する" in probe_body and "`SPEC-AUTH-001`" in probe_body \
+        and "[SPEC-AUTH-001](https://example.com)" in probe_body and "```\nSPEC-AUTH-001\n#### フェンス内の見出し\n```" in probe_body \
+        and probe_line.count("[SPEC-AUTH-001](") == 2 and "[[" not in probe_body
+    dec_outp = idir / "decisions" / "DEC-0001.md"
+    dec_out = dec_outp.read_text(encoding="utf-8") if dec_outp.exists() else ""
+    ok6 = "![レイアウト図](../assets/layout-login.svg)" in dec_out
+    ok7 = all("[[" not in p.read_text(encoding="utf-8") for p in idir.rglob("*.md"))
+    check("per-item generated output", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+
+    # 132. generated output includes _project settings and registries (#325)
+    pdir = idir / "_project"
+    pfiles = sorted(p.name for p in pdir.glob("*.md")) if pdir.exists() else []
+    ok1 = r.returncode == 0 and "project files written: 14" in r.stdout and pfiles == [
+        "calendars.md", "changes.md", "data-relations.md", "design.md", "errors.md", "glossary.md", "logs.md",
+        "metrics.md", "params.md", "project.md", "screen-transitions.md", "systems.md"]
+    proj132 = (pdir / "project.md").read_text(encoding="utf-8") if (pdir / "project.md").exists() else ""
+    err132 = (pdir / "errors.md").read_text(encoding="utf-8") if (pdir / "errors.md").exists() else ""
+    log132 = (pdir / "logs.md").read_text(encoding="utf-8") if (pdir / "logs.md").exists() else ""
+    ok2 = proj132.startswith("# プロジェクト設定\n") and "- タイトル: サンプル認証システム" in proj132 and "`<TYPE>-<DOMAIN>-<NNN>`" in proj132
+    ok3 = err132.startswith("# エラーコード一覧\n") and "| E-AUTH-001 |" in err132 and "共通項目（全イベントに記録する）" in log132
+    for _yf in (c / "specs" / "yaml").rglob("*.yaml"):
+        if "_project" in _yf.parts or "tools" in _yf.parts or "_plans" in _yf.parts:
+            continue
+        _yd = _yaml.safe_load(_yf.read_text(encoding="utf-8"))
+        if isinstance(_yd, dict) and "log_events" in _yd:
+            del _yd["log_events"]
+            _yf.write_text(_yaml.safe_dump(_yd, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    _logs132 = _yaml.safe_load((c / "specs" / "yaml" / "_project" / "logs.yaml").read_text(encoding="utf-8"))
+    del _logs132["logs"]
+    (c / "specs" / "yaml" / "_project" / "logs.yaml").write_text(_yaml.safe_dump(_logs132, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    (c / "specs" / "yaml" / "_project" / "design.yaml").write_text("tokens: []\n", encoding="utf-8")
+    (c / "specs" / "yaml" / "_project" / "project.yaml").unlink()
+    r = run(BLD / "build.py", c / "specs")
+    log132b = (pdir / "logs.md").read_text(encoding="utf-8") if (pdir / "logs.md").exists() else ""
+    ok4 = r.returncode == 0 and "project files written: 12" in r.stdout \
+        and "共通項目（全イベントに記録する）" in log132b and "| イベント |" not in log132b \
+        and not (pdir / "design.md").exists() and not (pdir / "project.md").exists()
+    check("generated project output", ok1 and ok2 and ok3 and ok4)
+
+    # 133. generated index (table of contents) (#327)
+    c = tmp / "obsidian-index"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    idir133 = c / "specs" / "markdown"
+    if idir133.exists():
+        shutil.rmtree(idir133)
+    r = run(BLD / "build.py", c / "specs")
+    idxp = idir133 / "index.md"
+    idx = idxp.read_text(encoding="utf-8") if idxp.exists() else ""
+    item_links = [ln for ln in idx.splitlines() if ln.startswith("| [") and "_project/" not in ln]
+    ok1 = r.returncode == 0 and "index written:" in r.stdout and idx.startswith("# サンプル認証システム 仕様目次\n")
+    ok2 = len(item_links) == 28 and "| [ログイン処理の振る舞い（SPEC-AUTH-001）](specifications/common/auth/SPEC-AUTH-001.md) |" in idx \
+        and "| 設定 | [プロジェクト設定](_project/project.md) |" in idx and "| 登録簿 | [エラーコード一覧](_project/errors.md) |" in idx
+    ok3 = idx.index("## 要件") < idx.index("## 機能仕様") < idx.index("## テスト仕様")
+    targets133 = [re.search(r"\]\(([^)]+)\)", ln).group(1) for ln in idx.splitlines() if "](" in ln]
+    # The per-proposal detail pages under
+    # _project/changes/ are likewise reached through their hub page
+    # (the changes index), not the table of contents (434).
+    on_disk133 = {p.relative_to(idir133).as_posix() for p in idir133.rglob("*.md") if p.name != "index.md" and not p.relative_to(idir133).as_posix().startswith("_project/changes/")}
+    ok4 = all((idir133 / t).exists() for t in targets133) and set(targets133) == on_disk133
+    (c / "specs" / "yaml" / "REQ-TOP-001.yaml").write_text(
+        "id: REQ-TOP-001\ntype: requirement\ntitle: ルート直下の確認用要件\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 0.1\nowner: okada\nlinks: {upstream: [], downstream: []}\ndescription: 目次のルート直下リンクを確認するための要件。\nrationale: テスト用である。\n",
+        encoding="utf-8")
+    (c / "specs" / "yaml" / "_project" / "design.yaml").write_text("tokens: []\n", encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    idx2 = idxp.read_text(encoding="utf-8") if idxp.exists() else ""
+    ok5 = r.returncode == 0 and "| [ルート直下の確認用要件（REQ-TOP-001）](REQ-TOP-001.md) |" in idx2 \
+        and (idir133 / "REQ-TOP-001.md").exists() and "_project/design" not in idx2 \
+        and not (idir133 / "_project" / "design.md").exists()
+    check("obsidian index", ok1 and ok2 and ok3 and ok4 and ok5)
+
+    # 134. rendering cleanup (#333): more tables, bullets instead of comma joins, nested rows
+    gen134 = EXAMPLE / "specs" / "markdown"
+    flow134 = (gen134 / "flows/auth/FLOW-AUTH-001.md").read_text(encoding="utf-8")
+    scr134 = (gen134 / "specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+    spec134 = (gen134 / "specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    spec2_134 = (gen134 / "specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+    des134 = (gen134 / "designs/backend/DES-AUTH-001.md").read_text(encoding="utf-8")
+    ddes134 = (gen134 / "designs/backend/DDES-AUTH-001.md").read_text(encoding="utf-8")
+    job2_134 = (gen134 / "jobs/auth/JOB-AUTH-002.md").read_text(encoding="utf-8")
+    ok1 = "| 段階 | 担当者 | 説明 | 引渡し条件 |" in flow134 and "| ログイン試行の受付 | 利用者 |" in flow134
+    ok2 = "| きっかけ | 遷移先 |" in scr134 and "| ok | ダッシュボード画面 |" in scr134 and "True:" not in scr134
+    ok3 = "| 名前 | 責務 | 配置場所 |" in ddes134 and "| 名前 | 責務 | 依存先 |" in des134 and "| 名前 | 責務 | 配置場所 |" in des134
+    ok4 = "### イベント駆動" in spec134 and "### 異常対応" in spec134 and "- **E1**:" in spec134 and "| E1 |" not in spec134
+    ok5 = "- 対象範囲: 前月分のアカウントロック記録" in job2_134 and "対象範囲: 前月分のアカウントロック記録, 締め境界:" not in job2_134 and "- 再開単位:" in job2_134
+    ok6 = "| [E-AUTH-001](../../../_project/errors.md) | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません | 401 |" in spec134 and "- ログインに成功したとき、セッションが開始されていること" in spec134 and "| [auth.max_login_attempts](../../_project/params.md) | 5 | 回 |" in flow134
+    ok7 = "- 名前: login" in ddes134 and "  - 引数:" in ddes134 and "  - 手順:" in ddes134 and "- 名前: login, args:" not in ddes134
+    ok8 = "| 前提 | 操作 | 結果 |" in spec2_134 and "| 失敗回数=4 | 再度失敗 |" in spec2_134 and "- 前提: 失敗回数=4" not in spec2_134
+    c = tmp / "render333"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    j134 = c / "specs/yaml/jobs/auth/JOB-AUTH-001.yaml"
+    j134.write_text(j134.read_text(encoding="utf-8") + "job_dependencies:\n  - { job_ref: JOB-AUTH-002, wait_for: 当日分, condition: 前月の集計が完了していること }\n", encoding="utf-8")
+    s134 = c / "specs/yaml/specifications/frontend/auth/SCR-AUTH-001.yaml"
+    s134.write_text(s134.read_text(encoding="utf-8").replace("- { on: ok, to: ダッシュボード画面 }", "- { on: ok, to: ダッシュボード画面, condition: 入力チェックを通過したとき }") + "table_refs:\n  - { ref: DATA-USER-001, version: '1.0', fixed_at: ログイン画面の表示時 }\n", encoding="utf-8")
+    d134 = c / "specs/yaml/deployments/auth/DEP-AUTH-001.yaml"
+    d134.write_text(d134.read_text(encoding="utf-8") + "applied_versions:\n  - { subject: 認証ポリシー, client_version: '3.2', server_version: '2.8', content_version: '1.4', audience: 全利用者, period: 2026年12月, fixed_at: 配信の開始時, granted_handling: 配布済みはそのまま使う }\n", encoding="utf-8")
+    q134 = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    q134.write_text(q134.read_text(encoding="utf-8").replace("status: approved", "status: draft") + "open_questions:\n  - ロック解除を管理者だけに許可するか\n  - 通知の文面を誰が承認するか\n", encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    g134 = c / "specs/markdown"
+    job1_134 = (g134 / "jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    scr134b = (g134 / "specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    dep134 = (g134 / "deployments/auth/DEP-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    spec2_134b = (g134 / "specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok9 = r.returncode == 0 and "| 先行ジョブ | 待つ対象 | 条件 |" in job1_134 and "| [JOB-AUTH-002](JOB-AUTH-002.md) | 当日分 |" in job1_134
+    ok10 = "| 参照先 | 版 | 版の確定時点 |" in scr134b and "| [DATA-USER-001](../../../data/logical/DATA-USER-001.md) | 1.0 | ログイン画面の表示時 |" in scr134b
+    ok11 = "- 対象: 認証ポリシー" in dep134 and "  - クライアント版: 3.2" in dep134 and "  - 配布済みの扱い: 配布済みはそのまま使う" in dep134
+    ok12 = "## 未決事項" in spec2_134b and "- ロック解除を管理者だけに許可するか" in spec2_134b and "## open_questions" not in spec2_134b
+    ok13 = "True:" not in scr134b and "- きっかけ: ok" in scr134b and "  - 条件: 入力チェックを通過したとき" in scr134b
+    check("rendering cleanup tables and bullets", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10 and ok11 and ok12 and ok13)
+    # 135. structured directories, automation/auth value labels, and the
+    # optional project prose fields (#335)
+    c = tmp / "labels335"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    gen135 = c / "specs/markdown"
+    des135 = (gen135 / "designs/backend/DES-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    tst135 = (gen135 / "tests/auth/TEST-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ifc135 = (gen135 / "interfaces/IF-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    prj135 = (gen135 / "_project/project.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok1 = "- src/" in des135 and "  - auth/ — 認証まわり（ログイン、ロック、自動解除ジョブ）" in des135 \
+        and "  - users/ — ユーザー情報の取得と更新" in des135
+    ok2 = "| 自動化 | 未実施 |" in tst135
+    ok3 = "| 認証 | 認証なし |" in ifc135
+    ok4 = all(h in prj135 for h in ("## 背景", "## 目的", "## 対象範囲", "## 対象外"))
+    _wt = (SKILLS / "tora-author" / "references" / "writing-test.md").read_text(encoding="utf-8")
+    ok5 = "not_applicable" in _wt and "automated" in _wt
+    # an automation value outside the defined set is a schema error
+    tf135 = c / "specs/yaml/tests/auth/TEST-AUTH-001.yaml"
+    tf135.write_text(tf135.read_text(encoding="utf-8").replace("automation: not_yet", "automation: someday"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 1 and "schema" in r.stdout
+    tf135.write_text(tf135.read_text(encoding="utf-8").replace("automation: someday", "automation: automated"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    tst135b = (gen135 / "tests/auth/TEST-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok7 = r.returncode == 0 and "| 自動化 | 自動化済み |" in tst135b
+    tf135.write_text(tf135.read_text(encoding="utf-8").replace("automation: automated", "automation: not_applicable"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    tst135c = (gen135 / "tests/auth/TEST-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok7b = r.returncode == 0 and "| 自動化 | 対象外 |" in tst135c
+    # the old free-text directories no longer validate
+    df135 = c / "specs/yaml/designs/backend/DES-AUTH-001.yaml"
+    _orig135 = df135.read_text(encoding="utf-8")
+    _head135 = _orig135.split("directories:")[0]
+    _tail135 = _orig135.split("layers:", 1)[1]
+    df135.write_text(_head135 + "directories: |\n  src/\n    auth/ 認証まわり\nlayers:" + _tail135, encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok8 = r.returncode == 1 and "schema" in r.stdout
+    df135.write_text(_orig135, encoding="utf-8")
+    # an unfilled project prose field gets no section
+    pf135 = c / "specs/yaml/_project/project.yaml"
+    pf135.write_text(pf135.read_text(encoding="utf-8").replace("  purpose: ログインとアカウントロックの仕様を、要件から実装とテストまで辿れる形で明確にする。\n", ""), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    prj135b = (gen135 / "_project/project.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok9 = r.returncode == 0 and "## 目的" not in prj135b and "## 背景" in prj135b
+    check("structure and value labels 335", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok7b and ok8 and ok9)
+    # 137. applicability checklist (#340): per-type decisions recorded in
+    # project.yaml, format-checked by validate, compared with reality by
+    # checkup, and deployed with profile defaults by init
+    import yaml as _yaml137
+    r = run(VAL / "checkup.py", EXAMPLE / "specs")
+    sec137 = _sections(r.stdout).get("仕様書の適用方針", "")
+    ok1 = r.returncode == 0 and "作る 18種別 / 作らない 0種別 / 未定 0種別" in sec137 \
+        and "### 作り忘れの疑い" in sec137 and "（該当なし）" in sec137.split("### 未定の種別")[0] \
+        and "（該当なし）" in sec137.split("### 未定の種別")[1]
+    c = tmp / "applicability"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    pf137 = c / "specs/yaml/_project/project.yaml"
+    _t137 = pf137.read_text(encoding="utf-8")
+    _t137 = _t137.replace("- { type: STATE, decision: apply }", "- { type: STATE, decision: skip, reason: 状態を持たない仕様のため }")
+    _t137 = _t137.replace("- { type: FLOW, decision: apply }", "- { type: FLOW, decision: undecided }")
+    pf137.write_text(_t137, encoding="utf-8")
+    for _jf in (c / "specs/yaml/jobs/auth").glob("*.yaml"):
+        _jf.unlink()
+    r = run(VAL / "checkup.py", c / "specs")
+    sec137 = _sections(r.stdout).get("仕様書の適用方針", "")
+    ok2 = r.returncode == 0 and "| バッチ・ジョブ | JOB |" in sec137.split("### 未定の種別")[0] \
+        and "| 業務フロー | FLOW | 1 |" in sec137.split("### 未定の種別")[1] \
+        and "STATE" not in sec137 and "作る 16種別 / 作らない 1種別 / 未定 1種別" in sec137
+    pf137.write_text(pf137.read_text(encoding="utf-8").split("applicability:")[0]
+                     + "# implementation (optional, used by tora-implement)\n# code_dir: .\n# test_command: \"\"\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    sec137 = _sections(r.stdout).get("仕様書の適用方針", "")
+    ok3 = r.returncode == 0 and "適用方針は未設定です" in sec137 and "未定 18種別" in sec137 \
+        and "| 要件 | REQ | 2 |" in sec137 and "| 状態遷移 | STATE | 1 |" in sec137
+    for _jf in (EXAMPLE / "specs/yaml/jobs/auth").glob("*.yaml"):
+        shutil.copy(_jf, c / "specs/yaml/jobs/auth" / _jf.name)
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 0
+    pf137.write_text(pf137.read_text(encoding="utf-8").replace(
+        "# implementation (optional, used by tora-implement)",
+        "applicability:\n  - { type: REQ, decision: someday }\n# implementation (optional, used by tora-implement)"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode == 1 and "applicability" in r.stdout
+    pf137.write_text(pf137.read_text(encoding="utf-8").replace("decision: someday", "decision: apply")
+                     .replace("  - { type: REQ, decision: apply }",
+                              "  - { type: REQ, decision: apply }\n  - { type: REQ, decision: skip }\n  - { type: XXX, decision: apply }\n  - { type: FLOW, decision: skip, reason: 3 }"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 1 and "duplicate entry for type REQ" in r.stdout and "XXX" in r.stdout and "reason must be a string" in r.stdout
+    proj137 = tmp / "init137"; run(INIT, proj137)
+    _app137 = _yaml137.safe_load((proj137 / "specs/yaml/_project/project.yaml").read_text(encoding="utf-8"))["applicability"]
+    _dec137 = {e["type"]: e["decision"] for e in _app137}
+    ok7 = len(_app137) == 18 and _dec137.get("SCR") == "apply" and _dec137.get("STATE") == "undecided" \
+        and _dec137.get("JOB") == "undecided" and _dec137.get("DDES") == "undecided" and _dec137.get("REQ") == "apply" \
+        and _dec137.get("PDATA") == "undecided"
+    r = run(proj137 / "specs/yaml/tools/validate.py", proj137 / "specs")
+    ok8 = r.returncode == 0
+    r = run(proj137 / "specs/yaml/tools/checkup.py", proj137 / "specs")
+    sec137 = _sections(r.stdout).get("仕様書の適用方針", "")
+    ok9 = r.returncode == 0 and "作る 14種別 / 作らない 0種別 / 未定 4種別" in sec137 \
+        and "| 要件 | REQ |" in sec137.split("### 未定の種別")[0] \
+        and "| 状態遷移 | STATE | 0 |" in sec137.split("### 未定の種別")[1]
+    c = tmp / "applicability2"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/_project/project.yaml").unlink()
+    r = run(VAL / "checkup.py", c / "specs")
+    sec137 = _sections(r.stdout).get("仕様書の適用方針", "")
+    ok10 = r.returncode == 0 and "適用方針は未設定です" in sec137 and "未定 18種別" in sec137
+    pf137 = c / "specs/yaml/_project/project.yaml"
+    pf137.write_text("project:\n  name: broken\napplicability: { type: REQ }\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok11 = r.returncode == 1 and "applicability must be a list" in r.stdout
+    r = run(VAL / "checkup.py", c / "specs")
+    sec137 = _sections(r.stdout).get("仕様書の適用方針", "")
+    ok11 = ok11 and r.returncode == 0 and "リストではないため" in sec137
+    check("applicability checklist 340", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10 and ok11)
+    # 138. mermaid diagrams for state / screen / design / flow items are
+    # generated from the source data and placed before their tables;
+    # names and labels with punctuation are sanitised, and items whose
+    # data has no edges get no diagram (#338)
+    c = tmp / "mermaid338"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("*.pyc"))
+    r = run(BLD / "build.py", c / "specs")
+    gen137 = c / "specs/markdown"
+    def _read137(rel):
+        p = gen137 / rel
+        return p.read_text(encoding="utf-8") if p.exists() else ""
+    sta137 = _read137("states/auth/STATE-AUTH-001.md")
+    scr137 = _read137("specifications/frontend/auth/SCR-AUTH-001.md")
+    des137 = _read137("designs/backend/DES-AUTH-001.md")
+    flo137 = _read137("flows/auth/FLOW-AUTH-001.md")
+    ok1 = r.returncode == 0 and "## 状態遷移図" in sta137 and sta137.index("## 状態遷移図") < sta137.index("## 状態遷移\n") \
+        and "stateDiagram-v2" in sta137 and 'state "通常" as s1' in sta137 and 'state "ロック中" as s2' in sta137 \
+        and "[*] --> s1" in sta137 and "s1 --> s2: ログイン失敗が上限に達した" in sta137 \
+        and "s2 --> s1: 管理者がロックを解除した" in sta137
+    ok2 = "## 画面遷移図" in scr137 and scr137.index("## 画面遷移図") < scr137.index("## 画面遷移\n") \
+        and "flowchart TD" in scr137 and 'n1["ログイン画面"]' in scr137 \
+        and "n1 -->|ok| n2" in scr137 and "n1 -->|AUTH_FAILED| n3" in scr137 and "n1 -->|AUTH_LOCKED| n4" in scr137
+    ok3 = "## 構成図" in des137 and des137.index("## 構成図") < des137.index("## 構成要素") \
+        and 'n1["AuthService"]' in des137 and 'n2["UserRepository"]' in des137 and "n1 --> n2" in des137
+    ok4 = "## 業務フロー図" in flo137 and flo137.index("## 業務フロー図") < flo137.index("## 段階") \
+        and 'n1["ログイン試行の受付"]' in flo137 and "n1 -->|認証の成否| n2" in flo137 \
+        and "n4 -->|解除の可否| n5" in flo137
+    # punctuation in state names and triggers is sanitised, not raw
+    sf137 = c / "specs/yaml/states/auth/STATE-AUTH-001.yaml"
+    _st137 = sf137.read_text(encoding="utf-8")
+    _st137 = _st137.replace("initial_state: 通常", "initial_state: '開始: \"A\";B'")
+    _st137 = _st137.replace("states: [通常, ロック中]", "states: ['開始: \"A\";B', '終了|C']")
+    _st137 = _st137.replace("- { from: 通常, to: ロック中, trigger: ログイン失敗が上限に達した, conditions: 連続失敗回数が上限値に達したこと, actions: ロック時刻を記録する }",
+                            "- { from: '開始: \"A\";B', to: '終了|C', trigger: '失敗: \"x\";y', conditions: 連続失敗回数が上限値に達したこと, actions: ロック時刻を記録する }")
+    _st137 = _st137.replace("- { from: ロック中, to: 通常, trigger: ロック時間が経過した, conditions: ロック時刻から所定の時間が経過したこと, actions: 失敗回数をリセットする }",
+                            "- { from: '終了|C', to: '開始: \"A\";B', trigger: 戻る, conditions: 条件, actions: 処理 }")
+    _st137 = _st137.replace("  - { from: ロック中, to: 通常, trigger: 管理者がロックを解除した, conditions: 権限マトリクスで許可されていること, actions: 失敗回数をリセットする }\n", "")
+    sf137.write_text(_st137, encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    sta137b = _read137("states/auth/STATE-AUTH-001.md") if r.returncode == 0 else ""
+    ok5 = r.returncode == 0 and 'state "開始: ”A”；B" as s1' in sta137b and 'state "終了｜C" as s2' in sta137b \
+        and "s1 --> s2: 失敗： \"x\"；y" in sta137b and "s2 --> s1: 戻る" in sta137b
+    # a design whose components have no dependency edges gets no diagram
+    df137 = c / "specs/yaml/designs/backend/DES-AUTH-001.yaml"
+    df137.write_text(df137.read_text(encoding="utf-8").replace("depends_on: [UserRepository]", "depends_on: []"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    des137b = _read137("designs/backend/DES-AUTH-001.md") if r.returncode == 0 else ""
+    ok6 = r.returncode == 0 and "## 構成図" not in des137b and "## 構成要素" in des137b
+    # a state item with no transitions gets no diagram (schema requires
+    # transitions, so this goes through the explicit bypass)
+    sf137.write_text(sf137.read_text(encoding="utf-8").replace("transitions:", "xtransitions:"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs", "--no-validate")
+    sta137c = _read137("states/auth/STATE-AUTH-001.md") if r.returncode == 0 else ""
+    ok7 = r.returncode == 0 and "状態遷移図" not in sta137c
+    # regression checks from the independent review, on a fresh copy:
+    # a transition row without to: must not crash the build (checked
+    # through the --no-validate bypass, because #346 made states
+    # required, so the gated path now rejects this item and §140 pins
+    # that rejection); a depends_on written as a bare string is not a
+    # dependency list; a quote in a flow handoff label is sanitised so
+    # the flowchart stays valid
+    c2 = tmp / "mermaid338b"; shutil.copytree(EXAMPLE, c2, ignore=shutil.ignore_patterns("*.pyc"))
+    gen137b = c2 / "specs/markdown"
+    def _read137b(rel):
+        p = gen137b / rel
+        return p.read_text(encoding="utf-8") if p.exists() else ""
+    sf137b = c2 / "specs/yaml/states/auth/STATE-AUTH-001.yaml"
+    _st137b = sf137b.read_text(encoding="utf-8")
+    _orig_st137b = _st137b
+    _st137b = _st137b.replace("states: [通常, ロック中]\n", "")
+    _st137b = _st137b.replace("- { from: 通常, to: ロック中, trigger:", "- { from: 通常, trigger:")
+    sf137b.write_text(_st137b, encoding="utf-8")
+    r = run(BLD / "build.py", c2 / "specs", "--no-validate")
+    sta137d = _read137b("states/auth/STATE-AUTH-001.md") if r.returncode == 0 else ""
+    ok8 = r.returncode == 0 and "stateDiagram-v2" in sta137d and "s2 --> s1: ロック時間が経過した" in sta137d \
+        and 'state "None"' not in sta137d
+    sf137b.write_text(_orig_st137b, encoding="utf-8")
+    df137b = c2 / "specs/yaml/designs/backend/DES-AUTH-001.yaml"
+    df137b.write_text(df137b.read_text(encoding="utf-8").replace("depends_on: [UserRepository]", "depends_on: UserRepository"), encoding="utf-8")
+    r = run(BLD / "build.py", c2 / "specs")
+    des137c = _read137b("designs/backend/DES-AUTH-001.md") if r.returncode == 0 else ""
+    ok9 = r.returncode == 0 and "## 構成図" not in des137c and "## 構成要素" in des137c
+    fl137b = c2 / "specs/yaml/flows/auth/FLOW-AUTH-001.yaml"
+    fl137b.write_text(fl137b.read_text(encoding="utf-8").replace("handoff: 認証の成否", "handoff: '結果は \"OK\" か'"), encoding="utf-8")
+    r = run(BLD / "build.py", c2 / "specs")
+    flo137b = _read137b("flows/auth/FLOW-AUTH-001.md") if r.returncode == 0 else ""
+    ok10 = r.returncode == 0 and "n1 -->|結果は ”OK” か| n2" in flo137b
+    check("mermaid diagrams 338", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10)
+    # 139. shape-drift and unknown-field warnings (issue 345): a key
+    # outside a table shape and an unknown top-level field warn without
+    # failing; the clean example and a free-form list stay silent; the
+    # known-field mirror covers the templates, the schemas and the
+    # example items.
+    c135 = tmp / "shape135"; shutil.copytree(EXAMPLE, c135, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(VAL / "validate.py", c135 / "specs")
+    ok1 = r.returncode == 0 and "outside the table shape" not in r.stdout and "is not a known" not in r.stdout
+    st135 = next((c135 / "specs/yaml").rglob("STATE-AUTH-001.yaml"))
+    d = _yaml.safe_load(st135.read_text(encoding="utf-8")); d["transitions"][0]["action"] = "ロックする"
+    st135.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    sp135 = next((c135 / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    d = _yaml.safe_load(sp135.read_text(encoding="utf-8")); d["rules"]["event-driven"][0]["note"] = "メモ"; d["preconditionz"] = ["x"]
+    sp135.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    rq135 = next((c135 / "specs/yaml").rglob("REQ-AUTH-001.yaml"))
+    d = _yaml.safe_load(rq135.read_text(encoding="utf-8")); d["constraints"] = [{"alpha": 1}, {"beta": 2}]
+    rq135.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c135 / "specs")
+    ok2 = r.returncode == 0 and "STATE-AUTH-001: transitions: key(s) action fall outside the table shape (from, to)" in r.stdout
+    ok3 = "SPEC-AUTH-001: rules: key(s) note fall outside the table shape (id, text)" in r.stdout
+    ok4 = "SPEC-AUTH-001: field 'preconditionz' is not a known specification field" in r.stdout
+    ok5 = "REQ-AUTH-001: constraints" not in r.stdout
+    import ast as _ast, json as _json
+    _tree = _ast.parse((VAL / "validate.py").read_text(encoding="utf-8"))
+    _known, _common = {}, set()
+    for _node in _tree.body:
+        if isinstance(_node, _ast.Assign) and getattr(_node.targets[0], "id", "") == "_KNOWN_FIELDS":
+            _known = {k: set(v) for k, v in _ast.literal_eval(_node.value).items()}
+        if isinstance(_node, _ast.Assign) and getattr(_node.targets[0], "id", "") == "_COMMON_FIELDS":
+            _common = set(_ast.literal_eval(_node.value))
+    _tpl = REPO / "skills/tora-project-init/assets/scaffold/specs/yaml/_templates"
+    _tplmap = {"data-physical": "data", "interface-file": "interface"}
+    ok6 = True
+    for _tf in sorted(_tpl.glob("*.yaml")):
+        _ttype = _tplmap.get(_tf.stem, _tf.stem)
+        _keys = {m.group(1) for m in (re.match(r"^([a-z_][a-z0-9_]*):", ln) for ln in _tf.read_text(encoding="utf-8").splitlines()) if m}
+        if not _keys <= (_common | _known.get(_ttype, set())):
+            ok6 = False
+    ok7 = True
+    for _sf in sorted((EXAMPLE / "specs/yaml/_schemas").glob("*.schema.json")):
+        _sd = _json.loads(_sf.read_text(encoding="utf-8"))
+        _ttype = _sd.get("properties", {}).get("type", {}).get("const")
+        if _ttype and not set(_sd.get("properties", {})) <= (_common | _known.get(_ttype, set())):
+            ok7 = False
+    ok8 = True
+    for _f in (EXAMPLE / "specs/yaml").rglob("*.yaml"):
+        if not {"_project", "_schemas", "_templates", "tools", "_plans"}.isdisjoint(_f.parts):
+            continue
+        _d = _yaml.safe_load(_f.read_text(encoding="utf-8"))
+        if isinstance(_d, dict) and _d.get("type") and not set(_d.keys()) <= (_common | _known.get(_d["type"], set())):
+            ok8 = False
+    ts135 = next((c135 / "specs/yaml").rglob("TEST-AUTH-001.yaml"))
+    d = _yaml.safe_load(ts135.read_text(encoding="utf-8")); d["steps"][1].pop("expected", None)
+    ts135.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    dc135 = next((c135 / "specs/yaml").rglob("DEC-0001.yaml"))
+    d = _yaml.safe_load(dc135.read_text(encoding="utf-8")); d["alternatives"][0]["note"] = "メモ"
+    dc135.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c135 / "specs")
+    ok9 = "TEST-AUTH-001: steps: row(s) without expected or confirm fall outside the table shape (action, expected, confirm)" in r.stdout
+    ok10 = "DEC-0001: alternatives: key(s) note fall outside the table shape (option, rejected_reason)" in r.stdout
+    # shape mirror pin: validate's _TABLE_SHAPES against build.py's
+    # _table_for key sets (allowed sets must match build's literals,
+    # and every build literal must be a required or allowed set)
+    _btree = _ast.parse((BLD / "build.py").read_text(encoding="utf-8"))
+    _bsets, _btfk, _bpfk = set(), None, None
+    for _node in _ast.walk(_btree):
+        if isinstance(_node, _ast.Assign) and getattr(_node.targets[0], "id", "") == "_TABLE_FIELD_KEYS":
+            _btfk = set(_ast.literal_eval(_node.value))
+        if isinstance(_node, _ast.Assign) and getattr(_node.targets[0], "id", "") == "_PHYSICAL_FIELD_KEYS":
+            _bpfk = set(_ast.literal_eval(_node.value))
+        if isinstance(_node, _ast.FunctionDef) and _node.name == "_table_for":
+            for _sub in _ast.walk(_node):
+                if isinstance(_sub, _ast.Set) and all(isinstance(e, _ast.Constant) for e in _sub.elts):
+                    _bsets.add(frozenset("on" if e.value is True else e.value for e in _sub.elts))
+    _vshapes, _vtfk = [], None
+    for _node in _tree.body:
+        if isinstance(_node, _ast.Assign) and getattr(_node.targets[0], "id", "") == "_TABLE_FIELD_KEYS":
+            _vtfk = set(_ast.literal_eval(_node.value))
+        if isinstance(_node, _ast.Assign) and getattr(_node.targets[0], "id", "") == "_TABLE_SHAPES":
+            _vshapes = [(set(a), set(b)) for a, b, _ in eval(compile(_ast.Expression(_node.value), "<shapes>", "eval"), {}, {"_TABLE_FIELD_KEYS": _vtfk})]
+    _vall = {frozenset(a) for _, a in _vshapes}
+    _vreq = {frozenset(r) for r, _ in _vshapes}
+    ok11 = _vtfk == _btfk and _vall <= (_bsets | {frozenset(_btfk), frozenset(_bpfk)}) and _bsets <= (_vall | _vreq)
+    check("shape drift warnings 345", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10 and ok11)
+    # 140. state items: states is required and non-empty, and a written
+    # initial_state must belong to states (issue 346; numbered 140
+    # because 139 is the shape-drift section above and 136 is taken)
+    c136 = tmp / "state136"; shutil.copytree(EXAMPLE, c136, ignore=shutil.ignore_patterns("__pycache__"))
+    st136 = next((c136 / "specs/yaml").rglob("STATE-AUTH-001.yaml"))
+    orig136 = st136.read_text(encoding="utf-8")
+    d = _yaml.safe_load(orig136); d.pop("states")
+    st136.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c136 / "specs")
+    ok1 = r.returncode == 1 and "'states' is a required property" in r.stdout and "transitions are present but states is empty or missing" in r.stdout
+    d = _yaml.safe_load(orig136); d["states"] = []
+    st136.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c136 / "specs")
+    ok2 = r.returncode == 1 and "transitions are present but states is empty or missing" in r.stdout
+    d = _yaml.safe_load(orig136); d["initial_state"] = "未宣言"
+    st136.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c136 / "specs")
+    ok3 = r.returncode == 1 and "initial_state '未宣言' is not in states" in r.stdout
+    st136.write_text(orig136, encoding="utf-8")
+    r = run(VAL / "validate.py", c136 / "specs")
+    ok4 = r.returncode == 0 and "is not in states" not in r.stdout and "states is empty or missing" not in r.stdout
+    check("state states required 346", ok1 and ok2 and ok3 and ok4)
+
+    # 141. requirement-stage direction check (issue 349): creating specs
+    # pauses after the REQ items, validates and generates, and asks the
+    # user to confirm the direction with the generated Markdown. The
+    # check is not an approval: REQ stays draft and the single approval
+    # at the end is unchanged.
+    ask141 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    sec141 = section(ask141, "### 4. 要件の方向性を確認する（新規作成と機能追加の場合）")
+    ok1 = "終了チェックを先に実行" in sec141 and "生成された Markdown" in sec141 and "確認が取れるまで、機能仕様以下の項目は作らない" in sec141
+    ok2 = "この確認は承認ではない" in sec141 and "draft のまま" in sec141 and "承認の記録は付けない" in sec141
+    ok3 = "### 8. 承認を依頼する（必須）" in ask141 and "### 9. 報告する" in ask141
+    cf141 = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
+    ok4 = "方向性の確認" in section(cf141, "## 新規作成") and "機械生成された Markdown" in section(cf141, "## 新規作成") and "この確認は承認ではなく" in section(cf141, "## 新規作成")
+    ok5 = "方向性の確認" in section(cf141, "## 機能追加") and "機械生成された Markdown" in section(cf141, "## 機能追加") and "この確認は承認ではなく" in section(cf141, "## 機能追加")
+    hb141 = (SKILLS / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
+    ok6 = "要件の方向性確認を求める場合は、承認依頼とは分けて案内する" in hb141 and "確認は承認ではなく" in hb141
+    cl141 = (SKILLS / "tora-author" / "references" / "clarify.md").read_text(encoding="utf-8")
+    ok7 = "自己レビュー（SKILL.md の手順6）" in cl141 and "承認依頼（手順8）" in cl141 and "SKILL.md の手順5" not in cl141
+    check("req direction check 349", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+
+    # 142. generated index title (issue 351): the H1 carries the project
+    # title from project.yaml (project.title, falling back to
+    # project.name, then to the plain heading when neither exists).
+    c142 = tmp / "idxtitle"; shutil.copytree(EXAMPLE, c142, ignore=shutil.ignore_patterns("__pycache__"))
+    pf142 = c142 / "specs" / "yaml" / "_project" / "project.yaml"
+    d142 = _yaml.safe_load(pf142.read_text(encoding="utf-8"))
+    d142["project"].pop("title")
+    pf142.write_text(_yaml.safe_dump(d142, allow_unicode=True), encoding="utf-8")
+    r = run(BLD / "build.py", c142 / "specs")
+    idx142 = (c142 / "specs" / "markdown" / "index.md").read_text(encoding="utf-8")
+    ok1 = r.returncode == 0 and idx142.startswith("# sample-auth-system 仕様目次\n")
+    d142["project"].pop("name")
+    pf142.write_text(_yaml.safe_dump(d142, allow_unicode=True), encoding="utf-8")
+    r = run(BLD / "build.py", c142 / "specs")
+    idx142 = (c142 / "specs" / "markdown" / "index.md").read_text(encoding="utf-8")
+    ok2 = r.returncode == 0 and idx142.startswith("# 仕様目次\n")
+    d142 = _yaml.safe_load(pf142.read_text(encoding="utf-8"))
+    d142["project"]["title"] = " "
+    d142["project"]["name"] = "sample-auth-system"
+    pf142.write_text(_yaml.safe_dump(d142, allow_unicode=True), encoding="utf-8")
+    r = run(BLD / "build.py", c142 / "specs")
+    idx142 = (c142 / "specs" / "markdown" / "index.md").read_text(encoding="utf-8")
+    ok3 = r.returncode == 0 and idx142.startswith("# sample-auth-system 仕様目次\n")
+    d142["project"]["title"] = " 認証システム "
+    pf142.write_text(_yaml.safe_dump(d142, allow_unicode=True), encoding="utf-8")
+    r = run(BLD / "build.py", c142 / "specs")
+    idx142 = (c142 / "specs" / "markdown" / "index.md").read_text(encoding="utf-8")
+    ok4 = r.returncode == 0 and idx142.startswith("# 認証システム 仕様目次\n")
+    check("index title 351", ok1 and ok2 and ok3 and ok4)
+
+    # 143. resolving an unresolved matter (issue 353): the decided
+    # content goes into the item itself, and the decision record goes
+    # into a new DEC item, never into the item's body text.
+    qr143 = (SKILLS / "tora-author" / "references" / "quality-review.md").read_text(encoding="utf-8")
+    sec143 = section(qr143, "## 決まった後の手順（未解決事項の解決）")
+    ok1 = "決定した内容で、対象の項目を更新する" in sec143 and "open_questions` から外す" in sec143
+    ok2 = "決定記録（DEC）の項目を新規に作って記録する" in sec143 and "リンクを両側へ張る" in sec143
+    ok3 = "対象項目の本文" in sec143 and "書き込んではいけない" in sec143 and "divergence" in sec143 and "decision" in sec143
+    ok4 = "決まった後の手順は、「決まった後の手順（未解決事項の解決）」に従う" in section(qr143, "## 矛盾（食い違い）") \
+        and "解釈が確定した後の手順は、「決まった後の手順（未解決事項の解決）」に従う" in section(qr143, "## 曖昧（判定できない表現と欠落）")
+    ifl143 = (SKILLS / "tora-router" / "references" / "introduction-flow.md").read_text(encoding="utf-8")
+    ok5 = "決まった後の手順" in ifl143 and "quality-review.md" in ifl143 and "divergence と decision" in ifl143
+    cf143 = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
+    ok6 = "決定記録そのものは項目の本文へ書き込まない" in cf143 and "quality-review.md" in cf143
+    check("resolution into DEC 353", ok1 and ok2 and ok3 and ok4 and ok5 and ok6)
+
+    # 144. unresolved matters carry their resolution proposals (issue
+    # 356): proposals are drafted when the matter is recorded, written
+    # into the same open_questions entry (with a recommendation and its
+    # reason when there are several), and shown together with the
+    # matter whenever it is presented to the user.
+    qr144 = (SKILLS / "tora-author" / "references" / "quality-review.md").read_text(encoding="utf-8")
+    sec144 = section(qr144, "## 未解決の扱い")
+    ok1 = "記録する時点で、解決案も合わせて作り、同じ文へ含める" in sec144 and "推奨する案とその理由まで書く" in sec144 and "推奨: A" in sec144
+    ok2 = "案を作れない場合は" in sec144 and "何が決まれば案が作れるか" in sec144 and "セットで示す" in sec144
+    ok3 = "解決案の記録と提示は、「未解決の扱い」に従う" in section(qr144, "## 矛盾（食い違い）") \
+        and "解決案の記録と提示は、「未解決の扱い」に従う" in section(qr144, "## 曖昧（判定できない表現と欠落）")
+    cl144 = (SKILLS / "tora-author" / "references" / "clarify.md").read_text(encoding="utf-8")
+    ok4 = "解決案も合わせて含める" in section(cl144, "## 手順")
+    ask144 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    ok5 = "記録されている解決案と推奨もあわせて示す" in section(ask144, "### 9. 報告する")
+    check("unresolved proposals 356", ok1 and ok2 and ok3 and ok4 and ok5)
+
+    # 145. resolving an unresolved matter traces the impact (issue
+    # 358): after the decision is reflected, the impact is identified
+    # with the impact-tracing procedure, affected items are updated
+    # too, sibling items carrying the same open question are cleaned
+    # up, and the DEC links cover the affected items as well.
+    sec145 = section(qr144, "## 決まった後の手順（未解決事項の解決）")
+    ok1 = "tora-validate の `references/impact-tracing.md` の手順で特定し" in sec145 and "影響を受ける項目も決定に合わせて更新する" in sec145
+    ok2 = "同じ事項を他の項目の `open_questions` にも記録している場合は" in sec145 and "それらの項目からも外し" in sec145
+    ok3 = "決定を反映した項目（影響を受けて更新した項目を含む）" in sec145
+    ok4 = -1 < sec145.find("解決した事項は、`open_questions` から外す") < sec145.find("決定の影響範囲は") < sec145.find("決定の経緯と理由と")
+    check("resolution impact 358", ok1 and ok2 and ok3 and ok4)
+
+    # 146. project overview poster asset (issue 360): project.yaml's
+    # overview_image points to an asset under yaml/_project; build
+    # copies it into the generated _project output and embeds it at
+    # the top of project.md, and a missing asset fails the build.
+    c = tmp / "overview"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    pmd = (c / "specs/markdown/_project/project.md").read_text(encoding="utf-8")
+    ok1 = r.returncode == 0 and "![プロジェクト概要](assets/project-overview.svg)" in pmd
+    ok2 = (c / "specs/markdown/_project/assets/project-overview.svg").read_bytes() == \
+        (c / "specs/yaml/_project/assets/project-overview.svg").read_bytes()
+    c = tmp / "overview-missing"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/_project/assets/project-overview.svg").unlink()
+    r = run(BLD / "build.py", c / "specs")
+    ok3 = r.returncode != 0
+    init146 = (SKILLS / "tora-project-init" / "scripts" / "init.py").read_text(encoding="utf-8")
+    ok4 = "overview_image" in init146
+    sec146 = section(ask144, "### 4. 要件の方向性を確認する")
+    ok5 = "プロジェクト概要ポスター" in sec146 and "下流の項目の内容は使わない" in sec146 and "overview_image" in sec146
+    cf146 = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
+    ok6 = "プロジェクト概要ポスター" in section(cf146, "## 新規作成") and "プロジェクト概要ポスター" in section(cf146, "## 機能追加") \
+        and "材料は要件とプロジェクト概要だけとする" in section(cf146, "## 機能追加")
+    check("overview poster asset 360", ok1 and ok2 and ok3 and ok4 and ok5 and ok6)
+
+    # 147. project description refresh at the direction check (issue 362):
+    # step 4 of tora-author checks project.yaml's project description
+    # against the drafted requirements before the poster is made;
+    # revisions are proposed and confirmed by the user, never written
+    # automatically. change-flows carries the same step for both new
+    # creation and feature addition.
+    sec147 = section(ask144, "### 4. 要件の方向性を確認する")
+    ok1 = "プロジェクト説明" in sec147 and "照合" in sec147 and "自動では書き換えない" in sec147 \
+        and "ユーザーの確認を得てから" in sec147 and "再生成" in sec147
+    ok2 = sec147.index("照合") < sec147.index("プロジェクト概要ポスター")
+    ok3 = "プロジェクト説明" in section(cf146, "## 新規作成") and "照合" in section(cf146, "## 新規作成") \
+        and "自動では書き換えない" in section(cf146, "## 新規作成") \
+        and "プロジェクト説明" in section(cf146, "## 機能追加") and "照合" in section(cf146, "## 機能追加") \
+        and "自動では書き換えない" in section(cf146, "## 機能追加")
+    # 492: the same check also covers how detailed the description
+    # is: a thin entry (one line that does not convey the whole
+    # picture) draws a fleshed-out revision proposal through the
+    # same confirmation gate; the judgment is by content, not by
+    # character count.
+    ok4 = "詳しさも確認する" in sec147 and "全体像" in sec147 and "文字数では行わない" in sec147 \
+        and "詳しく書いた修正案" in sec147 \
+        and "詳しさの不足" in section(cf146, "## 新規作成") and "詳しさの不足" in section(cf146, "## 機能追加") \
+        and "文字数では判断しない" in section(cf146, "## 新規作成") and "文字数では判断しない" in section(cf146, "## 機能追加")
+    check("project description refresh 362", ok1 and ok2 and ok3 and ok4)
+
+    # 148. generated diagrams (issue 364): job dependency flow from
+    # job_dependencies, the interface connection diagram in systems.md
+    # from participants, and the data relation diagram from the new
+    # fields ref key (which also joins the fields table and the shape
+    # checks; a missing ref target fails the build).
+    c = tmp / "diagrams-base"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    sysmd = (c / "specs/markdown/_project/systems.md").read_text(encoding="utf-8")
+    ok1 = r.returncode == 0 and "flowchart TD" in sysmd and "IF-AUTH-001" in sysmd \
+        and "ジョブ依存フロー図" in (c / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8") \
+        and "ジョブ依存フロー図" in (c / "specs/markdown/jobs/auth/JOB-AUTH-002.md").read_text(encoding="utf-8") \
+        and "データ関係図" in (c / "specs/markdown/data/logical/DATA-USER-001.md").read_text(encoding="utf-8") \
+        and "データ関係図" in (c / "specs/markdown/data/logical/DATA-AUTH-001.md").read_text(encoding="utf-8")
+    c = tmp / "diagrams-job"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    jf148 = c / "specs/yaml/jobs/auth/JOB-AUTH-001.yaml"
+    jf148.write_text(jf148.read_text(encoding="utf-8") + "job_dependencies:\n  - { job_ref: JOB-AUTH-002, wait_for: 当日分, condition: 集計が完了していること }\n", encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    jmd148 = (c / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = r.returncode == 0 and "ジョブ依存フロー図" in jmd148 \
+        and jmd148.index("ジョブ依存フロー図") < jmd148.index("## 先行ジョブと起動条件") and "-->|当日分|" in jmd148 \
+        and "ジョブ依存フロー図" in (c / "specs/markdown/jobs/auth/JOB-AUTH-002.md").read_text(encoding="utf-8")
+    c = tmp / "diagrams-data"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    df148 = c / "specs/yaml/data/logical/DATA-USER-001.yaml"
+    _dt148 = df148.read_text(encoding="utf-8")
+    _d3 = _dt148.replace("id: DATA-USER-001", "id: DATA-USER-003") \
+        .replace("  upstream: [SPEC-AUTH-001, SPEC-AUTH-002]", "  upstream: []") \
+        .replace("  downstream: [DES-AUTH-001, STATE-AUTH-001, OPS-AUTH-001, PDATA-USER-001]", "  downstream: []")
+    (c / "specs/yaml/data/logical/DATA-USER-003.yaml").write_text(_d3, encoding="utf-8")
+    _anchor148 = "  - { name: locked_until, type: datetime, required: false, unique: false, description: ロック解除日時。未ロック時は null }"
+    df148.write_text(_dt148.replace(_anchor148, _anchor148 + "\n  - { name: account_ref, type: string, required: false, unique: false, description: 論理アカウントへの参照, ref: DATA-USER-003 }\n  - { name: legacy_ref, type: string, required: false, unique: false, description: 物理アカウントへの参照, ref: PDATA-USER-001 }"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    dmd148 = (c / "specs/markdown/data/logical/DATA-USER-001.md").read_text(encoding="utf-8")
+    ok3 = r.returncode == 0 and "データ関係図" in dmd148 and "| 参照先 |" in dmd148 \
+        and "データ関係図" in (c / "specs/markdown/data/logical/DATA-USER-003.md").read_text(encoding="utf-8") \
+        and "データ関係図" not in (c / "specs/markdown/data/physical/PDATA-USER-001.md").read_text(encoding="utf-8")
+    rv = run(VAL / "validate.py", c / "specs")
+    ok4 = rv.returncode == 0 and "ずれ" not in (rv.stdout + rv.stderr)
+    df148.write_text(df148.read_text(encoding="utf-8").replace("ref: DATA-USER-003", "ref: DATA-XXX-999"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs", "--no-validate")
+    ok5 = r.returncode != 0
+    tpl148 = (SKILLS / "tora-author" / "templates" / "data.yaml").read_text(encoding="utf-8")
+    ok6 = "ref: <参照先のデータ項目 ID>" in tpl148 and "データ関係図" in (BLD.parent / "SKILL.md").read_text(encoding="utf-8")
+    c = tmp / "diagrams-if-order"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    if148 = c / "specs/yaml/interfaces/IF-AUTH-001.yaml"
+    _it148 = if148.read_text(encoding="utf-8")
+    if148.write_text(_it148.replace("  - { system: auth-web, role: 呼出元 }\n  - { system: auth-api, role: 提供先 }",
+                                    "  - { system: auth-api, role: 関係 }\n  - { system: auth-web, role: 関係 }"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "specs")
+    smd148 = (c / "specs/markdown/_project/systems.md").read_text(encoding="utf-8")
+    _api148 = next((l.split("[")[0].strip() for l in smd148.splitlines() if "auth-api" in l and '["' in l), "")
+    _web148 = next((l.split("[")[0].strip() for l in smd148.splitlines() if "auth-web" in l and '["' in l), "")
+    ok7 = r.returncode == 0 and _api148 and _web148 and f"{_api148} -->|ログインAPI（IF-AUTH-001）| {_web148}" in smd148
+    check("generated diagrams 364", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7)
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# 149. generated readability 366: relation sections with titled
+# links, glossary first-occurrence links, diagram reading notes,
+# status and open-question marks in the index, automatic tables of
+# contents for long files, and registry reference links.
+if True:
+    gen149 = EXAMPLE / "specs/markdown"
+    sp149 = (gen149 / "specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    _rel149 = re.findall(r"^- [^:]+: \[[^\]]*\]\(([^)]+)\)", sp149.split("## 関係", 1)[1], flags=re.M) if "## 関係" in sp149 else []
+    _spdir149 = gen149 / "specifications/common/auth"
+    ok1 = "## 関係" in sp149 and "### 上位" in sp149 and "### 下流" in sp149 \
+        and "- 要件: [メールアドレスとパスワードでログインできる（REQ-AUTH-001）](" in sp149 \
+        and "- テスト仕様: [ログイン成功と失敗の確認（TEST-AUTH-001）](" in sp149 and len(_rel149) >= 5 \
+        and all((_spdir149 / t).exists() for t in _rel149)
+    check("generated readability 366: relation subsections with titled links", ok1, sp149[-400:])
+    rq2149 = (gen149 / "requirements/auth/REQ-AUTH-002.md").read_text(encoding="utf-8")
+    jb2149 = (gen149 / "jobs/auth/JOB-AUTH-002.md").read_text(encoding="utf-8")
+    ok2 = rq2149.count("[ロック](") == 1 and "[ロック](../../_project/glossary.md)" in rq2149 \
+        and "- ロック中も管理者による解除は可能であること" in rq2149 \
+        and "[アカウントロック](" in jb2149
+    check("generated readability 366: glossary terms linked in prose at first occurrence only", ok2, rq2149[:200])
+    st149 = (gen149 / "states/auth/STATE-AUTH-001.md").read_text(encoding="utf-8")
+    sys149 = (gen149 / "_project/systems.md").read_text(encoding="utf-8")
+    scr149 = (gen149 / "specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+    des149 = (gen149 / "designs/backend/DES-AUTH-001.md").read_text(encoding="utf-8")
+    flo149 = (gen149 / "flows/auth/FLOW-AUTH-001.md").read_text(encoding="utf-8")
+    ok3 = "*読み方: 矢印は状態の遷移を表し、ラベルは遷移のきっかけを表す。*" in st149 \
+        and "*読み方: 矢印は呼び出す側から提供する側へ向かい" in sys149 \
+        and "*読み方: 矢印は画面の遷移を表し" in scr149 \
+        and "*読み方: 矢印は依存の向きを表し" in des149 \
+        and "*読み方: 段階の順序を表し" in flo149
+    check("generated readability 366: diagram reading notes", ok3, st149[:200])
+    idx149 = (gen149 / "index.md").read_text(encoding="utf-8")
+    ok4 = "(specifications/common/auth/SPEC-AUTH-001.md) | 承認済み |" in idx149
+    check("generated readability 366: status mark in the index", ok4, idx149[:300])
+    nfr149 = (gen149 / "nonfunctional/NFR-AUTH-001.md").read_text(encoding="utf-8")
+    ok5 = "## 目次" in sp149 and "- [業務ルール](#業務ルール)" in sp149 and "## 目次" not in nfr149
+    check("generated readability 366: automatic toc only for long files", ok5, sp149[:400])
+    job149 = (gen149 / "jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
+    if149 = (gen149 / "interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
+    ok6 = "[auth.lock_minutes](../../_project/params.md)" in job149 \
+        and "[auth.lock_released](../../_project/logs.md)" in job149 \
+        and "[auth.lock_screen_viewed](../_project/metrics.md)" in if149 \
+        and "[E-AUTH-001](../../../_project/errors.md)" in sp149
+    check("generated readability 366: registry reference links", ok6, job149[:300])
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-149-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        rq149 = c / "ex/specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+        t149 = rq149.read_text(encoding="utf-8").replace("status: approved", "status: draft")
+        t149 = t149.replace("approved_by: sample-reviewer\n", "").replace("approved_at: 2026-11-20\n", "")
+        rq149.write_text(t149 + "open_questions:\n  - ロックの対象範囲を確認中。\n", encoding="utf-8")
+        r = run(BLD / "build.py", c / "ex/specs")
+        idx149b = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8")
+        _row149b = next((ln for ln in idx149b.splitlines() if "REQ-AUTH-001" in ln), "")
+        ok7 = r.returncode == 0 and "| 下書き |" in _row149b and _row149b.endswith("| 未決事項あり |")
+        check("generated readability 366: draft and open-question marks in the index", ok7, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-149b-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        j149 = c / "ex/specs/yaml/jobs/auth/JOB-AUTH-001.yaml"
+        j149.write_text(j149.read_text(encoding="utf-8") + "job_dependencies:\n  - { job_ref: JOB-AUTH-002, wait_for: 当日分, condition: 前日の集計が完了していること }\n", encoding="utf-8")
+        d149 = c / "ex/specs/yaml/data/logical/DATA-USER-001.yaml"
+        d149.write_text(d149.read_text(encoding="utf-8").replace("{ name: email, type:", "{ name: email, ref: PDATA-USER-001, type:"), encoding="utf-8")
+        g149 = c / "ex/specs/yaml/_project/glossary.yaml"
+        g149.write_text(g149.read_text(encoding="utf-8") + "  - { term: ユーザ, aliases: [], definition: システムの利用者。 }\n", encoding="utf-8")
+        q149 = c / "ex/specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+        _lines149 = q149.read_text(encoding="utf-8").splitlines()
+        _i149 = next(j for j, l in enumerate(_lines149) if l.startswith("description:"))
+        _lines149.insert(_i149 + 1, "  登録済みのユーザーは、ブロック対象ではない。")
+        q149.write_text("\n".join(_lines149) + "\n", encoding="utf-8")
+        r = run(BLD / "build.py", c / "ex/specs")
+        g149o = c / "ex/specs/markdown"
+        job149b = (g149o / "jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        dat149b = (g149o / "data/logical/DATA-USER-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        req149b = (g149o / "requirements/auth/REQ-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        ok8 = r.returncode == 0 and "*読み方: 矢印は先行ジョブから後続ジョブへ向かい" in job149b \
+            and "*読み方: 矢印は参照する側から参照される側へ向かい" in dat149b \
+            and "登録済みのユーザーは、ブロック対象ではない" in req149b and "[ユーザ](" not in req149b
+        check("generated readability 366: job and data notes, katakana compound guard", ok8, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+
+# 150. data overview diagram 370/372/384: the combined data relation
+# diagram lives on its own page (_project/data-relations.md); the
+# index links to it from the project chapter only (384 removed the
+# data chapter link), and the index itself carries no diagram.
+# With no refs there is no page and no link.
+if True:
+    idx150 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+    page150 = (EXAMPLE / "specs/markdown/_project/data-relations.md").read_text(encoding="utf-8")
+    _seg150 = idx150.split("## データ\n", 1)[1].split("\n## ", 1)[0] if "## データ\n" in idx150 else ""
+    ok1 = "```mermaid" not in idx150 and "データ関連図" not in _seg150 \
+        and idx150.count("| 図 | [データ関連図](_project/data-relations.md) |") == 1 \
+        and idx150.index("## プロジェクト共通") < idx150.index("| 図 | [データ関連図](_project/data-relations.md) |") < idx150.index("## 要件") \
+        and page150.startswith("# データ関連図\n") and "-->|user_ref|" in page150 \
+        and "*読み方: 矢印は参照する側から参照される側へ向かい" in page150
+    check("data overview diagram 372: dedicated page linked from the project chapter only", ok1, idx150[:300])
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-150-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        (c / "ex/specs/yaml/data/logical/DATA-AUTH-001.yaml").unlink()
+        sp150 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+        sp150.write_text(sp150.read_text(encoding="utf-8").replace(", DATA-AUTH-001", ""), encoding="utf-8")
+        jb150 = c / "ex/specs/yaml/jobs/auth/JOB-AUTH-002.yaml"
+        jb150.write_text(jb150.read_text(encoding="utf-8").replace(", DATA-AUTH-001", ""), encoding="utf-8")
+        r = run(BLD / "build.py", c / "ex/specs")
+        idx150b = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        ok2 = r.returncode == 0 and "## データ" in idx150b and "data-relations.md" not in idx150b \
+            and not (c / "ex/specs/markdown/_project/data-relations.md").exists()
+        check("data overview diagram 372: no page and no link without refs", ok2, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-150b-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        du150 = c / "ex/specs/yaml/data/logical/DATA-USER-001.yaml"
+        du150.write_text(du150.read_text(encoding="utf-8").replace("{ name: locked_until, type:", "{ name: locked_until, ref: DATA-AUTH-001, type:"), encoding="utf-8")
+        r = run(BLD / "build.py", c / "ex/specs")
+        page150c = (c / "ex/specs/markdown/_project/data-relations.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        ok3 = r.returncode == 0 and "-->|user_ref|" in page150c and "-->|locked_until|" in page150c and page150c.count("```mermaid") == 1
+        check("data overview diagram 372: every ref becomes an edge on the page", ok3, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-150c-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        shutil.rmtree(c / "ex/specs/yaml/_project")
+        shutil.rmtree(c / "ex/specs/markdown")
+        r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+        page150d = c / "ex/specs/markdown/_project/data-relations.md"
+        ok4 = r.returncode == 0 and page150d.exists() and "-->|user_ref|" in page150d.read_text(encoding="utf-8") \
+            and sorted(p.name for p in (c / "ex/specs/markdown/_project").glob("*.md")) == ["changes.md", "data-relations.md", "screen-transitions.md"]
+        check("data overview diagram 372: page is written even without project settings or registries", ok4, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+
+# 151. field order 374: generated item pages follow a canonical
+# reading order regardless of the YAML key order: rationale right
+# after the description, main content first, registry references
+# (params / errors / logs / metrics) after the main content, and
+# open questions last.
+if True:
+    sp151 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = sp151.index("メールアドレスとパスワードを受け取り") < sp151.index("**理由**:") < sp151.index("## 事前条件") \
+        and sp151.index("## 事前条件") < sp151.index("## 入力") < sp151.index("## 業務ルール") < sp151.index("## 例外処理") < sp151.index("## 例\n") < sp151.index("## エラーコード") \
+        and sp151.index("## エラーコード") < sp151.index("## ログイベント") < sp151.index("## 計測イベント") < sp151.index("## 関係")
+    jb151 = (EXAMPLE / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
+    sp151b = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+    ok2 = jb151.index("## 基本情報") < jb151.index("## ログイベント") and "| スケジュール | 1分ごと |" in jb151 \
+        and sp151b.index("## 業務ルール") < sp151b.index("## 共通パラメータ") < sp151b.index("## エラーコード")
+    check("field order 374: canonical reading order in the example", ok1 and ok2, sp151[:200])
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-151-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        src151 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+        _d151 = _yaml.safe_load(src151.read_text(encoding="utf-8"))
+        src151.write_text(_yaml.safe_dump(dict(reversed(list(_d151.items()))), allow_unicode=True, sort_keys=False), encoding="utf-8")
+        r = run(BLD / "build.py", c / "ex/specs")
+        gen151 = (c / "ex/specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        heads = lambda t: [ln for ln in t.splitlines() if ln.startswith("## ")]
+        ok3 = r.returncode == 0 and heads(gen151) == heads(sp151)
+        check("field order 374: YAML key order does not change the section order", ok3, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-151b-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        src151b = c / "ex/specs/yaml/jobs/auth/JOB-AUTH-001.yaml"
+        _d151b = _yaml.safe_load(src151b.read_text(encoding="utf-8"))
+        src151b.write_text(_yaml.safe_dump(dict(reversed(list(_d151b.items()))), allow_unicode=True, sort_keys=False), encoding="utf-8")
+        r = run(BLD / "build.py", c / "ex/specs")
+        gen151b = (c / "ex/specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        heads = lambda t: [ln for ln in t.splitlines() if ln.startswith("## ")]
+        ok4 = r.returncode == 0 and heads(gen151b) == heads(jb151)
+        check("field order 374: job section order and the appended diagram survive a key shuffle", ok4, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+
+# 152. description section 376: the description opens the item
+# page as its own 概要 section (the rationale and the layout stay
+# inside it), the TOC lists it, and an item without a description
+# gets no such section.
+if True:
+    sp152 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = "- [概要](#概要)" in sp152 \
+        and sp152.index("## 概要") < sp152.index("メールアドレスとパスワードを受け取り") < sp152.index("**理由**:") < sp152.index("## 事前条件")
+    scr152 = (EXAMPLE / "specs/markdown/specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = scr152.index("## 概要") < scr152.index("![レイアウト図]") < scr152.index("## 項目")
+    check("description section 376: description under its own heading", ok1 and ok2, sp152[:200])
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-152-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        src152 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+        _d152 = _yaml.safe_load(src152.read_text(encoding="utf-8"))
+        del _d152["description"]
+        src152.write_text(_yaml.safe_dump(_d152, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+        gen152 = (c / "ex/specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        ok3 = r.returncode == 0 and "## 概要" not in gen152
+        check("description section 376: no section without a description", ok3, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-152b-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        src152b = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+        _d152b = _yaml.safe_load(src152b.read_text(encoding="utf-8"))
+        _d152b["description"] = "```\nGET /login\n```\n\nログイン画面を表示する。"
+        src152b.write_text(_yaml.safe_dump(_d152b, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        r = run(BLD / "build.py", c / "ex/specs")
+        gen152b = (c / "ex/specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        ok4 = r.returncode == 0 and gen152b.index("## 概要") < gen152b.index("```") < gen152b.index("ログイン画面を表示する。")
+        check("description section 376: a description starting with a code fence still opens the section", ok4, (r.stdout + r.stderr)[-300:])
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+
+# 153. rationale discipline 378: the authoring guidance limits
+# rationale to reasons about the subject (the behavior, values and
+# constraints the item defines); reasons about how the documents
+# are organized belong to a DEC, not to an item. The example
+# follows the rule.
+if True:
+    ask153 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+    ok1 = "理由には、対象（その項目が定める振る舞い・値・制約）についての理由を書く" in ask153 \
+        and "仕様書の作り方についての理由は書かない" in ask153 \
+        and "項目の理由ではなく決定記録（DEC）に記録する" in ask153
+    org_phrases = ["1か所で定義", "一箇所で定め", "分けて管理", "一元管理するため", "書き散らさず", "伝わりにくい", "解釈をそろえる", "1対1で対応", "項目定義がずれる", "検証できる形にする"]
+    bad153 = []
+    for _yf in (EXAMPLE / "specs/yaml").rglob("*.yaml"):
+        if "_project" in _yf.parts or "tools" in _yf.parts or "_plans" in _yf.parts:
+            continue
+        _yd = _yaml.safe_load(_yf.read_text(encoding="utf-8"))
+        if isinstance(_yd, dict) and _yd.get("rationale"):
+            if any(p in str(_yd["rationale"]) for p in org_phrases):
+                bad153.append(_yd.get("id"))
+    ok2 = not bad153
+    check("rationale discipline 378: guidance and example keep rationale about the subject", ok1 and ok2, str(bad153))
+
+# 154. index chapter order 380: the generated index reads in spec
+# order -- state right after data, design after the specification
+# chapters and before job/deployment/operation -- and the
+# data-relations page is linked from the project chapter only
+# (384 removed the data chapter link; from neither when absent).
+if True:
+    idx154 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+    ok1 = idx154.index("## データ\n") < idx154.index("## 状態遷移") < idx154.index("## 非機能要件") \
+        and idx154.index("## 権限マトリクス") < idx154.index("## 設計") < idx154.index("## バッチ・ジョブ")
+    _link154 = "| 図 | [データ関連図](_project/data-relations.md) |"
+    ok2 = idx154.count(_link154) == 1 \
+        and idx154.index("## プロジェクト共通") < idx154.index(_link154) < idx154.index("## 要件")
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-154-")); shutil.copytree(EXAMPLE, c / "ex")
+    _da154 = c / "ex/specs/yaml/data/logical/DATA-AUTH-001.yaml"
+    _dt154 = _da154.read_text(encoding="utf-8")
+    _da154.write_text("\n".join(_l for _l in _dt154.splitlines() if "ref: DATA-USER-001" not in _l) + "\n", encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    idx154b = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8")
+    ok4 = r.returncode == 0 and "data-relations" not in idx154b \
+        and not (c / "ex/specs/markdown/_project/data-relations.md").exists()
+    shutil.rmtree(c, ignore_errors=True)
+    heads154 = [_l for _l in idx154.splitlines() if _l.startswith("## ")]
+    ok5 = heads154 == ["## プロジェクト共通", "## 要件", "## 業務フロー", "## 機能仕様", "## 画面仕様", "## インターフェース", "## データ", "## 状態遷移", "## 非機能要件", "## 権限マトリクス", "## 設計", "## バッチ・ジョブ", "## デプロイ・環境仕様", "## 運用仕様", "## 決定記録", "## 方針", "## テスト仕様"]
+    check("index chapter order 380: state after data, design before job, data-relations linked from the project chapter", ok1 and ok2 and ok4 and ok5, f"{ok1} {ok2} {ok4} {ok5}")
+
+# 155. generated sufficiency 382: item pages carry the registry
+# content as tables, short scalar values are gathered into a
+# basic-information table, the index explains itself and shows a
+# one-line description per item, and relations carry type labels
+# in reading order.
+if True:
+    sp155 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = "| [E-AUTH-001](../../../_project/errors.md) | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません | 401 | 警告 |" in sp155 \
+        and "| [auth.login_failure](../../../_project/logs.md) | ログインが失敗したときに記録する | 警告 |" in sp155 \
+        and "| [auth.login_succeeded](../../../_project/metrics.md) | ログインが成功したこと |" in sp155
+    jb155 = (EXAMPLE / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = ok1 and "| [auth.lock_minutes](../../_project/params.md) | 30 | 分 |" in jb155
+    rq155 = (EXAMPLE / "specs/markdown/requirements/auth/REQ-AUTH-001.md").read_text(encoding="utf-8")
+    dep155 = (EXAMPLE / "specs/markdown/deployments/auth/DEP-AUTH-001.md").read_text(encoding="utf-8")
+    pol155 = (EXAMPLE / "specs/markdown/policies/POL-0001.md").read_text(encoding="utf-8")
+    ok2 = "## 基本情報" in rq155 and "| 優先度 | 必須 |" in rq155 and "| 分類 | 機能 |" in rq155 \
+        and "## 優先度" not in rq155 and "## 切り戻しの境界" in dep155 and "## 方針" in pol155
+    idx155 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+    ok3 = "目的: ログインとアカウントロックの仕様を" in idx155 and "対象範囲: ログイン、" in idx155 \
+        and "未決事項がある項目と要再確認の項目には「印」の列に印が付く" in idx155 \
+        and "(requirements/auth/REQ-AUTH-001.md) | 承認済み | 登録済みの利用者は、メールアドレスとパスワードでログインできる。 |" in idx155
+    _down155 = sp155.split("### 下流\n", 1)[1] if "### 下流\n" in sp155 else ""
+    _rel155 = [_l for _l in _down155.splitlines() if _l.startswith("- ") and ": [" in _l]
+    ok4 = "## 関係" in sp155 and "### 上位" in sp155 and len(_rel155) == 6 and _rel155[0].startswith("- 画面仕様:") and _rel155[-1].startswith("- テスト仕様:") \
+        and _down155.index("- データ:") < _down155.index("- 権限マトリクス:") < _down155.index("- 設計:")
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-155-")); shutil.copytree(EXAMPLE, c / "ex")
+    _sp155 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    _sp155.write_text(_sp155.read_text(encoding="utf-8").replace("error_codes: [E-AUTH-001, E-AUTH-002]", "error_codes: [E-AUTH-001, E-AUTH-002, E-UNKNOWN-999]"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    sp155b = (c / "ex/specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok5 = r.returncode == 0 and "- E-UNKNOWN-999" in sp155b and "| コード | メッセージ |" not in sp155b
+    shutil.rmtree(c, ignore_errors=True)
+    ok6 = rq155.index("**理由**") < rq155.index("## 基本情報") < rq155.index("## 受け入れ条件の参照先")
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-155b-")); shutil.copytree(EXAMPLE, c / "ex")
+    _rq155 = c / "ex/specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    _long155 = "あ" * 130
+    _rq155.write_text(_rq155.read_text(encoding="utf-8").replace("登録済みの利用者は、メールアドレスとパスワードでログインできる。", _long155), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    idx155b = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok7 = r.returncode == 0 and ("| " + "あ" * 120 + "… |") in idx155b and _long155 not in idx155b
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-155c-"))
+    try:
+        shutil.copytree(EXAMPLE, c / "ex")
+        shutil.rmtree(c / "ex/specs/yaml/_project")
+        shutil.rmtree(c / "ex/specs/markdown")
+        r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+        idx155c = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        ok8 = r.returncode == 0 and "目的: " not in idx155c and "対象範囲: " not in idx155c \
+            and idx155c.startswith("# 仕様目次\n\n> 生成物につき編集禁止")
+    finally:
+        shutil.rmtree(c, ignore_errors=True)
+    check("generated sufficiency 382: registry tables, basic information, richer index, typed relations", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8}")
+
+# 156. relation subsections 384/386: upstream and downstream are
+# subsections of the relation section; a direction with no entries
+# gets no subsection, and with neither direction there is no
+# relation section at all; unknown ids stay plain lines inside
+# their direction's subsection.
+if True:
+    rq156 = (EXAMPLE / "specs/markdown/requirements/auth/REQ-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = "## 関係" in rq156 and "### 下流" in rq156 and "### 上位" not in rq156
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-156-")); shutil.copytree(EXAMPLE, c / "ex")
+    _sp156 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    _t156 = _sp156.read_text(encoding="utf-8")
+    _sp156.write_text(_t156.replace("downstream: [SCR-AUTH-001", "downstream: [NOPE-XXX-999, SCR-AUTH-001"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    sp156 = (c / "ex/specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    _down156 = sp156.split("### 下流\n", 1)[1] if "### 下流\n" in sp156 else ""
+    ok2 = r.returncode == 0 and "\n- NOPE-XXX-999\n" in _down156 and "[NOPE-XXX-999" not in sp156 and sp156.count("NOPE-XXX-999") == 2
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-156b-")); shutil.copytree(EXAMPLE, c / "ex")
+    _rq156 = c / "ex/specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    _rq156.write_text(_rq156.read_text(encoding="utf-8").replace("downstream: [SPEC-AUTH-001, NFR-AUTH-001]", "downstream: []"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    rq156b = (c / "ex/specs/markdown/requirements/auth/REQ-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok3 = r.returncode == 0 and "## 関係" not in rq156b and "### 上位" not in rq156b and "### 下流" not in rq156b
+    shutil.rmtree(c, ignore_errors=True)
+    ok4 = "### 上位" in sp156 and "### 下流" in sp156 and sp156.index("### 上位") < sp156.index("### 下流")
+    check("relation subsections 386: subsection per direction, absent direction omitted, unknown id plain", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+
+# 157. index project chapter 392: the project chapter is grouped
+# into settings / registries / diagrams; registry lines carry a
+# one-line description and entry counts (terms for the glossary),
+# as do the settings and diagram lines. An empty registry
+# drops its line, and with no registries the group label goes too.
+if True:
+    idx157 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+    ok1 = "| 分類 | ページ | 説明 |" in idx157 \
+        and "| 設定 | [プロジェクト設定](_project/project.md) | 目的・背景・対象範囲、仕様書の適用方針 |" in idx157 \
+        and "| 登録簿 | [用語集](_project/glossary.md) | プロジェクトで使う用語の定義（2語） |" in idx157 \
+        and "| 登録簿 | [共通パラメータ](_project/params.md) | 項目をまたいで使うパラメータの定義（2件） |" in idx157 \
+        and "| 登録簿 | [エラーコード一覧](_project/errors.md) | エラーコードとメッセージの定義（3件） |" in idx157 \
+        and "| 登録簿 | [ログ一覧](_project/logs.md) | ログイベントと記録項目の定義（4件） |" in idx157 \
+        and "| 登録簿 | [連携システム一覧](_project/systems.md) | 連携先システムの情報（2件） |" in idx157 \
+        and "| 登録簿 | [計測イベント一覧](_project/metrics.md) | 計測イベントの定義（2件） |" in idx157 \
+        and "| 登録簿 | [営業日カレンダー一覧](_project/calendars.md) | 営業日と休日の定義（1件） |" in idx157 \
+        and "| 登録簿 | [デザイントークン](_project/design.md) | 色や余白などのデザインの共通値（3件） |" in idx157 \
+        and "| 図 | [データ関連図](_project/data-relations.md) | データ項目全体の参照関係 |" in idx157 \
+        and idx157.index("| 設定 |") < idx157.index("| 登録簿 |") < idx157.index("| 図 |") < idx157.index("## 要件")
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-157-")); shutil.copytree(EXAMPLE, c / "ex")
+    (c / "ex/specs/yaml/_project/params.yaml").write_text("parameters: []\n", encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    idx157b = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok2 = r.returncode == 0 and "params.md" not in idx157b and "| 登録簿 |" in idx157b and "errors.md" in idx157b
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-157b-")); shutil.copytree(EXAMPLE, c / "ex")
+    for _f157 in ("glossary", "params", "errors", "logs", "systems", "metrics", "calendars", "design"):
+        (c / f"ex/specs/yaml/_project/{_f157}.yaml").unlink()
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    idx157c = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok3 = r.returncode == 0 and "| 設定 | [プロジェクト設定](_project/project.md) |" in idx157c and "| 登録簿 |" not in idx157c \
+        and "| 図 | [データ関連図](_project/data-relations.md) |" in idx157c
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-157c-")); shutil.copytree(EXAMPLE, c / "ex")
+    (c / "ex/specs/yaml/_project/logs.yaml").write_text("logs: []\ncommon_fields: [user_id, occurred_at]\n", encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    idx157d = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    _log157 = next((ln for ln in idx157d.splitlines() if "ログ一覧" in ln), "")
+    ok4 = r.returncode == 0 and _log157 == "| 登録簿 | [ログ一覧](_project/logs.md) | ログイベントと記録項目の定義 |"
+    shutil.rmtree(c, ignore_errors=True)
+    check("index project chapter 392: grouped chapter with counts and descriptions", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+
+# 158. overview diagram pages 389/466: the screen transitions of
+# the whole project get their own page in _project, linked from
+# the index figure group; the state transitions page is abolished
+# (466: state transitions close inside one item, so a merged page
+# only duplicates the item pages). A project whose screens have
+# no transitions gets no screen page either.
+if True:
+    gp158 = EXAMPLE / "specs/markdown/_project"
+    scr158 = (gp158 / "screen-transitions.md").read_text(encoding="utf-8") if (gp158 / "screen-transitions.md").exists() else ""
+    sta158 = (gp158 / "state-transitions.md").read_text(encoding="utf-8") if (gp158 / "state-transitions.md").exists() else ""
+    idx158 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+    ok1 = scr158.startswith("# 画面遷移図\n") and "flowchart TD" in scr158 and "ログイン画面（SCR-AUTH-001）" in scr158 \
+        and "ダッシュボード画面" in scr158 and "-->|ok|" in scr158 and "読み方: 矢印は画面の遷移を表し" in scr158
+    ok2 = sta158 == "" and not (gp158 / "state-transitions.md").exists() and "state-transitions" not in idx158
+    ok3 = "| 図 | [画面遷移図](_project/screen-transitions.md) | 画面全体の遷移関係 |" in idx158 \
+        and idx158.index("[画面遷移図]") < idx158.index("[データ関連図]")
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-158-")); shutil.copytree(EXAMPLE, c / "ex")
+    _p158a = c / "ex/specs/yaml/specifications/frontend/auth/SCR-AUTH-001.yaml"
+    _scr158 = _yaml.safe_load(_p158a.read_text(encoding="utf-8")); _scr158["transitions"] = []
+    _p158a.write_text(_yaml.safe_dump(_scr158, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    _p158b = c / "ex/specs/yaml/states/auth/STATE-AUTH-001.yaml"
+    _sta158 = _yaml.safe_load(_p158b.read_text(encoding="utf-8")); _sta158["transitions"] = []
+    _p158b.write_text(_yaml.safe_dump(_sta158, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    idx158b = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok4 = r.returncode == 0 and not (c / "ex/specs/markdown/_project/screen-transitions.md").exists() \
+        and not (c / "ex/specs/markdown/_project/state-transitions.md").exists() \
+        and "screen-transitions" not in idx158b and "state-transitions" not in idx158b \
+        and "| 図 | [データ関連図](_project/data-relations.md) |" in idx158b
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-158b-")); shutil.copytree(EXAMPLE, c / "ex")
+    (c / "ex/specs/yaml/states/auth/STATE-AUTH-002.yaml").write_text(
+        "id: STATE-AUTH-002\ntype: state\ntitle: 処理の状態遷移\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 0.1\nowner: okada\nlinks: {upstream: [], downstream: []}\ndescription: 状態名の重なりを確認するための状態仕様。\nrationale: テスト用である。\ninitial_state: 通常\nstates: [通常, 処理中]\ntransitions:\n  - {from: 通常, to: 処理中, trigger: 処理を開始した}\n",
+        encoding="utf-8")
+    (c / "ex/specs/yaml/specifications/frontend/auth/SCR-AUTH-002.yaml").write_text(
+        "id: SCR-AUTH-002\ntype: screen\ntitle: ログイン画面\ndomain: auth\ncomponent: frontend\nstatus: draft\nversion: 0.1\nowner: okada\nlinks: {upstream: [], downstream: []}\ndescription: タイトルの重なりを確認するための画面。\nrationale: テスト用である。\nfields: []\nactions: []\ntransitions:\n  - {on: done, to: 完了画面}\n",
+        encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    sta158c = (c / "ex/specs/markdown/_project/state-transitions.md").read_text(encoding="utf-8") if (c / "ex/specs/markdown/_project/state-transitions.md").exists() else ""
+    scr158c = (c / "ex/specs/markdown/_project/screen-transitions.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    _sta2page = (c / "ex/specs/markdown/states/auth/STATE-AUTH-002.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok5 = r.returncode == 0 and sta158c == "" and "stateDiagram-v2" in _sta2page and "処理を開始した" in _sta2page
+    ok6 = r.returncode == 0 and "ログイン画面（SCR-AUTH-001）、ログイン画面（SCR-AUTH-002）" in scr158c and "完了画面" in scr158c
+    shutil.rmtree(c, ignore_errors=True)
+    check("overview diagram pages 389/466: screen page kept, state page abolished", ok1 and ok2 and ok3 and ok4 and ok5 and ok6, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6}")
+
+# 159. open questions page 390: every item's open_questions are
+# gathered on one page in _project with the total count and a
+# link per item; with no open questions there is no page and no
+# index line, and resolving the matters removes the page again.
+if True:
+    ok1 = not (EXAMPLE / "specs/markdown/_project/open-questions.md").exists() \
+        and "open-questions" not in (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-159-")); shutil.copytree(EXAMPLE, c / "ex")
+    _q159a = "セッションの有効期限を何分にするか。案は30分で、推奨は30分（短すぎると再ログインが増えるため）。"
+    _q159b = "失敗回数の数え方を端末ごとにするか、アカウント全体にするか。推奨はアカウント全体（端末を変えた迂回を防ぐため）。"
+    _q159c = "ロック解除の通知をメールで送るか。推奨は送る（利用者が解除に気付けるため）。"
+    for _p159, _qs159 in (("ex/specs/yaml/requirements/auth/REQ-AUTH-002.yaml", [_q159a]),
+                          ("ex/specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml", [_q159b, _q159c])):
+        _d159 = _yaml.safe_load((c / _p159).read_text(encoding="utf-8"))
+        _d159["status"] = "draft"; _d159.pop("approved_by", None); _d159.pop("approved_at", None)
+        _d159["open_questions"] = _qs159
+        (c / _p159).write_text(_yaml.safe_dump(_d159, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _oqp159 = c / "ex/specs/markdown/_project/open-questions.md"
+    oq159 = _oqp159.read_text(encoding="utf-8") if _oqp159.exists() else ""
+    idx159 = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok2 = r.returncode == 0 and oq159.startswith("# 未決事項\n") and "生成時点で未解決の事項は 3件です。" in oq159 \
+        and "## [連続失敗したアカウントを一時的にロックする（REQ-AUTH-002）]" in oq159 and "## [アカウントロックの振る舞い（SPEC-AUTH-002）]" in oq159 \
+        and oq159.index("## [連続失敗したアカウントを一時的にロックする（REQ-AUTH-002）]") < oq159.index("## [アカウントロックの振る舞い（SPEC-AUTH-002）]") \
+        and f"- {_q159a}" in oq159 and f"- {_q159b}" in oq159 and f"- {_q159c}" in oq159 \
+        and "../requirements/auth/REQ-AUTH-002.md" in oq159
+    ok3 = "## ⚠ 未決事項（3件）" in idx159 \
+        and "> [未決事項の一覧](_project/open-questions.md) — 決まっていない事項が残っている。対処が済むまで、関係する項目は下書きのままになる。" in idx159 \
+        and idx159.index("## ⚠ 未決事項") < idx159.index("## プロジェクト共通") \
+        and "- [未決事項]" not in idx159.split("## プロジェクト共通", 1)[1]
+    for _p159 in ("ex/specs/yaml/requirements/auth/REQ-AUTH-002.yaml",
+                  "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"):
+        _d159 = _yaml.safe_load((c / _p159).read_text(encoding="utf-8"))
+        _d159["open_questions"] = []
+        (c / _p159).write_text(_yaml.safe_dump(_d159, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    idx159b = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok4 = r.returncode == 0 and not (c / "ex/specs/markdown/_project/open-questions.md").exists() \
+        and "open-questions" not in idx159b
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-159b-")); shutil.copytree(EXAMPLE, c / "ex")
+    shutil.rmtree(c / "ex/specs/yaml/_project")
+    (c / "ex/specs/yaml/REQ-TOP-001.yaml").write_text(
+        "id: REQ-TOP-001\ntype: requirement\ntitle: ルート直下の確認用要件\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 0.1\nowner: okada\nlinks: {upstream: [], downstream: []}\ndescription: ルート直下の項目の未決事項を確認するための要件。\nrationale: テスト用である。\nopen_questions: ルート直下の項目の未決事項である。\n",
+        encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    _oqp159b = c / "ex/specs/markdown/_project/open-questions.md"
+    oq159b = _oqp159b.read_text(encoding="utf-8") if _oqp159b.exists() else ""
+    idx159c = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok5 = r.returncode == 0 and "## ⚠ 未決事項（1件）" in idx159c \
+        and "> [未決事項の一覧](_project/open-questions.md) — 決まっていない事項が残っている。対処が済むまで、関係する項目は下書きのままになる。" in idx159c \
+        and "生成時点で未解決の事項は 1件です。" in oq159b \
+        and "## [ルート直下の確認用要件（REQ-TOP-001）](../REQ-TOP-001.md)" in oq159b
+    ok6 = r.returncode == 0 and "- ルート直下の項目の未決事項である。" in oq159b and oq159b.count("\n- ") == 1
+    shutil.rmtree(c, ignore_errors=True)
+    # an open-questions-only project gets the warning chapter and no
+    # project chapter; adding a figure page brings the project
+    # chapter back for the figure link alone (436 review)
+    s159 = tmp / "oq-only159"; (s159 / "specs/yaml").mkdir(parents=True)
+    (s159 / "specs/yaml/REQ-T-001.yaml").write_text(
+        "id: REQ-T-001\ntype: requirement\ntitle: 未決だけの要件\nstatus: draft\ndescription: 未決事項だけを持つ最小のプロジェクト。\nlinks: {upstream: [], downstream: []}\nopen_questions: [決めていないことが1つある。]\n", encoding="utf-8")
+    r = run(BLD / "build.py", s159 / "specs", "--no-validate")
+    idx159d = (s159 / "specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok7 = r.returncode == 0 and "## ⚠ 未決事項（1件）" in idx159d and "## プロジェクト共通" not in idx159d
+    (s159 / "specs/yaml/DATA-T-001.yaml").write_text(
+        "id: DATA-T-001\ntype: data\ntitle: 参照するデータ\nstatus: draft\ndescription: 参照を持つデータ。\nlinks: {upstream: [], downstream: []}\nfields:\n  - { name: owner_ref, type: string, ref: DATA-T-002 }\n", encoding="utf-8")
+    (s159 / "specs/yaml/DATA-T-002.yaml").write_text(
+        "id: DATA-T-002\ntype: data\ntitle: 参照されるデータ\nstatus: draft\ndescription: 参照されるデータ。\nlinks: {upstream: [], downstream: []}\nfields:\n  - { name: label, type: string }\n", encoding="utf-8")
+    r = run(BLD / "build.py", s159 / "specs", "--no-validate")
+    idx159e = (s159 / "specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok8 = r.returncode == 0 and "## プロジェクト共通" in idx159e and "| 図 | [データ関連図](_project/data-relations.md) | データ項目全体の参照関係 |" in idx159e \
+        and idx159e.index("## ⚠ 未決事項") < idx159e.index("## プロジェクト共通")
+    check("open questions page 390: gathered page with count and item links", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8}")
+
+# 160. registry reverse references 391: the params, errors, logs
+# and metrics pages carry a column of the items using each entry,
+# linked in reading order; other registry pages do not, and an
+# entry nobody uses says so.
+if True:
+    gp160 = EXAMPLE / "specs/markdown/_project"
+    pm160 = (gp160 / "params.md").read_text(encoding="utf-8")
+    er160 = (gp160 / "errors.md").read_text(encoding="utf-8")
+    lg160 = (gp160 / "logs.md").read_text(encoding="utf-8")
+    mt160 = (gp160 / "metrics.md").read_text(encoding="utf-8")
+    row160p = [ln for ln in pm160.splitlines() if ln.startswith("| auth.max_login_attempts |")][0]
+    ok1 = "| 使っている項目 |" in pm160 and "[アカウントロック対応フロー（FLOW-AUTH-001）](../flows/auth/FLOW-AUTH-001.md)" in row160p \
+        and "[アカウントロックの振る舞い（SPEC-AUTH-002）](../specifications/common/auth/SPEC-AUTH-002.md)" in row160p \
+        and "[アカウントの状態遷移（STATE-AUTH-001）](../states/auth/STATE-AUTH-001.md)" in row160p \
+        and row160p.index("FLOW-AUTH-001") < row160p.index("SPEC-AUTH-002") < row160p.index("STATE-AUTH-001")
+    row160e = [ln for ln in er160.splitlines() if ln.startswith("| E-AUTH-003 |")][0]
+    row160l = [ln for ln in lg160.splitlines() if ln.startswith("| auth.lock_released |")][0]
+    row160m = [ln for ln in mt160.splitlines() if ln.startswith("| auth.lock_screen_viewed |")][0]
+    ok2 = "[アカウントロックの振る舞い（SPEC-AUTH-002）](../specifications/common/auth/SPEC-AUTH-002.md)" in row160e \
+        and "[アカウントロックの振る舞い（SPEC-AUTH-002）](../specifications/common/auth/SPEC-AUTH-002.md)" in row160l \
+        and "[期限切れロックの自動解除ジョブ（JOB-AUTH-001）](../jobs/auth/JOB-AUTH-001.md)" in row160l \
+        and "[ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md)" in row160m
+    ok3 = all("使っている項目" not in (gp160 / n).read_text(encoding="utf-8")
+              for n in ("glossary.md", "systems.md", "calendars.md", "design.md"))
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-160-")); shutil.copytree(EXAMPLE, c / "ex")
+    _pm160 = _yaml.safe_load((c / "ex/specs/yaml/_project/params.yaml").read_text(encoding="utf-8"))
+    _pm160["parameters"].append({"name": "auth.unused_probe", "value": 1, "unit": "回", "description": "使われていない登録の確認用"})
+    (c / "ex/specs/yaml/_project/params.yaml").write_text(_yaml.safe_dump(_pm160, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs")
+    pm160b = (c / "ex/specs/markdown/_project/params.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    row160u = [ln for ln in pm160b.splitlines() if ln.startswith("| auth.unused_probe |")]
+    ok4 = r.returncode == 0 and len(row160u) == 1 and row160u[0].rstrip().endswith("| なし |")
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-160b-")); shutil.copytree(EXAMPLE, c / "ex")
+    _sp160 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    _d160 = _yaml.safe_load(_sp160.read_text(encoding="utf-8"))
+    _d160["error_codes"] = ["E-AUTH-001", "E-AUTH-002", "E-AUTH-001"]
+    _sp160.write_text(_yaml.safe_dump(_d160, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs")
+    er160b = (c / "ex/specs/markdown/_project/errors.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    row160d = [ln for ln in er160b.splitlines() if ln.startswith("| E-AUTH-001 |")]
+    ok5 = r.returncode == 0 and len(row160d) == 1 and row160d[0].count("[ログイン処理の振る舞い（SPEC-AUTH-001）](") == 1
+    shutil.rmtree(c, ignore_errors=True)
+    check("registry reverse references 391: users column on the four registry pages", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 161. polished editions are out of TORA's role 397: the tora-polish skill,
+# the polish review, the author confirmation step, the checkup freshness
+# section and the polished folders are gone; the generated Markdown is the
+# human-facing document.
+if True:
+    ok1 = not (SKILLS / "tora-polish").exists() and not (SKILLS / "tora-review" / "references" / "polish-review.md").exists()
+    ask161 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    _docs161 = [p for p in SKILLS.rglob("*.md") if "__pycache__" not in p.parts]
+    ok2 = all("清書" not in p.read_text(encoding="utf-8") and "tora-polish" not in p.read_text(encoding="utf-8") for p in _docs161) \
+        and "### 9. 報告する" in ask161
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-161-")); shutil.copytree(EXAMPLE, c / "ex")
+    r = run(VAL / "checkup.py", c / "ex/specs")
+    ok3 = r.returncode == 0 and "清書版の鮮度" not in r.stdout
+    proj161 = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-161i-")); run(INIT, proj161)
+    ok4 = (proj161 / "specs/markdown").is_dir() and not (proj161 / "specs/markdown/polished").exists()
+    ok5 = not (EXAMPLE / "specs/markdown/polished").exists() and not (EXAMPLE / "specs/html").exists()
+    shutil.rmtree(c, ignore_errors=True); shutil.rmtree(proj161, ignore_errors=True)
+    check("polished editions removed 397: skill, review kind, author step, checkup section, folders", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 162. AI exploration guide abolished 467 (was 399): the build
+# writes neither AGENTS.md nor the per-type guides; the index is
+# the only entry point into the generated output.
+if True:
+    ok1 = not (EXAMPLE / "specs/markdown/AGENTS.md").exists() and not (EXAMPLE / "specs/markdown/_project/guides").exists()
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-162-")); shutil.copytree(EXAMPLE, c / "ex")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs")
+    ok2 = r.returncode == 0 and not (c / "ex/specs/markdown/AGENTS.md").exists() and not (c / "ex/specs/markdown/_project/guides").exists()
+    shutil.rmtree(c, ignore_errors=True)
+    check("agents guide abolished 467: no AGENTS.md, no per-type guides", ok1 and ok2, f"{ok1} {ok2}")
+# 163. suspect flags 401: mark writes a suspect entry to every direct
+# downstream item (idempotently), validate resolves the reference,
+# checkup and the generated pages list the flag, clear removes it.
+    c = tmp / "suspect163"; shutil.copytree(EXAMPLE, c)
+    r = run(VAL / "suspect.py", c / "specs", "mark", "SPEC-AUTH-001", "--date", "2026-12-07", "--via", "test-change")
+    scr163 = next((c / "specs/yaml").rglob("SCR-AUTH-001.yaml")).read_text(encoding="utf-8")
+    req163 = next((c / "specs/yaml").rglob("REQ-AUTH-001.yaml")).read_text(encoding="utf-8")
+    ok1 = r.returncode == 0 and "marked: SCR-AUTH-001" in r.stdout and "suspect:" in scr163 and "- item: SPEC-AUTH-001" in scr163 and "suspect:" not in req163
+    r = run(VAL / "suspect.py", c / "specs", "mark", "SPEC-AUTH-001", "--date", "2026-12-07", "--via", "test-change")
+    scr163 = next((c / "specs/yaml").rglob("SCR-AUTH-001.yaml")).read_text(encoding="utf-8")
+    ok2 = r.returncode == 0 and "already flagged: SCR-AUTH-001" in r.stdout and scr163.count("- item: SPEC-AUTH-001") == 1
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 0 and "suspect" not in r.stdout
+    r = run(VAL / "checkup.py", c / "specs")
+    ok4 = r.returncode == 0 and "## 要再確認の印（suspect）が付いた項目" in r.stdout and "| SCR-AUTH-001 | ログイン画面 | SPEC-AUTH-001 | 2026-12-07 | test-change |" in r.stdout
+    r = run(VAL / "suspect.py", c / "specs", "list")
+    ok4 = ok4 and r.returncode == 0 and "SCR-AUTH-001: flagged for SPEC-AUTH-001, since 2026-12-07, via test-change" in r.stdout
+    r = run(BLD / "build.py", c / "specs")
+    scr163md = next((c / "specs/markdown").rglob("SCR-AUTH-001.md")).read_text(encoding="utf-8")
+    idx163 = (c / "specs/markdown/index.md").read_text(encoding="utf-8")
+    _row163 = next((ln for ln in idx163.splitlines() if "SCR-AUTH-001" in ln), "")
+    ok5 = r.returncode == 0 and "## 要再確認" in scr163md and "| 変更された上流 | 付いた日 | 起点 |" in scr163md \
+        and "| 承認済み |" in _row163 and _row163.endswith("| 要再確認 |") and "「印」の列に印が付く" in idx163
+    if163 = next((c / "specs/yaml").rglob("IF-AUTH-001.yaml"))
+    _d = _yaml.safe_load(if163.read_text(encoding="utf-8")); _d["suspect"][0]["item"] = "NOPE-000"
+    if163.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 1 and "IF-AUTH-001: suspect refers to unknown item NOPE-000" in r.stdout
+    r = run(VAL / "suspect.py", c / "specs", "clear", "SCR-AUTH-001")
+    scr163 = next((c / "specs/yaml").rglob("SCR-AUTH-001.yaml")).read_text(encoding="utf-8")
+    ok7 = r.returncode == 0 and "cleared: SCR-AUTH-001" in r.stdout and "suspect:" not in scr163
+    # a suspect block followed by another top-level key must stop
+    # mark/clear without editing the file (#422)
+    scr163p = next((c / "specs/yaml").rglob("SCR-AUTH-001.yaml"))
+    _base163 = scr163p.read_text(encoding="utf-8")
+    _tail163 = _base163 + ("" if _base163.endswith("\n") else "\n") \
+        + "suspect:\n  - item: REQ-AUTH-001\n    since: 2026-12-07\n    via: other-change\nextra_key: 1\n"
+    scr163p.write_text(_tail163, encoding="utf-8")
+    r = run(VAL / "suspect.py", c / "specs", "mark", "SPEC-AUTH-001", "--date", "2026-12-07", "--via", "test-change")
+    ok9 = r.returncode == 1 and "not the last block" in r.stdout and "nothing was written" in r.stdout \
+        and scr163p.read_text(encoding="utf-8") == _tail163
+    r = run(VAL / "suspect.py", c / "specs", "clear", "SCR-AUTH-001")
+    ok10 = r.returncode == 1 and "not the last block" in r.stdout and scr163p.read_text(encoding="utf-8") == _tail163
+    cf163 = (SKILLS / "tora-router/references/change-flows.md").read_text(encoding="utf-8")
+    vs163 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+    ok8 = "suspect.py mark" in cf163 and "suspect.py clear" in cf163 \
+        and "references/change-flows.md" in vs163
+    check("suspect flags 401: mark/list/validate/checkup/build/clear cycle", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8} {ok9} {ok10}")
+# 164. context pack 402: the pack for an item gathers the item itself,
+# the items within the depth over links, the registry entries they
+# reference and the approved policies; deeper items stay out.
+    r = run(BLD / "context.py", EXAMPLE / "specs", "SPEC-AUTH-001")
+    pk164 = r.stdout
+    ok1 = r.returncode == 0 and pk164.startswith("# コンテキスト・パック: SPEC-AUTH-001") and "辿った項目: 8件" in pk164
+    ok2 = "### REQ-AUTH-001" in pk164 and "### SCR-AUTH-001" in pk164 and "### TEST-AUTH-001" in pk164 and "### TEST-AUTH-003" not in pk164
+    ok3 = "## 登録簿の抜粋" in pk164 and "E-AUTH-001" in pk164 and "メールアドレスまたはパスワードが正しくありません" in pk164
+    ok4 = "## 適用される方針（承認済み）" in pk164 and "### POL-0001" in pk164
+    r = run(BLD / "context.py", EXAMPLE / "specs", "SPEC-AUTH-001", "--depth", "2")
+    ok5 = r.returncode == 0 and "### TEST-AUTH-003" in r.stdout and "## 下流の項目（2ホップ）" in r.stdout
+    r = run(BLD / "context.py", EXAMPLE / "specs", "SPEC-AUTH-001", "--depth", "0")
+    ok6 = r.returncode == 0 and "辿った項目: 1件" in r.stdout and "### SCR-AUTH-001" not in r.stdout
+    r = run(BLD / "context.py", EXAMPLE / "specs", "NOPE-000")
+    ok7 = r.returncode == 1 and "unknown item NOPE-000" in r.stdout
+    bs164 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
+    ok8 = "context.py" in bs164
+    r = run(BLD / "context.py", EXAMPLE / "specs", "SCR-AUTH-001", "--depth", "2")
+    _parts164 = r.stdout.split("## 関連項目（2ホップ）", 1)
+    ok9 = r.returncode == 0 and len(_parts164) == 2 and "### DATA-USER-001" in _parts164[1] and "### DATA-USER-001" not in _parts164[0]
+    ok10 = "- policy: パスワードは平文で保存しない。\n    認証情報（パスワード、トークン）はログに出力しない。" in pk164
+    check("context pack 402: target, neighbours by depth, registry excerpts, policies", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8} {ok9} {ok10}")
+# 165. change proposals page 403: with proposals under _plans, the
+# build writes _project/changes.md as an index (a summary table
+# linking to one detail page per proposal under _project/changes/,
+# split out in #434) and each detail page carries the proposal's
+# status, reason and a per-item table of kind / before / after /
+# summary; the index and the AGENTS guide link to the index page.
+# The sample itself carries proposals since #428, so its committed
+# output has the pages and the link. With validation bypassed, a
+# proposal file that does not parse is named on the index.
+if True:
+    ok1 = (EXAMPLE / "specs/markdown/_project/changes.md").exists() \
+        and "changes.md" in (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+    c = tmp / "proposals165"; shutil.copytree(EXAMPLE, c / "ex")
+    _prop165 = (
+        "change:\n  name: lockout-threshold\n  title: ロック条件の変更\n  status: proposed\n"
+        "  created: 2026-12-07\n  reason: |\n    運用で誤入力によるロックが多かったため。\n"
+        "  reason_kind: operational_learning\n  approved_by: null\n  approved_at: null\n"
+        "changes:\n"
+        "  - item: SPEC-AUTH-001\n    kind: modify\n    before: 失敗5回でロックする\n    after: 失敗10回でロックする\n"
+        "    summary: |\n      ロックまでの失敗回数を5回から10回へ緩める。\n"
+        "  - item: new:specification\n    kind: add\n    after: ロック解除の申請を受け付ける\n"
+        "    summary: |\n      ロック解除申請の仕様を追加する。\n"
+        "unchanged:\n  - SPEC-AUTH-002 の振る舞い\n")
+    _prop165b = (
+        "change:\n  name: audit-note\n  title: 監査メモの追加\n  status: applied\n"
+        "  created: 2026-12-01\n  reason: |\n    監査で指摘された。\n    記録の粒度をそろえる。\n"
+        "  approved_by: マスター\n  approved_at: 2026-12-02\n"
+        "changes:\n"
+        "  - item: SPEC-AUTH-002\n    kind: modify\n    before: 監査メモが残らない\n    after: 監査メモが残る\n"
+        "    summary: |\n      監査メモを追加する。\n"
+        "unchanged: SPEC-AUTH-001 の監査ログ出力\n")
+    (c / "ex/specs/yaml/_plans").mkdir(parents=True, exist_ok=True)
+    (c / "ex/specs/yaml/_plans/lockout-threshold.change.yaml").write_text(_prop165, encoding="utf-8")
+    (c / "ex/specs/yaml/_plans/audit-note.change.yaml").write_text(_prop165b, encoding="utf-8")
+    (c / "ex/specs/yaml/_plans/broken.change.yaml").write_text("change: [unclosed\n", encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
+    _chp165 = c / "ex/specs/markdown/_project/changes.md"
+    ch165 = _chp165.read_text(encoding="utf-8") if _chp165.exists() else ""
+    _dt165p = c / "ex/specs/markdown/_project/changes/lockout-threshold.md"
+    dt165 = _dt165p.read_text(encoding="utf-8") if _dt165p.exists() else ""
+    _da165p = c / "ex/specs/markdown/_project/changes/audit-note.md"
+    da165 = _da165p.read_text(encoding="utf-8") if _da165p.exists() else ""
+    idx165 = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok2 = r.returncode == 0 and ch165.startswith("# 変更提案\n") and "生成時点の変更提案は 4件です。" in ch165 \
+        and "| [ロック条件の変更](changes/lockout-threshold.md) | 提案中 | 2026-12-07 | 2件 |" in ch165 \
+        and "読み込めなかった提案ファイル: broken.change.yaml" in ch165 \
+        and "失敗5回でロックする" not in ch165 \
+        and dt165.startswith("# ロック条件の変更\n") and "- 状態: 提案中 ／ 作成: 2026-12-07" in dt165
+    ok3 = "| 項目 | 種別 | 変更前 | 変更後 | 概要 |" in dt165 \
+        and "[ログイン処理の振る舞い（SPEC-AUTH-001）](../../specifications/common/auth/SPEC-AUTH-001.md)" in dt165 \
+        and "| 変更 | 失敗5回でロックする | 失敗10回でロックする |" in dt165 \
+        and "| new:specification | 追加 |  | ロック解除の申請を受け付ける |" in dt165 \
+        and "変えない範囲:" in dt165 and "- SPEC-AUTH-002 の振る舞い" in dt165
+    ok4 = "| 変更提案 | [変更提案](_project/changes.md) | 変更提案の一覧（4件） |" in idx165
+    cp165 = (ROUTER.parent / "references/change-proposal.md").read_text(encoding="utf-8")
+    ok5 = "before: <変更前の振る舞い>" in cp165 and "_project/changes.md" in cp165
+    ok6 = "- 理由: 監査で指摘された。 記録の粒度をそろえる。" in da165 \
+        and "- 状態: 反映済み ／ 作成: 2026-12-01 ／ 承認: マスター（2026-12-02）" in da165 \
+        and "- SPEC-AUTH-001 の監査ログ出力" in da165 and "\n- S\n" not in da165
+    # negative side: with every proposal removed there is no page and
+    # no link from the index or the guide (kept after #428 put real
+    # proposals into the sample itself)
+    c165n = tmp / "proposals165n"; shutil.copytree(EXAMPLE, c165n / "ex")
+    for _pf in (c165n / "ex/specs/yaml/_plans").glob("*.change.yaml"):
+        _pf.unlink()
+    shutil.rmtree(c165n / "ex/specs/markdown")
+    r = run(BLD / "build.py", c165n / "ex/specs")
+    idx165n = (c165n / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok7 = r.returncode == 0 and not (c165n / "ex/specs/markdown/_project/changes.md").exists() \
+        and "changes.md" not in idx165n
+    check("change proposals page 403: proposals listed with before/after, broken file named", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
+# 166. structured unchanged 404: an unchanged entry may name one
+# behaviour of one item ({item, criterion, note}) instead of a plain
+# string; the changes page renders those as a table with the item
+# linked, plain strings stay bullets, and the bug-fix flow says to
+# write unchanged at behaviour level.
+if True:
+    c = tmp / "unchanged166"; shutil.copytree(EXAMPLE, c / "ex")
+    _prop166 = (
+        "change:\n  name: bugfix-lockout\n  title: ロック解除の不具合修正\n  status: proposed\n"
+        "  created: 2026-12-07\n  reason: |\n    ロックが解除されない不具合の修正。\n"
+        "  reason_kind: definition_correction\n  approved_by: null\n  approved_at: null\n"
+        "changes:\n"
+        "  - item: SPEC-AUTH-001\n    kind: modify\n    before: ロックが自動で解除されない\n    after: ロックが期限で自動解除される\n"
+        "    summary: |\n      ロックの自動解除を直す。\n"
+        "unchanged:\n"
+        "  - item: SPEC-AUTH-001\n    criterion: パスワードが一致しない場合、失敗回数を1増やす\n    note: ロック条件の変更後も数え方は変えない\n"
+        "  - SPEC-AUTH-002 の振る舞い\n")
+    _prop166b = (
+        "change:\n  name: numeric-note\n  title: 数値の unchanged\n  status: proposed\n"
+        "  created: 2026-12-07\n  reason: 数値で書かれた場合の確認。\n"
+        "changes:\n"
+        "  - item: SPEC-AUTH-001\n    kind: modify\n    summary: 要旨だけの変更。\n"
+        "unchanged: 123\n")
+    (c / "ex/specs/yaml/_plans").mkdir(parents=True, exist_ok=True)
+    (c / "ex/specs/yaml/_plans/bugfix-lockout.change.yaml").write_text(_prop166, encoding="utf-8")
+    (c / "ex/specs/yaml/_plans/numeric-note.change.yaml").write_text(_prop166b, encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _chp166 = c / "ex/specs/markdown/_project/changes/bugfix-lockout.md"
+    ch166 = _chp166.read_text(encoding="utf-8") if _chp166.exists() else ""
+    _chn166 = c / "ex/specs/markdown/_project/changes/numeric-note.md"
+    chn166 = _chn166.read_text(encoding="utf-8") if _chn166.exists() else ""
+    ok1 = r.returncode == 0 and "| 項目 | 変えない振る舞い | 備考 |" in ch166 \
+        and "| [ログイン処理の振る舞い（SPEC-AUTH-001）](../../specifications/common/auth/SPEC-AUTH-001.md) | パスワードが一致しない場合、失敗回数を1増やす | ロック条件の変更後も数え方は変えない |" in ch166
+    ok2 = "- SPEC-AUTH-002 の振る舞い" in ch166
+    cp166 = (ROUTER.parent / "references/change-proposal.md").read_text(encoding="utf-8")
+    ok3 = "criterion: <変えない振る舞い・受け入れ条件の要旨>" in cp166 and "振る舞い単位の形で書く" in cp166
+    cf166 = (ROUTER.parent / "references/change-flows.md").read_text(encoding="utf-8")
+    ok4 = "振る舞い単位に書く" in cf166
+    ok5 = r.returncode == 0 and "- 123" in chn166
+    check("structured unchanged 404: behaviour-level entries render as a table", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+# 167. EARS patterns 477 (groups; the pattern scheme is from
+# 405): rules are written in pattern groups; the build shows each
+# group under its Japanese heading with id-headed bullets, an
+# unknown group name is a validation error, and patterned rules
+# with no unwanted group and no exceptions draw a distribution
+# warning.
+if True:
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok1 = r.returncode == 0 and "pattern" not in r.stdout
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-167-")); shutil.copytree(EXAMPLE, c / "ex")
+    _sp167 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    _pg167 = c / "ex/specs/markdown/specifications/common/auth/SPEC-AUTH-001.md"
+    pg167 = _pg167.read_text(encoding="utf-8")
+    ok2 = "### イベント駆動" in pg167 and "### 異常対応" in pg167 and "- **E1**:" in pg167 and "- **X1**:" in pg167 \
+        and "| ID | パターン | 内容 |" not in pg167 and pg167.index("### イベント駆動") < pg167.index("### 異常対応")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok3 = r.returncode == 0 and "none is unwanted" not in r.stdout
+    _d167 = _yaml.safe_load(_sp167.read_text(encoding="utf-8"))
+    _x1 = _d167["rules"].pop("unwanted")[0]
+    _x1["id"] = "E2"
+    _d167["rules"]["event-driven"].append(_x1)
+    _d167["exceptions"] = []
+    _sp167.write_text(_yaml.safe_dump(_d167, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok4 = r.returncode == 0 and "SPEC-AUTH-001: rules carry patterns but none is unwanted" in r.stdout
+    _d167 = _yaml.safe_load(_sp167.read_text(encoding="utf-8"))
+    _d167["rules"] = {"bogus": _d167["rules"]["event-driven"]}
+    _sp167.write_text(_yaml.safe_dump(_d167, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok5 = r.returncode == 1 and "rules group 'bogus' must be one of" in r.stdout
+    ws167 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+    tpl167 = (SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_templates/specification.yaml").read_text(encoding="utf-8")
+    ok6 = "パターンごとのグループで書く" in ws167 and "グループごとに連番" in tpl167
+    _d167 = _yaml.safe_load((EXAMPLE / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml").read_text(encoding="utf-8"))
+    _r1 = dict(_d167["rules"]["event-driven"][0]); _r1["id"] = "R1"
+    _r2 = dict(_d167["rules"]["unwanted"][0]); _r2["id"] = "R2"
+    _d167["rules"] = {"plain": [_r1, _r2]}
+    _sp167.write_text(_yaml.safe_dump(_d167, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs")
+    pg167b = _pg167.read_text(encoding="utf-8") if _pg167.exists() else ""
+    ok7 = r.returncode == 0 and "### その他" in pg167b and "- **R1**:" in pg167b and "- **R2**:" in pg167b and "| パターン |" not in pg167b
+    shutil.rmtree(c, ignore_errors=True)
+    check("ears patterns 477: pattern groups, distribution warning, unknown group error", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
+# 168. writing quality 406: a rule whose text carries two or more
+# connectives draws a possibly-composite-condition warning, and
+# requirement / specification items may record a verification_method
+# (test / inspection / analysis / demonstration) that validation
+# enum-checks and the build renders in the basic-information table.
+if True:
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok1 = r.returncode == 0 and "composite condition" not in r.stdout and "verification_method" not in r.stdout
+    c = tmp / "quality168"; shutil.copytree(EXAMPLE, c / "ex")
+    _sp168 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    _d168 = _yaml.safe_load(_sp168.read_text(encoding="utf-8"))
+    _d168["verification_method"] = "test"
+    _d168["rules"]["plain"] = [{"id": "R1", "text": "アカウントが有効かつパスワードが一致し、または管理者が許可したとき、システムはログイン成功を返す"}]
+    _sp168.write_text(_yaml.safe_dump(_d168, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok2 = r.returncode == 0 and "SPEC-AUTH-001: possibly composite condition in rules R1" in r.stdout and "unknown field" not in r.stdout
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _pg168 = c / "ex/specs/markdown/specifications/common/auth/SPEC-AUTH-001.md"
+    pg168 = _pg168.read_text(encoding="utf-8") if _pg168.exists() else ""
+    ok3 = r.returncode == 0 and "| 検証方法 | テスト |" in pg168
+    _rq168 = c / "ex/specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    _r168 = _yaml.safe_load(_rq168.read_text(encoding="utf-8"))
+    _r168["verification_method"] = "analysis"
+    _rq168.write_text(_yaml.safe_dump(_r168, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok4 = r.returncode == 0 and "verification_method" not in r.stdout
+    _d168["verification_method"] = "bogus"
+    _sp168.write_text(_yaml.safe_dump(_d168, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok5 = r.returncode == 1 and "verification_method 'bogus' must be one of" in r.stdout
+    wr168 = (SKILLS / "tora-author/references/writing-requirement.md").read_text(encoding="utf-8")
+    ws168 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+    ok6 = "verification_method" in wr168 and "複合条件の兆候" in ws168
+    _d168["verification_method"] = "test"
+    _sp168.write_text(_yaml.safe_dump(_d168, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _rp168 = c / "ex/specs/markdown/requirements/auth/REQ-AUTH-001.md"
+    rp168 = _rp168.read_text(encoding="utf-8") if _rp168.exists() else ""
+    ok7 = r.returncode == 0 and "| 検証方法 | 分析 |" in rp168
+    _d168["verification_method"] = None
+    _sp168.write_text(_yaml.safe_dump(_d168, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok8 = r.returncode == 0 and "verification_method" not in r.stdout
+    check("writing quality 406: composite warning and verification_method", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8}")
+# 169. examples 407: examples render as a given/when/then table,
+# requirements may carry examples too, and a specification with
+# rules but no examples draws a validation warning.
+if True:
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok1 = r.returncode == 0 and "no examples" not in r.stdout
+    spec1_169 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+    ok2 = "| 前提 | 操作 | 結果 |" in spec1_169 and "| 登録済みユーザー | 正しいパスワードでログイン | result=ok |" in spec1_169 and "- 前提: 登録済みユーザー" not in spec1_169
+    c = tmp / "examples169"; shutil.copytree(EXAMPLE, c / "ex")
+    _sp169 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    _d169 = _yaml.safe_load(_sp169.read_text(encoding="utf-8"))
+    _d169.pop("examples", None)
+    _sp169.write_text(_yaml.safe_dump(_d169, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok3 = r.returncode == 0 and "SPEC-AUTH-002: rules exist but no examples" in r.stdout
+    _rq169 = c / "ex/specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    _r169 = _yaml.safe_load(_rq169.read_text(encoding="utf-8"))
+    _r169["examples"] = [{"given": "登録済みユーザー", "when": "正しいパスワードでログインする", "then": "ダッシュボードが表示される"}]
+    _rq169.write_text(_yaml.safe_dump(_r169, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok4 = "unknown field" not in r.stdout and "'examples'" not in r.stdout
+    shutil.rmtree(c / "ex/specs/markdown")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _rp169 = c / "ex/specs/markdown/requirements/auth/REQ-AUTH-001.md"
+    rp169 = _rp169.read_text(encoding="utf-8") if _rp169.exists() else ""
+    ok5 = r.returncode == 0 and "| 前提 | 操作 | 結果 |" in rp169 and "| 登録済みユーザー | 正しいパスワードでログインする | ダッシュボードが表示される |" in rp169
+    wr169 = (SKILLS / "tora-author/references/writing-requirement.md").read_text(encoding="utf-8")
+    ws169 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+    ok6 = "具体例（examples）は任意で" in wr169 and "テスト項目への自動生成はしない" in ws169 and "検証が警告を出す" in ws169
+    check("examples 407: table rendering, requirement examples, missing-example warning", ok1 and ok2 and ok3 and ok4 and ok5 and ok6, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6}")
+
+# 170. quality gates 408: the review skill gains a cross-item
+# consistency check (analyze-equivalent) with an explicit division
+# of labour against the mechanical checks, the self review, the
+# spec review and the semantic check, plus per-type quality
+# checklists the reviews consult. Documents only; the source of
+# truth is never touched by either.
+if True:
+    cc170 = (SKILLS / "tora-review/references/cross-check.md").read_text(encoding="utf-8")
+    ok1 = all(w in cc170 for w in ("機械チェック", "自己レビュー", "仕様レビュー", "意味的チェック")) and "正本（YAML）は触らない" in cc170 and "CROSS-CHECK:" in cc170
+    ok2 = all(w in cc170 for w in ("## 矛盾", "## 欠落", "## 対応のない項目")) or all(w in cc170 for w in ("### 矛盾", "### 欠落", "### 対応のない項目"))
+    cl170 = (SKILLS / "tora-review/references/checklists.md").read_text(encoding="utf-8")
+    _types170 = ("requirement", "specification", "screen", "interface", "data", "state", "flow", "job", "nonfunctional", "permission", "design", "test", "operation", "deployment", "decision", "policy")
+    ok3 = all(f"（{t}）" in cl170 for t in _types170) and cl170.count("- [ ]") >= 40
+    sk170 = (SKILLS / "tora-review/SKILL.md").read_text(encoding="utf-8")
+    sr170 = (SKILLS / "tora-review/references/spec-review.md").read_text(encoding="utf-8")
+    ok4 = "cross-check.md" in sk170 and "checklists.md" in sk170 and "横断整合チェック" in sk170
+    ok5 = "checklists.md" in sr170 and "cross-check.md" in sr170
+    check("quality gates 408: cross-check step and per-type checklists documented", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+# 171. proposal impact candidates 409: proposal_impact.py walks the
+# link graph from a change proposal's targets and writes the reached
+# items into the proposal as an impacts list (direction and hops,
+# disposition slot). A recorded disposition survives a re-run, a
+# depth limit drops unrecorded far candidates, the build renders the
+# candidates on the changes page, and an unknown target is an error.
+if True:
+    c = tmp / "impact171"; shutil.copytree(EXAMPLE, c)
+    (c / "specs/yaml/_plans").mkdir(parents=True, exist_ok=True)
+    _prop171 = (
+        "change:\n  name: impact-check\n  title: 影響候補の確認\n  status: proposed\n"
+        "  created: 2026-12-07\n  reason: |\n    テスト用の提案。\n"
+        "  approved_by: null\n  approved_at: null\n"
+        "changes:\n"
+        "  - item: SPEC-AUTH-001\n    kind: modify\n    before: 失敗5回でロックする\n    after: 失敗10回でロックする\n"
+        "    summary: |\n      ロックまでの失敗回数を緩める。\n")
+    p171 = c / "specs/yaml/_plans/impact-check.change.yaml"
+    p171.write_text(_prop171, encoding="utf-8")
+    r = run(VAL / "proposal_impact.py", c / "specs", "impact-check")
+    imp171 = {e["item"]: e for e in _yaml.safe_load(p171.read_text(encoding="utf-8"))["impacts"]}
+    ok1 = r.returncode == 0 and imp171["SCR-AUTH-001"]["direction"] == "downstream" and imp171["SCR-AUTH-001"]["hops"] == 1 and imp171["SCR-AUTH-001"]["disposition"] is None
+    ok2 = imp171["REQ-AUTH-001"]["direction"] == "upstream" and imp171["REQ-AUTH-001"]["hops"] == 1 and "SPEC-AUTH-001" not in imp171 and imp171["TEST-AUTH-003"]["hops"] == 2
+    _t171 = p171.read_text(encoding="utf-8").replace(
+        "  - item: SCR-AUTH-001\n    direction: downstream\n    hops: 1\n    disposition: null",
+        "  - item: SCR-AUTH-001\n    direction: downstream\n    hops: 1\n    disposition: follow")
+    p171.write_text(_t171, encoding="utf-8")
+    r = run(VAL / "proposal_impact.py", c / "specs", "impact-check")
+    imp171 = {e["item"]: e for e in _yaml.safe_load(p171.read_text(encoding="utf-8"))["impacts"]}
+    ok3 = r.returncode == 0 and imp171["SCR-AUTH-001"]["disposition"] == "follow" and imp171["TEST-AUTH-003"]["hops"] == 2
+    r = run(VAL / "proposal_impact.py", c / "specs", "impact-check", "--depth", "1")
+    imp171 = {e["item"]: e for e in _yaml.safe_load(p171.read_text(encoding="utf-8"))["impacts"]}
+    ok4 = r.returncode == 0 and "TEST-AUTH-003" not in imp171 and imp171["SCR-AUTH-001"]["disposition"] == "follow"
+    r = run(BLD / "build.py", c / "specs")
+    ch171 = (c / "specs/markdown/_project/changes/impact-check.md").read_text(encoding="utf-8")
+    ok5 = r.returncode == 0 and "影響候補:" in ch171 and "| 下流 | 1 | 追随する |" in ch171 and "未記録" in ch171
+    (c / "specs/yaml/_plans/bad-target.change.yaml").write_text(_prop171.replace("impact-check", "bad-target").replace("SPEC-AUTH-001", "NOPE-000"), encoding="utf-8")
+    r = run(VAL / "proposal_impact.py", c / "specs", "bad-target")
+    ok6 = r.returncode == 1 and "NOPE-000" in r.stdout
+    cp171 = (SKILLS / "tora-router/references/change-proposal.md").read_text(encoding="utf-8")
+    vs171 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+    ok7 = "proposal_impact.py" in cp171 and "disposition" in cp171 and "リンクで拾えない影響" in cp171 and "references/change-proposal.md" in vs171
+    ok8 = "| 項目 | 方向 | ホップ数 | 扱い | 備考 |" in ch171
+    s171 = tmp / "impact171s"; (s171 / "specs/yaml/_plans").mkdir(parents=True)
+    (s171 / "specs/yaml/REQ-T-001.yaml").write_text(
+        "id: REQ-T-001\ntitle: 対象\ntype: requirement\nstatus: approved\ndescription: 対象の項目。\nlinks:\n  upstream: [SPEC-T-001]\n  downstream: [SPEC-T-001]\n", encoding="utf-8")
+    (s171 / "specs/yaml/SPEC-T-001.yaml").write_text(
+        "id: SPEC-T-001\ntitle: 相互\ntype: specification\nstatus: approved\ndescription: 相互に届く項目。\nlinks:\n  upstream: [REQ-T-001]\n  downstream: [REQ-T-001]\n", encoding="utf-8")
+    sp171 = s171 / "specs/yaml/_plans/both-check.change.yaml"
+    sp171.write_text(_prop171.replace("impact-check", "both-check").replace("SPEC-AUTH-001", "REQ-T-001"), encoding="utf-8")
+    r = run(VAL / "proposal_impact.py", s171 / "specs", "both-check")
+    simp171 = {e["item"]: e for e in _yaml.safe_load(sp171.read_text(encoding="utf-8"))["impacts"]}
+    ok9 = r.returncode == 0 and simp171["SPEC-T-001"]["direction"] == "both" and simp171["SPEC-T-001"]["hops"] == 1
+    sp171.write_text(sp171.read_text(encoding="utf-8").replace("disposition: null", "disposition: follow"), encoding="utf-8")
+    (s171 / "specs/yaml/REQ-T-001.yaml").write_text(
+        "id: REQ-T-001\ntitle: 対象\ntype: requirement\nstatus: approved\ndescription: 対象の項目。\nlinks:\n  upstream: []\n  downstream: []\n", encoding="utf-8")
+    r = run(VAL / "proposal_impact.py", s171 / "specs", "both-check")
+    simp171 = {e["item"]: e for e in _yaml.safe_load(sp171.read_text(encoding="utf-8"))["impacts"]}
+    ok10 = r.returncode == 0 and simp171["SPEC-T-001"]["disposition"] == "follow" and "1 recorded entries kept" in r.stdout and "kept: SPEC-T-001" in r.stdout
+    _tail171 = sp171.read_text(encoding="utf-8") + "extra_key: 1\n"
+    sp171.write_text(_tail171, encoding="utf-8")
+    r = run(VAL / "proposal_impact.py", s171 / "specs", "both-check")
+    ok11 = r.returncode == 1 and "not the last block" in r.stdout and sp171.read_text(encoding="utf-8") == _tail171
+    check("proposal impact 409: attach, preserve dispositions, depth, build table, errors", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10 and ok11, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8} {ok9} {ok10} {ok11}")
+# 172. typed links and the TIM rule table 410: an item may annotate a
+# link with link_types (satisfies / verifies / derives / refines /
+# uses); validate resolves the reference and the kind, the generated
+# relation sections show the kind on both endpoints' pages, and when
+# _project/tim.yaml defines required type pairs, checkup reports the
+# items missing such a connection (a typed rule counts only links
+# carrying that type, on either endpoint).
+if True:
+    c = tmp / "tim172"; shutil.copytree(EXAMPLE, c)
+    t172 = next((c / "specs/yaml").rglob("TEST-AUTH-001.yaml"))
+    _d = _yaml.safe_load(t172.read_text(encoding="utf-8")); _d["link_types"] = {"SPEC-AUTH-001": "verifies"}
+    t172.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    # the sample's TEST-AUTH-002 carries a verifies annotation since
+    # #428; drop it in this copy so SPEC-AUTH-002 stays the item with
+    # no verifying test, which the TIM assertions below rely on
+    t172b = next((c / "specs/yaml").rglob("TEST-AUTH-002.yaml"))
+    _d2 = _yaml.safe_load(t172b.read_text(encoding="utf-8")); _d2.pop("link_types", None)
+    t172b.write_text(_yaml.safe_dump(_d2, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "link_types" not in r.stdout
+    r = run(BLD / "build.py", c / "specs")
+    tst172 = next((c / "specs/markdown").rglob("TEST-AUTH-001.md")).read_text(encoding="utf-8")
+    spc172 = next((c / "specs/markdown").rglob("SPEC-AUTH-001.md")).read_text(encoding="utf-8")
+    ok2 = r.returncode == 0 and "SPEC-AUTH-001" in tst172 and "（検証する）" in tst172 and "（検証する）" in spc172
+    ok12 = "## link_types" not in tst172 and "## link_types" not in spc172
+    _d["link_types"] = {"SPEC-AUTH-001": "bogus"}
+    t172.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "link type 'bogus' for SPEC-AUTH-001" in r.stdout
+    _d["link_types"] = {"NOPE-000": "verifies"}
+    t172.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 1 and "link_types refers to unknown item NOPE-000" in r.stdout
+    _d["link_types"] = {"JOB-AUTH-001": "uses"}
+    t172.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode == 0 and "link_types entry JOB-AUTH-001 is not in its links" in r.stdout
+    _d["link_types"] = {"SPEC-AUTH-001": "verifies"}
+    t172.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    (c / "specs/yaml/_project/tim.yaml").write_text(
+        "rules:\n  - from: specification\n    to: test\n    link_type: verifies\n  - from: requirement\n    to: specification\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    _sec172 = r.stdout.split("## リンク必須表（TIM）との照合", 1)[1].split("## ", 1)[0] if "## リンク必須表（TIM）との照合" in r.stdout else ""
+    ok6 = r.returncode == 0 and _sec172 != "" and "SPEC-AUTH-002" in _sec172 and "機能仕様 → テスト仕様（検証する）" in _sec172 and "SPEC-AUTH-001" not in _sec172 and "REQ-AUTH-001" not in _sec172
+    r = run(VAL / "checkup.py", EXAMPLE / "specs")
+    _sec172e = r.stdout.split("## リンク必須表（TIM）との照合", 1)[1].split("## ", 1)[0] if "## リンク必須表（TIM）との照合" in r.stdout else ""
+    ok7 = r.returncode == 0 and _sec172e != "" and "（該当なし）" in _sec172e
+    il172 = (SKILLS / "tora-author/references/id-and-links.md").read_text(encoding="utf-8")
+    vs172 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+    ok8 = "link_types" in il172 and "tim.yaml" in il172 and "リンク必須表（TIM）との照合" in vs172
+    _d["link_types"] = ["verifies"]
+    t172.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok9 = r.returncode == 1 and "link_types must be a mapping of item id to link type" in r.stdout
+    r = run(VAL / "checkup.py", c / "specs")
+    _sec172b = r.stdout.split("## リンク必須表（TIM）との照合", 1)[1].split("## ", 1)[0] if "## リンク必須表（TIM）との照合" in r.stdout else ""
+    ok10 = r.returncode == 0 and "SPEC-AUTH-001" in _sec172b and "SPEC-AUTH-002" in _sec172b
+    (c / "specs/yaml/_project/tim.yaml").write_text(
+        "rules:\n  - from: bogus\n    to: test\n  - from: specification\n    to: test\n    link_type: verifies\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok11 = r.returncode == 0 and "規則として読み取れなかった行" in r.stdout
+    check("typed links and TIM 410: validate, build labels, checkup rule table", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10 and ok11 and ok12, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8} {ok9} {ok10} {ok11} {ok12}")
+# 173. per-type guides abolished 467 (was 411): no guide files
+# are generated even when items carry summary fields; the summary
+# field itself stays a legal item field (validate stays silent),
+# and the build skill no longer describes the guides.
+if True:
+    ok1 = not (EXAMPLE / "specs/markdown/_project/guides").exists() and not (EXAMPLE / "specs/markdown/AGENTS.md").exists()
+    c = tmp / "guide173"; shutil.copytree(EXAMPLE, c)
+    s173 = next((c / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    _d = _yaml.safe_load(s173.read_text(encoding="utf-8")); _d["summary"] = "ログインの成否を決める規則。"
+    s173.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 0 and "summary" not in r.stdout
+    shutil.rmtree(c / "specs/markdown")
+    r = run(BLD / "build.py", c / "specs")
+    ok3 = r.returncode == 0 and not (c / "specs/markdown/_project/guides").exists() and not (c / "specs/markdown/AGENTS.md").exists()
+    bs173 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
+    ok4 = "項目ガイド" not in bs173 and "探索ガイド" not in bs173
+    check("per-type guides abolished 467: none generated, summary field stays legal", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+# 174. RDRA-style vertical coverage 412: checkup gains a section
+# listing approved items whose upstream chain never reaches a
+# higher layer (layers: value = policy/decision/requirement,
+# business = flow, boundary = screen/interface, system = the rest).
+# Top-layer items are exempt. Same-layer overlap and granularity
+# stay with review; the section says so.
+if True:
+    r = run(VAL / "checkup.py", EXAMPLE / "specs")
+    seg174 = r.stdout.split("## 縦方向のつながり（上位層への接続）")[1].split("## ")[0] if "## 縦方向のつながり（上位層への接続）" in r.stdout else ""
+    ok1 = r.returncode == 0 and "（該当なし）" in seg174 and "同層内の重なりや粒度のばらつきは機械では判定せず" in seg174
+    c = tmp / "vert174"; shutil.copytree(EXAMPLE, c)
+    (c / "specs/yaml/SPEC-ORPHAN-001.yaml").write_text(
+        "id: SPEC-ORPHAN-001\ntype: specification\ntitle: 孤立した機能仕様\ndomain: auth\ncomponent: common\nstatus: approved\nversion: 1.0\nowner: okada\nlinks: {upstream: [], downstream: [SCR-ORPHAN-001]}\ndescription: 上位に繋がっていない確認用の仕様。\nrationale: テスト用である。\napproved_by: okada\napproved_at: 2026-12-07\n", encoding="utf-8")
+    (c / "specs/yaml/SCR-ORPHAN-001.yaml").write_text(
+        "id: SCR-ORPHAN-001\ntype: screen\ntitle: 孤立した画面\ndomain: auth\ncomponent: common\nstatus: approved\nversion: 1.0\nowner: okada\nlinks: {upstream: [SPEC-ORPHAN-001], downstream: []}\ndescription: 上流がシステム層だけの確認用の画面。\nrationale: テスト用である。\napproved_by: okada\napproved_at: 2026-12-07\n", encoding="utf-8")
+    (c / "specs/yaml/REQ-ORPHAN-001.yaml").write_text(
+        "id: REQ-ORPHAN-001\ntype: requirement\ntitle: 孤立した要件\ndomain: auth\ncomponent: common\nstatus: approved\nversion: 1.0\nowner: okada\nlinks: {upstream: [], downstream: []}\ndescription: 最上位の層なので対象外になる確認用の要件。\nrationale: テスト用である。\napproved_by: okada\napproved_at: 2026-12-07\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    seg174b = r.stdout.split("## 縦方向のつながり（上位層への接続）")[1].split("## ")[0] if "## 縦方向のつながり（上位層への接続）" in r.stdout else ""
+    ok2 = r.returncode == 0 and "| SPEC-ORPHAN-001 | 機能仕様 | システム | 孤立した機能仕様 |" in seg174b
+    ok3 = "| SCR-ORPHAN-001 | 画面仕様 | 境界 | 孤立した画面 |" in seg174b
+    ok4 = "REQ-ORPHAN-001" not in seg174b
+    vs174 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+    ok5 = "縦方向のつながり" in vs174 and "価値＝方針・決定記録・要件" in vs174 and "同層内の重なりや粒度のばらつきは機械では判定せず" in vs174
+    (c / "specs/yaml/SPEC-CYCLE-001.yaml").write_text(
+        "id: SPEC-CYCLE-001\ntype: specification\ntitle: 循環する機能仕様1\ndomain: auth\ncomponent: common\nstatus: approved\nversion: 1.0\nowner: okada\nlinks: {upstream: [SPEC-CYCLE-002], downstream: [SPEC-CYCLE-002]}\ndescription: 循環リンクの確認用。\nrationale: テスト用である。\napproved_by: okada\napproved_at: 2026-12-07\n", encoding="utf-8")
+    (c / "specs/yaml/SPEC-CYCLE-002.yaml").write_text(
+        "id: SPEC-CYCLE-002\ntype: specification\ntitle: 循環する機能仕様2\ndomain: auth\ncomponent: common\nstatus: approved\nversion: 1.0\nowner: okada\nlinks: {upstream: [SPEC-CYCLE-001], downstream: [SPEC-CYCLE-001]}\ndescription: 循環リンクの確認用。\nrationale: テスト用である。\napproved_by: okada\napproved_at: 2026-12-07\n", encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    seg174c = r.stdout.split("## 縦方向のつながり（上位層への接続）")[1].split("## ")[0] if "## 縦方向のつながり（上位層への接続）" in r.stdout else ""
+    ok6 = r.returncode == 0 and "| SPEC-CYCLE-001 | 機能仕様 | システム | 循環する機能仕様1 |" in seg174c and "| SPEC-CYCLE-002 | 機能仕様 | システム | 循環する機能仕様2 |" in seg174c and "途中の項目の状態は問わない" in seg174c
+    check("vertical coverage 412: items not reaching a higher layer are listed", ok1 and ok2 and ok3 and ok4 and ok5 and ok6, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6}")
+# 175. malformed type shape 426: an item whose type is not a string
+# (here a list) must not take the whole checkup report down; the item
+# is treated as untyped at load time and the report runs to its last
+# section.
+if True:
+    c = tmp / "type-shape175"; shutil.copytree(EXAMPLE, c)
+    t175 = next((c / "specs/yaml").rglob("TEST-AUTH-004.yaml"))
+    t175.write_text(t175.read_text(encoding="utf-8").replace("type: test", "type: [test]"), encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok1 = r.returncode == 0 and "## 集計から除いたファイル" in r.stdout and "Traceback" not in (r.stdout + r.stderr)
+    if175 = next((c / "specs/yaml").rglob("IF-AUTH-001.yaml"))
+    _d = _yaml.safe_load(if175.read_text(encoding="utf-8")); _d["participants"] = 5
+    if175.write_text(_yaml.safe_dump(_d, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "checkup.py", c / "specs")
+    ok2 = r.returncode == 0 and "Traceback" not in (r.stdout + r.stderr)
+    check("malformed type shape 426: checkup completes with a list-shaped type", ok1 and ok2, f"{ok1} {ok2} " + (r.stdout + r.stderr)[-300:])
+# 176. open-questions resolution flow 438: the author skill gains a
+# reference that works through remaining open questions one by one,
+# with three official entry points (end of requirements work,
+# just before the approval request, before the implementation
+# plan), and both the author steps and the implement plan step
+# point at it.
+if True:
+    rf176 = SKILLS / "tora-author" / "references" / "resolve-open-questions.md"
+    rf = rf176.read_text(encoding="utf-8") if rf176.exists() else ""
+    ok1 = "要件定義の終わり" in rf and "承認依頼の直前" in rf and "実装計画を作る前" in rf
+    ok2 = "1件ずつ提示して、ユーザーの決定を得る" in rf and "見送りとして扱う" in rf \
+        and "決まった後の手順（未解決事項の解決）" in rf and "ユーザーの決定なしに" in rf
+    au176 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    _s8 = au176.index("### 8.")
+    ok3 = au176.count("resolve-open-questions.md") >= 2 \
+        and au176.index("手順3へ戻って残りの項目を作る") < au176.index("resolve-open-questions.md") \
+        and au176.index("resolve-open-questions.md", _s8) < au176.index("仕様レビューを必須で実施する", _s8)
+    im176 = (SKILLS / "tora-implement" / "SKILL.md").read_text(encoding="utf-8")
+    ok4 = "resolve-open-questions.md" in im176 and im176.index("resolve-open-questions.md") < im176.index("plan.py create")
+    check("resolution flow 438: one-by-one flow with three entry points, hooked into author and implement", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+# 177. data id prefix 442: physical data carries a PDATA id and
+# logical data a DATA id; validate ties the prefix to the layer
+# (an omitted layer counts as logical), so the layer is visible
+# from the id alone.
+if True:
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-177-")); shutil.copytree(EXAMPLE, c / "ex")
+    _pp177 = c / "ex/specs/yaml/data/physical/PDATA-USER-001.yaml"
+    _pt177 = _pp177.read_text(encoding="utf-8").replace("layer: physical", "layer: logical")
+    _pp177.write_text(_pt177, encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok1 = r.returncode == 1 and "PDATA-USER-001: logical data must use a DATA id" in r.stdout
+    _pp177.write_text(_pt177.replace("layer: logical", "layer: physical").replace("id: PDATA-USER-001", "id: DATA-USER-009"), encoding="utf-8")
+    _pp177.rename(c / "ex/specs/yaml/data/physical/DATA-USER-009.yaml")
+    for _f177 in (c / "ex/specs/yaml/data/logical/DATA-USER-001.yaml", c / "ex/specs/yaml/designs/backend/DES-AUTH-001.yaml"):
+        _f177.write_text(_f177.read_text(encoding="utf-8").replace("PDATA-USER-001", "DATA-USER-009"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok2 = r.returncode == 1 and "DATA-USER-009: physical data must use a PDATA id" in r.stdout
+    shutil.rmtree(c, ignore_errors=True)
+    check("data id prefix 442: prefix tied to the layer", ok1 and ok2, f"{ok1} {ok2}")
+# 178. flow branches 444: a stage may branch to another stage or
+# to the reserved end marker; the diagram gains a labelled branch
+# edge and an end node, the page gains a branches table, and
+# validate rejects unknown or ambiguous targets.
+if True:
+    _fp178 = (EXAMPLE / "specs/markdown/flows/auth/FLOW-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = "## 分岐" in _fp178 and "| 失敗回数の記録と判定 | 上限に達しない | 終了 |" in _fp178 \
+        and '(["終了"])' in _fp178 and "-->|上限に達しない|" in _fp178
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-178-")); shutil.copytree(EXAMPLE, c / "ex")
+    _fl178 = c / "ex/specs/yaml/flows/auth/FLOW-AUTH-001.yaml"
+    _fl178.write_text(_fl178.read_text(encoding="utf-8").replace("to: 終了", "to: 存在しない段階"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok2 = r.returncode == 1 and "is not a stage of this flow" in r.stdout
+    _fl178.write_text(_fl178.read_text(encoding="utf-8").replace("to: 存在しない段階", "to: 終了").replace("branches: [{ condition: 上限に達しない, to: 終了 }]", "branches: 上限"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok3 = r.returncode == 1 and "must be a list of entries with a condition and a to" in r.stdout
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-178b-")); shutil.copytree(EXAMPLE, c / "ex")
+    _fl178 = c / "ex/specs/yaml/flows/auth/FLOW-AUTH-001.yaml"
+    _fl178.write_text(_fl178.read_text(encoding="utf-8").replace("to: 終了", "to: ロックの解除"), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _fp178b = (c / "ex/specs/markdown/flows/auth/FLOW-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok4 = r.returncode == 0 and "-->|上限に達しない|" in _fp178b and '(["終了"])' not in _fp178b
+    _fl178.write_text(_fl178.read_text(encoding="utf-8").replace("to: ロックの解除", "to: 解除の受付").replace("name: ロックの解除", "name: 解除の受付"), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok5 = r.returncode == 1 and "is ambiguous" in r.stdout
+    shutil.rmtree(c, ignore_errors=True)
+    check("flow branches 444: branch edges, end node, branches table, target checks", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+# 179. flow swimlanes 447: with two or more distinct actors the
+# flow diagram groups the stages into one subgraph per actor; a
+# single-actor flow keeps the plain line.
+if True:
+    _fp179 = (EXAMPLE / "specs/markdown/flows/auth/FLOW-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = 'subgraph lane1["利用者"]' in _fp179 and 'subgraph lane2["システム"]' in _fp179 \
+        and 'subgraph lane3["利用者・管理者"]' in _fp179 and "n2 -->|上限に達しない| n6" in _fp179
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-179-")); shutil.copytree(EXAMPLE, c / "ex")
+    _fl179 = c / "ex/specs/yaml/flows/auth/FLOW-AUTH-001.yaml"
+    _t179 = _fl179.read_text(encoding="utf-8")
+    for _a179 in ("利用者・管理者", "システム・管理者", "利用者"):
+        _t179 = _t179.replace(f"actor: {_a179}", "actor: システム")
+    _fl179.write_text(_t179, encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _fp179b = (c / "ex/specs/markdown/flows/auth/FLOW-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok2 = r.returncode == 0 and "subgraph" not in _fp179b and "## 業務フロー図" in _fp179b
+    shutil.rmtree(c, ignore_errors=True)
+    check("flow swimlanes 447: subgraphs per actor, plain line for one actor", ok1 and ok2, f"{ok1} {ok2}")
+# 180. rules grouped by pattern 477 (rendering; the grouped form
+# itself is from 477, the grouping on the page was 445): rules
+# render under their pattern group headings as bullets headed by
+# the rule id, in the fixed group order, the plain group last;
+# no table is used for grouped rules.
+if True:
+    _s2 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+    ok1 = "イベント駆動" in _s2 and "状態駆動" in _s2 \
+        and _s2.index("- **E1**:") < _s2.index("- **E2**:") < _s2.index("状態駆動") < _s2.index("- **S1**:") \
+        and "| E1 |" not in _s2
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-180-")); shutil.copytree(EXAMPLE, c / "ex")
+    _sp180 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    _d180 = _yaml.safe_load(_sp180.read_text(encoding="utf-8"))
+    _d180["rules"] = {"event-driven": _d180["rules"]["event-driven"], "plain": [{"id": "R1", "text": "常に記録する"}]}
+    _sp180.write_text(_yaml.safe_dump(_d180, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _pg180 = (c / "ex/specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok2 = r.returncode == 0 and "### その他" in _pg180 and "- **R1**:" in _pg180 \
+        and _pg180.index("イベント駆動") < _pg180.index("### その他") < _pg180.index("- **R1**:")
+    shutil.rmtree(c, ignore_errors=True)
+    check("rules by pattern 477: group headings with id-headed bullets, plain last", ok1 and ok2, f"{ok1} {ok2}")
+# 181. systems related interfaces 446: the systems registry table
+# gains a related-interfaces column linking the interface items
+# that name the system as a participant; a system no interface
+# names shows なし.
+if True:
+    _sy181 = (EXAMPLE / "specs/markdown/_project/systems.md").read_text(encoding="utf-8")
+    ok1 = "| 関係するインターフェース |" in _sy181 \
+        and "| auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |" in _sy181 \
+        and "| auth-api | 認証API（バックエンド） | ログインの判定とアカウントロックを扱う | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |" in _sy181
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-181-")); shutil.copytree(EXAMPLE, c / "ex")
+    _syf181 = c / "ex/specs/yaml/_project/systems.yaml"
+    _d181 = _yaml.safe_load(_syf181.read_text(encoding="utf-8"))
+    _d181["systems"].append({"system_id": "lonely-sys", "name": "無関係システム", "provider": "自社", "status": "利用中"})
+    _syf181.write_text(_yaml.safe_dump(_d181, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _syp181 = (c / "ex/specs/markdown/_project/systems.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok2 = r.returncode == 0 and "| lonely-sys | 無関係システム |  | 自社 |  |  | 利用中 |  | なし |" in _syp181
+    shutil.rmtree(c, ignore_errors=True)
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-181b-")); shutil.copytree(EXAMPLE, c / "ex")
+    _if1 = c / "ex/specs/yaml/interfaces/IF-AUTH-001.yaml"
+    (c / "ex/specs/yaml/interfaces/IF-AUTH-002.yaml").write_text(_if1.read_text(encoding="utf-8").replace("IF-AUTH-001", "IF-AUTH-002"), encoding="utf-8")
+    _sp181 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+    _d181 = _yaml.safe_load(_sp181.read_text(encoding="utf-8"))
+    _d181["links"]["downstream"].append("IF-AUTH-002")
+    _sp181.write_text(_yaml.safe_dump(_d181, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    _d181 = _yaml.safe_load(_if1.read_text(encoding="utf-8"))
+    _d181["participants"].append({"system": "auth-web", "role": "呼出"})
+    _if1.write_text(_yaml.safe_dump(_d181, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _syp181 = (c / "ex/specs/markdown/_project/systems.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok3 = r.returncode == 0 and "[ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md)、[ログインAPI（IF-AUTH-002）](../interfaces/IF-AUTH-002.md)" in _syp181 \
+        and _syp181.count("[ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md)") == 2
+    shutil.rmtree(c, ignore_errors=True)
+    check("systems interfaces 446: related-interfaces column with links or なし", ok1 and ok2 and ok3, f"{ok1} {ok2} {ok3}")
+# 182. interface participants diagram 448: an interface with two
+# or more participants gains a participants diagram (named nodes,
+# direction by role) before the participants table, and the
+# table's system cells carry the name with the id; a single
+# participant draws no diagram.
+if True:
+    _if182 = (EXAMPLE / "specs/markdown/interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = "## 参加システム図" in _if182 and 'n1["ログイン画面（フロントエンド）（auth-web）"]' in _if182 \
+        and 'n2["認証API（バックエンド）（auth-api）"]' in _if182 and "n1 --> n2" in _if182 \
+        and "| ログイン画面（フロントエンド）（auth-web） | 呼出元 |" in _if182 \
+        and _if182.index("## 参加システム図") < _if182.index("## 参加システム\n")
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-182-")); shutil.copytree(EXAMPLE, c / "ex")
+    _if1 = c / "ex/specs/yaml/interfaces/IF-AUTH-001.yaml"
+    _d182 = _yaml.safe_load(_if1.read_text(encoding="utf-8"))
+    _d182["participants"] = _d182["participants"][:1]
+    _if1.write_text(_yaml.safe_dump(_d182, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _ifp182 = (c / "ex/specs/markdown/interfaces/IF-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok2 = r.returncode == 0 and "## 参加システム図" not in _ifp182 and "| ログイン画面（フロントエンド）（auth-web） | 呼出元 |" in _ifp182
+    shutil.rmtree(c, ignore_errors=True)
+    def _arrow_ok(page):
+        _ids182 = {}
+        for _ln in page.splitlines():
+            for _sid in ("auth-web", "auth-api"):
+                if f"（{_sid}）" in _ln and '["' in _ln:
+                    _ids182[_sid] = _ln.strip().split("[")[0]
+        return any(_ln.strip() == f"{_ids182.get('auth-web')} --> {_ids182.get('auth-api')}" for _ln in page.splitlines()) and len(_ids182) == 2
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-182b-")); shutil.copytree(EXAMPLE, c / "ex")
+    _if1 = c / "ex/specs/yaml/interfaces/IF-AUTH-001.yaml"
+    _d182 = _yaml.safe_load(_if1.read_text(encoding="utf-8"))
+    _d182["participants"] = list(reversed(_d182["participants"]))
+    _if1.write_text(_yaml.safe_dump(_d182, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _ifp182 = (c / "ex/specs/markdown/interfaces/IF-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok3 = r.returncode == 0 and _arrow_ok(_ifp182)
+    _d182["participants"] = list(reversed(_d182["participants"]))
+    _d182["participants"][0]["role"] = "作成元"
+    _d182["participants"][1]["role"] = "受領先"
+    _d182["participants"].append({"system": "lonely-sys", "role": "監視"})
+    _if1.write_text(_yaml.safe_dump(_d182, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    _syf182 = c / "ex/specs/yaml/_project/systems.yaml"
+    _dsy182 = _yaml.safe_load(_syf182.read_text(encoding="utf-8"))
+    _dsy182["systems"].append({"system_id": "lonely-sys", "name": "無関係システム", "provider": "自社", "status": "利用中"})
+    _syf182.write_text(_yaml.safe_dump(_dsy182, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(BLD / "build.py", c / "ex/specs")
+    _ifp182 = (c / "ex/specs/markdown/interfaces/IF-AUTH-001.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok4 = r.returncode == 0 and _arrow_ok(_ifp182)
+    ok5 = r.returncode == 0 and "| 無関係システム（lonely-sys） | 監視 |" in _ifp182 and '["無関係システム（lonely-sys）"]' in _ifp182
+    shutil.rmtree(c, ignore_errors=True)
+    check("participants diagram 448: named diagram and table for two or more", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+# 184. resolution mode choice 456: the resolution flow lets the
+# user choose, per run, between deciding one by one (confirmation
+# mode) and delegating the decisions to the AI (delegation mode);
+# delegation still records each decision in a DEC, never approves
+# items, and hands matters it must not decide back to the user.
+if True:
+    _rf184 = (SKILLS / "tora-author/references/resolve-open-questions.md").read_text(encoding="utf-8")
+    ok1 = "## 進め方の選択" in _rf184 and "確認モード" in _rf184 and "委任モード" in _rf184 \
+        and "その回のフロー限り" in _rf184 and "ユーザーが選ばなかった場合は、確認モードにする" in _rf184
+    ok2 = "原典・資料との矛盾の解決" in _rf184 and "推奨を付けられない事項" in _rf184 \
+        and "1件ごとに決定記録（DEC）を作り" in _rf184 and "委任モードで AI が決定した旨" in _rf184 and "後から覆せる" in _rf184
+    ok3 = "項目の承認は、委任モードでも従来どおりユーザーが行う" in _rf184 \
+        and "確認なしに委任モードで進んではいけない" in _rf184
+    ok4 = "決定した事項の一覧（事項・採用した案・理由）を全件示し" in _rf184 \
+        and "原典からの divergence を伴った決定は、その旨も示す" in _rf184 \
+        and "一覧で示したうえで" in _rf184 and "手順6の報告でまとめて伝える" in _rf184
+    check("resolution mode 456: per-run choice, delegation with DEC record", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+
+# 185. rule ids numbered per group 477 (numbering scheme from
+# 460): a rule id is its group prefix (U/E/S/O/X, R for the plain
+# group) plus its number within the group; a wrong prefix, a gap,
+# a missing id, an unknown group, a pattern field inside a group,
+# or the old flat list form is a validation error.
+if True:
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok1 = r.returncode == 0 and "id must be" not in r.stdout
+    c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-185-")); shutil.copytree(EXAMPLE, c / "ex")
+    _sp185 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    _base185 = _yaml.safe_load(_sp185.read_text(encoding="utf-8"))
+    _d185 = _yaml.safe_load(_sp185.read_text(encoding="utf-8"))
+    _d185["rules"]["event-driven"][0]["id"] = "R1"
+    _sp185.write_text(_yaml.safe_dump(_d185, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok2 = r.returncode == 1 and "SPEC-AUTH-002: rules R1: id must be E1" in r.stdout
+    _d185 = _yaml.safe_load(_sp185.read_text(encoding="utf-8"))
+    _d185["rules"]["event-driven"][0]["id"] = "E1"; _d185["rules"]["event-driven"][1]["id"] = "E3"
+    _sp185.write_text(_yaml.safe_dump(_d185, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok3 = r.returncode == 1 and "SPEC-AUTH-002: rules E3: id must be E2" in r.stdout
+    _d185 = _yaml.safe_load(_sp185.read_text(encoding="utf-8"))
+    _d185["rules"]["event-driven"][1]["id"] = "E2"; _d185["rules"]["state-driven"][0].pop("id")
+    _sp185.write_text(_yaml.safe_dump(_d185, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok4 = r.returncode == 1 and "SPEC-AUTH-002: rules: id must be S1" in r.stdout
+    _d185 = _yaml.safe_load(_sp185.read_text(encoding="utf-8"))
+    _d185["rules"] = {"event_driven": _d185["rules"]["event-driven"]}
+    _sp185.write_text(_yaml.safe_dump(_d185, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok5 = r.returncode == 1 and "rules group 'event_driven' must be one of" in r.stdout and "id must be" not in r.stdout
+    _d185 = _base185
+    _d185["rules"]["event-driven"][0]["pattern"] = "event-driven"
+    _sp185.write_text(_yaml.safe_dump(_d185, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok6 = r.returncode == 1 and "pattern is decided by the group" in r.stdout
+    _d185 = _base185
+    _flat185 = [dict(r, pattern=g) for g, rs in _d185["rules"].items() for r in rs]
+    _d185["rules"] = _flat185
+    _sp185.write_text(_yaml.safe_dump(_d185, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok7 = r.returncode == 1 and "the flat list form is no longer accepted" in r.stdout
+    _d185 = _yaml.safe_load((EXAMPLE / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml").read_text(encoding="utf-8"))
+    _d185["rules"]["event-driven"] = {"id": "E1", "text": "失敗回数が5に達したとき、システムはロックする"}
+    _sp185.write_text(_yaml.safe_dump(_d185, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok9 = r.returncode == 1 and "rules group 'event-driven' must be a list of rules" in r.stdout
+    _d185 = _yaml.safe_load((EXAMPLE / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml").read_text(encoding="utf-8"))
+    _d185["rules"]["event-driven"][0].pop("text")
+    _sp185.write_text(_yaml.safe_dump(_d185, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "ex/specs")
+    ok10 = r.returncode == 1 and "SPEC-AUTH-002: rules E1: text is required" in r.stdout
+    shutil.rmtree(c, ignore_errors=True)
+    ws185 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+    tpl185 = (SKILLS / "tora-author/templates/specification.yaml").read_text(encoding="utf-8")
+    ok8 = "グループごとに連番" in ws185 and "グループごとに連番" in tpl185 and "パターンごとのグループで書く" in ws185
+    check("rule ids per group 477: prefix and sequence enforced as errors", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8} {ok9} {ok10}")
+
+# 186. tora-report abolished 462: the skill is gone, the router
+# answers report requests in chat, the sample carries no _reports
+# folder and no markdown/reports output, and the README counts
+# seven skills.
+if True:
+    ok1 = not (SKILLS / "tora-report").exists()
+    rr186 = (SKILLS / "tora-router" / "references" / "routing-rules.md").read_text(encoding="utf-8")
+    hb186 = (SKILLS / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
+    ok2 = "tora-report" not in rr186 and "チャットで報告する" in rr186 \
+        and "文書としてのレポートは作らない" in hb186 \
+        and "tora-report" not in (SKILLS / "tora-router" / "SKILL.md").read_text(encoding="utf-8")
+    ok3 = not (EXAMPLE / "specs" / "yaml" / "_reports").exists() \
+        and not (EXAMPLE / "specs" / "markdown" / "reports").exists()
+    rd186 = (REPO / "README.md").read_text(encoding="utf-8")
+    ok4 = "tora-report" not in rd186 and "スキル7本セット" in rd186 \
+        and "markdown/reports" not in (SKILLS / "tora-project-init" / "SKILL.md").read_text(encoding="utf-8")
+    ok5 = '"_reports"' not in (VAL / "validate.py").read_text(encoding="utf-8") \
+        and '"_reports"' not in (BLD / "build.py").read_text(encoding="utf-8")
+    check("report skill abolished 462: chat-only reporting", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 187. layout 464: the source of truth lives in specs/yaml and the
+# generated Markdown directly in specs/markdown (no generated/
+# level); init creates the new folders and build stages outside
+# the output folder.
+if True:
+    ok1 = (EXAMPLE / "specs" / "yaml").is_dir() and not (EXAMPLE / "specs" / "source").exists() \
+        and (EXAMPLE / "specs" / "markdown" / "index.md").exists() \
+        and not (EXAMPLE / "specs" / "markdown" / "generated").exists()
+    init187 = (SKILLS / "tora-project-init" / "scripts" / "init.py").read_text(encoding="utf-8")
+    ok2 = '"specs/yaml/_project"' in init187 and '"specs/markdown"' in init187 \
+        and "specs/source" not in init187 and "markdown/generated" not in init187
+    bld187 = (BLD / "build.py").read_text(encoding="utf-8")
+    val187 = (VAL / "validate.py").read_text(encoding="utf-8")
+    ok3 = 'root / "markdown" / "generated"' not in bld187 and 'root / ".markdown.tmp"' in bld187 \
+        and 'root / "source"' not in val187 and 'root / "yaml"' in val187
+    pi187 = (SKILLS / "tora-project-init" / "SKILL.md").read_text(encoding="utf-8")
+    ok4 = "specs/yaml/" in pi187 and "specs/source" not in pi187
+    _bad187 = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-187-"))
+    r187 = run(VAL / "validate.py", _bad187)
+    ok5 = r187.returncode != 0 and "/yaml not found" in (r187.stdout + r187.stderr) \
+        and "/source not found" not in (r187.stdout + r187.stderr)
+    shutil.rmtree(_bad187, ignore_errors=True)
+    check("layout 464: specs/yaml and specs/markdown", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 188. registry descriptions 469: the error, log and system
+# registries take an optional one-line description per entry,
+# shown as a column on the registry pages and in the registry
+# tables on item pages; an entry without one renders an empty
+# cell and the build still succeeds.
+if True:
+    _err188 = (EXAMPLE / "specs/markdown/_project/errors.md").read_text(encoding="utf-8")
+    _log188 = (EXAMPLE / "specs/markdown/_project/logs.md").read_text(encoding="utf-8")
+    _sys188 = (EXAMPLE / "specs/markdown/_project/systems.md").read_text(encoding="utf-8")
+    ok1 = "| コード | 説明 | メッセージ | HTTP状態 | 重要度 | 対応 | 使っている項目 |" in _err188 \
+        and "| E-AUTH-001 | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません |" in _err188
+    ok2 = "| イベント | 説明 | レベル | 記録項目 | 保持期間 | 監査 | 使っている項目 |" in _log188 \
+        and "| auth.login_success | ログインが成功したときに記録する | 情報 |" in _log188
+    ok3 = "| システムID | 名称 | 説明 | 提供組織 |" in _sys188 \
+        and "| auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 |" in _sys188
+    _wo188 = (SKILLS / "tora-author/references/writing-others.md").read_text(encoding="utf-8")
+    ok4 = "どんなときに発生するエラー" in _wo188 and "何が起きたときに記録するイベントか" in _wo188 and "何のシステムかを1行で書く" in _wo188
+    c = tmp / "regdesc188"; shutil.copytree(EXAMPLE, c)
+    _ef = c / "specs/yaml/_project/errors.yaml"
+    _ef.write_text(_ef.read_text(encoding="utf-8").replace("description: ロック中のアカウントでログインが試行されたときに発生する, ", ""), encoding="utf-8")
+    _lf = c / "specs/yaml/_project/logs.yaml"
+    _lf.write_text(_lf.read_text(encoding="utf-8").replace("description: ログインが失敗したときに記録する, ", ""), encoding="utf-8")
+    shutil.rmtree(c / "specs/markdown")
+    r = run(BLD / "build.py", c / "specs")
+    _err188b = (c / "specs/markdown/_project/errors.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    _log188b = (c / "specs/markdown/_project/logs.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok5 = r.returncode == 0 and "| E-AUTH-002 |  | アカウントがロックされています |" in _err188b \
+        and "| auth.login_failure |  | 警告 |" in _log188b
+    check("registry descriptions 469: description columns on registry pages and item tables", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+
+# 189. index overview sentence 470: the index overview is the
+# description's first line, extended to the end of the sentence
+# when the first line breaks mid-sentence (a description wrapped
+# after a 、 no longer shows a fragment); a first line that
+# already completes its sentences is shown as before.
+if True:
+    _idx189 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+    ok1 = "フロントエンドからバックエンドの認証処理を呼び出すAPI。契約として両者が従う。" in _idx189
+    c = tmp / "idx189"; shutil.copytree(EXAMPLE, c)
+    _rq = next((c / "specs/yaml").rglob("REQ-AUTH-001.yaml"))
+    _d = _yaml.safe_load(_rq.read_text(encoding="utf-8"))
+    _d["description"] = "登録済みの利用者は、\nメールアドレスとパスワードでログインできる。ログインの記録も残す。"
+    _rq.write_text(_yaml.safe_dump(_d, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    shutil.rmtree(c / "specs/markdown")
+    r = run(BLD / "build.py", c / "specs")
+    _idx189b = (c / "specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok2 = r.returncode == 0 and "登録済みの利用者は、メールアドレスとパスワードでログインできる。" in _idx189b \
+        and "ログインの記録も残す" not in _idx189b
+    _d["description"] = "句点のない説明の一行目、\n二行目まで全部つながる"
+    _rq.write_text(_yaml.safe_dump(_d, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    shutil.rmtree(c / "specs/markdown")
+    r = run(BLD / "build.py", c / "specs")
+    _idx189c = (c / "specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok3 = r.returncode == 0 and "句点のない説明の一行目、二行目まで全部つながる" in _idx189c
+    _d["description"] = "あ" * 130 + "、\n続きの文。"
+    _rq.write_text(_yaml.safe_dump(_d, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    shutil.rmtree(c / "specs/markdown")
+    r = run(BLD / "build.py", c / "specs")
+    _idx189d = (c / "specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+    ok4 = r.returncode == 0 and ("あ" * 120 + "…") in _idx189d and "続きの文" not in _idx189d
+    check("index overview sentence 470: no mid-sentence cut, complete first lines unchanged", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+
+# 190. source map verification 471: verified_at is recorded per
+# section only after checking order, exceptions, boundary values
+# and conditions against the source (never in bulk); validate
+# warns when verified_at sits on a section that is not mapped or
+# has no verified_by.
+if True:
+    _intro190 = (ROUTER.parent / "references/introduction-flow.md").read_text(encoding="utf-8")
+    ok1 = "順序・例外・境界値・条件を原典と突き合わせた節にだけ verified_at を付ける" in _intro190 \
+        and "照合済み（verified_at）を一括で付けてはならない" in _intro190 \
+        and "順序・例外・境界値・条件のそれぞれについて" in _intro190
+    c = tmp / "srcmap190"; shutil.copytree(EXAMPLE, c)
+    (c / "specs/yaml/_plans/test.source-map.yaml").write_text(
+        "source: docs/src.md\nentries:\n"
+        "  - {section: 節A, status: pending, verified_at: 2026-12-09, verified_by: okada}\n"
+        "  - {section: 節B, status: mapped, items: [REQ-AUTH-001], verified_at: 2026-12-09}\n"
+        "  - {section: 節C, status: mapped, items: [REQ-AUTH-002], verified_at: 2026-12-09, verified_by: okada}\n",
+        encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 0 and "section 節A: verified_at recorded on a section that is not mapped" in r.stdout
+    ok3 = "section 節B: verified_at recorded without verified_by" in r.stdout and "節C" not in r.stdout
+    check("source map verification 471: criteria in the flow, guards in validate", ok1 and ok2 and ok3, f"{ok1} {ok2} {ok3}")
+
+# 191. review diagrams 472: the consistency lens of the spec
+# review (and the author's self review, same yardstick) covers
+# the connection targets of the generated diagrams, not only
+# the YAML structure.
+if True:
+    _sr191 = (SKILLS / "tora-review/references/spec-review.md").read_text(encoding="utf-8")
+    _qr191 = (SKILLS / "tora-author/references/quality-review.md").read_text(encoding="utf-8")
+    ok1 = "図の接続先も確認する" in _sr191 and "正常完了の行き先" in _sr191 and "正本の接続の書き方の問題として指摘する" in _sr191
+    ok2 = "生成される図（状態遷移、フロー、画面遷移、データ関係など）の接続先が、本文の記述と食い違っていないか" in _qr191
+    check("review diagrams 472: diagram connections are a consistency check", ok1 and ok2, f"{ok1} {ok2}")
+
+# 192. pending confirmations 473: matters decided in the spec but
+# confirmable only in the real environment are recorded as
+# pending_confirmations (what / owner / evidence / blocks),
+# rendered as a table, listed by checkup, and do NOT block
+# approval (unlike open_questions); an entry missing owner,
+# evidence or blocks draws a validate warning.
+if True:
+    _dep192 = (EXAMPLE / "specs/markdown/deployments/auth/DEP-AUTH-001.md").read_text(encoding="utf-8")
+    ok1 = "## 実環境の確認待ち" in _dep192 and "| 確認すること | 担当者 | 必要な証跡 | 止めるもの |" in _dep192 \
+        and "本番環境でアカウントロックの通知メールが実際に届くこと" in _dep192
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok2 = r.returncode == 0 and "DEP-AUTH-001: pending confirmation" not in r.stdout
+    r = run(VAL / "checkup.py", EXAMPLE / "specs")
+    ok3 = "## 実環境の確認待ちがある項目" in r.stdout and "DEP-AUTH-001" in r.stdout.split("## 実環境の確認待ちがある項目")[1].split("##")[0]
+    c = tmp / "pend192"; shutil.copytree(EXAMPLE, c)
+    _dp = next((c / "specs/yaml").rglob("DEP-AUTH-001.yaml"))
+    _d = _yaml.safe_load(_dp.read_text(encoding="utf-8"))
+    _d["pending_confirmations"] = [{"what": "本番の応答時間の実測"}, {"owner": "okada"}]
+    _dp.write_text(_yaml.safe_dump(_d, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 0 and "DEP-AUTH-001: pending confirmation lacks owner/evidence/blocks" in r.stdout \
+        and "DEP-AUTH-001: pending confirmation lacks what/evidence/blocks" in r.stdout
+    _auth192 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+    ok5 = "pending_confirmations" in _auth192 and "確認待ちがあっても承認は止めない" in _auth192
+    check("pending confirmations 473: decided-but-unconfirmed is separate from open questions", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 193. warning kinds 474: validate prints judgment warnings
+# (needing a spec decision) before display notes (written form
+# that only affects rendering), and the result line carries the
+# per-kind counts. No warning is promoted to an error.
+if True:
+    c = tmp / "warn193"; shutil.copytree(EXAMPLE, c)
+    _rq = next((c / "specs/yaml").rglob("REQ-AUTH-002.yaml"))
+    _d = _yaml.safe_load(_rq.read_text(encoding="utf-8"))
+    _d["status"] = "draft"
+    _d.pop("approved_by", None)
+    _d.pop("approved_at", None)
+    _d["open_questions"] = ["対象の範囲を確認中"]
+    _d["summry"] = "typo field"
+    _rq.write_text(_yaml.safe_dump(_d, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    _j = "WARN (judgment): REQ-AUTH-002: has 1 open question(s)"
+    _dp = "WARN (display): REQ-AUTH-002: field 'summry' is not a known"
+    ok1 = r.returncode == 0 and _j in r.stdout and _dp in r.stdout and r.stdout.index(_j) < r.stdout.index(_dp)
+    import re as _re193
+    _m = _re193.search(r"\[judgment (\d+), display (\d+)\]", r.stdout)
+    ok2 = bool(_m) and int(_m.group(1)) >= 1 and int(_m.group(2)) >= 1
+    (c / "specs/yaml/_plans/bad.source-map.yaml").write_text("foo: bar\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1b = "WARN (judgment): bad.source-map.yaml: source map cannot be read" in r.stdout
+    _vs193 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+    ok3 = "仕様判断が必要な警告（judgment" in _vs193 and "表示上の注意（display" in _vs193
+    check("warning kinds 474: judgment first, display after, counts in the result", ok1 and ok1b and ok2 and ok3, f"{ok1} {ok1b} {ok2} {ok3}")
+
+# 194. utf-8 explicit 475: every tool script reconfigures its
+# stdio to UTF-8 (on Windows the default console encoding garbles
+# the Japanese output), and the child processes build.py and
+# finish_check.py spawn run with PYTHONUTF8=1 and are decoded as
+# UTF-8. The functional pin runs checkup with an ascii stdio,
+# which fails with a UnicodeEncodeError without the fix.
+if True:
+    import subprocess as _sp194, os as _os194
+    _tools194 = [p for p in SKILLS.glob("*/scripts/*.py")]
+    ok1 = bool(_tools194) and all('reconfigure(encoding="utf-8")' in p.read_text(encoding="utf-8") for p in _tools194)
+    _env194 = {**_os194.environ, "PYTHONIOENCODING": "ascii"}
+    r = _sp194.run([sys.executable, str(VAL / "checkup.py"), str(EXAMPLE / "specs")], capture_output=True, text=True, encoding="utf-8", env=_env194)
+    ok2 = r.returncode == 0 and "# 定期点検レポート" in r.stdout
+    _bld194 = (BLD / "build.py").read_text(encoding="utf-8")
+    _fin194 = (SKILLS / "tora-author/scripts/finish_check.py").read_text(encoding="utf-8")
+    ok3 = _bld194.count('"PYTHONUTF8": "1"') == 3 and _fin194.count('"PYTHONUTF8": "1"') == 1
+    check("utf-8 explicit 475: stdio and child processes are UTF-8", ok1 and ok2 and ok3, f"{ok1} {ok2} {ok3}")
+
+# 195. confirmations present the generated Markdown 493: every
+# user confirmation about the specifications (the direction
+# check after drafting requirements, the approval request, and
+# the handback guidance) guides the user to the generated
+# Markdown version; the YAML source itself and a chat summary
+# alone never serve as the confirmation material.
+if True:
+    ask195 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    sec195 = section(ask195, "### 4. 要件の方向性を確認する")
+    ok1 = "項目ファイルをユーザーへ案内して、方向性の確認を求める" in sec195 \
+        and "YAML 正本そのものや要約だけで済ませない" in sec195
+    sec195b = section(ask195, "### 8. 承認を依頼する")
+    ok2 = "該当部分を案内して伝える" in sec195b
+    cf195 = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
+    ok3 = "Markdown を案内して、ユーザーへ方向性の確認を求める" in section(cf195, "## 新規作成") \
+        and "Markdown を案内して、ユーザーへ方向性の確認を求める" in section(cf195, "## 機能追加")
+    hb195 = (SKILLS / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
+    ok4 = "該当部分を案内して示す" in hb195 and "生成された Markdown の要件ページを案内する" in hb195
+    # review M1/P1/P2: change proposals and open-question
+    # resolution are confirmation surfaces too, and the poster is
+    # auxiliary to the Markdown confirmation.
+    cp195 = (SKILLS / "tora-router" / "references" / "change-proposal.md").read_text(encoding="utf-8")
+    ok5 = "変更提案のページ" in cp195 and "案内し、要約だけで承認を求めない" in cp195
+    roq195 = (SKILLS / "tora-author" / "references" / "resolve-open-questions.md").read_text(encoding="utf-8")
+    ok6 = "未決事項の一覧（`_project/open-questions.md`）を案内する" in roq195
+    ok7 = "確認そのものは生成された Markdown で行う" in sec195
+    check("confirmations present the generated Markdown 493", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
+
+# 196. all-plain rules warning 496: the writing guide makes the
+# author try the five EARS patterns first (plain is the fallback
+# for rules that fit none of them, never the default), and
+# validate warns, as a judgment warning, when an item's rules
+# are all in the plain group. An item carrying any pattern
+# group draws no such warning.
+if True:
+    ws196 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+    ok1 = "まず5つのパターンのどれに当てはまるかを検討する" in ws196 and "全て plain に入れてはいけない" in ws196
+    tpl196 = (SKILLS / "tora-author/templates/specification.yaml").read_text(encoding="utf-8")
+    ok2 = "まず5パターンへの当てはめを検討し" in tpl196
+    c = tmp / "allplain196"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _sp196 = next((c / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    _d196 = _yaml.safe_load(_sp196.read_text(encoding="utf-8"))
+    _r196 = dict(_d196["rules"]["event-driven"][0]); _r196["id"] = "R1"
+    _d196["rules"] = {"plain": [_r196]}
+    _sp196.write_text(_yaml.safe_dump(_d196, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 0 and "WARN (judgment): SPEC-AUTH-001: all rules are in the plain group" in r.stdout
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok4 = r.returncode == 0 and "all rules are in the plain group" not in r.stdout
+    shutil.rmtree(c, ignore_errors=True)
+    check("all-plain rules warning 496", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+
+# 197. redundant body fields hidden 498: level (DES/DDES) and
+# layer (DATA/PDATA) duplicate the item id prefix, and the
+# summary row duplicates the description section, so the build
+# keeps all three out of the generated body. The YAML fields
+# themselves stay, and other basic-information rows still
+# render.
+if True:
+    c = tmp / "hide197"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    _md197 = c / "specs/markdown"
+    _des197 = next(_md197.rglob("DES-AUTH-001.md")).read_text(encoding="utf-8")
+    _ddes197 = next(_md197.rglob("DDES-AUTH-001.md")).read_text(encoding="utf-8")
+    _pdata197 = next(_md197.rglob("PDATA-USER-001.md")).read_text(encoding="utf-8")
+    _req197 = next(_md197.rglob("REQ-AUTH-001.md")).read_text(encoding="utf-8")
+    ok1 = r.returncode == 0 and "| 詳細度 |" not in _des197 and "| 詳細度 |" not in _ddes197
+    ok2 = "| 層 |" not in _pdata197
+    ok3 = "| 概要 |" not in _req197 and "| 優先度 | 必須 |" in _req197
+    shutil.rmtree(c, ignore_errors=True)
+    check("redundant body fields hidden 498", ok1 and ok2 and ok3, f"{ok1} {ok2} {ok3}")
+
+# 198. blind derivation of expected results 501: the test-writing
+# guide derives expected results and invariants from the spec
+# items alone, before looking at the implementation, records
+# ambiguity as open questions instead of bending to the code,
+# and states the limit (blind to spec errors). The code review
+# checks that expected results come from the spec, not copied
+# from the implementation's current behaviour.
+if True:
+    _wt198 = (SKILLS / "tora-author/references/writing-test.md").read_text(encoding="utf-8")
+    _cr198 = (SKILLS / "tora-review/references/code-review.md").read_text(encoding="utf-8")
+    ok1 = "期待結果と不変条件は、対象の仕様項目と登録簿だけから導く" in _wt198
+    ok2 = "実装コードを読んでから期待結果を決めない" in _wt198
+    ok3 = "実装に寄せて埋めず、未決事項として記録する" in _wt198
+    ok4 = "盲検導出は仕様自体の誤りには無力" in _wt198
+    ok5 = "実装の現状を写しただけの期待結果になっていないか" in _cr198
+    check("blind derivation of expected results 501", ok1 and ok2 and ok3 and ok4 and ok5,
+          f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 199. state structure checks 503: transitions must stay inside
+# the declared states and the initial state must be one of them
+# (errors, as broken references); a state unreachable from the
+# initial state draws a judgment warning. The pristine example
+# stays clean.
+if True:
+    c = tmp / "state199"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _stp199 = next((c / "specs/yaml").rglob("STATE-AUTH-001.yaml"))
+    _orig199 = _stp199.read_text(encoding="utf-8")
+    _d199 = _yaml.safe_load(_orig199)
+    _d199["transitions"].append({"from": "通常", "to": "未定義の状態", "trigger": "x"})
+    _stp199.write_text(_yaml.safe_dump(_d199, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode != 0 and r.stdout.count("transition to '未定義の状態' is not in states") == 1
+    _d199 = _yaml.safe_load(_orig199)
+    _d199["initial_state"] = "存在しない初期状態"
+    _stp199.write_text(_yaml.safe_dump(_d199, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode != 0 and r.stdout.count("initial_state '存在しない初期状態' is not in states") == 1
+    _d199 = _yaml.safe_load(_orig199)
+    _d199["states"] = list(_d199["states"]) + ["孤立した状態"]
+    _stp199.write_text(_yaml.safe_dump(_d199, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 0 and "WARN (judgment): STATE-AUTH-001: state '孤立した状態' is not reachable" in r.stdout
+    _d199 = _yaml.safe_load(_orig199)
+    _d199["states"] = list(_d199["states"]) + [_d199["states"][0]]
+    _stp199.write_text(_yaml.safe_dump(_d199, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode != 0 and "duplicate state names in states" in r.stdout
+    _d199 = _yaml.safe_load(_orig199)
+    _d199["transitions"].append({"from": ["通常"], "to": "ロック中", "trigger": "x"})
+    _stp199.write_text(_yaml.safe_dump(_d199, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode != 0 and "Traceback" not in (r.stdout + r.stderr)
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok6 = r.returncode == 0 and "is not reachable" not in r.stdout and "is not in states" not in r.stdout
+    shutil.rmtree(c, ignore_errors=True)
+    check("state structure checks 503", ok1 and ok2 and ok3 and ok4 and ok5 and ok6, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6}")
+
+# 200. permission matrix completeness 504: the matrix is a
+# decision table over (target, role). Missing cells and
+# allow+deny overlap draw judgment warnings; an undeclared
+# role, a nonexistent target ID and an effect other than
+# allow/deny are errors. The pristine example stays clean.
+if True:
+    c = tmp / "perm200"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _pp200 = next((c / "specs/yaml").rglob("PERM-AUTH-001.yaml"))
+    _orig200 = _pp200.read_text(encoding="utf-8")
+    _d200 = _yaml.safe_load(_orig200)
+    _d200["matrix"] = _d200["matrix"][:-1]
+    _pp200.write_text(_yaml.safe_dump(_d200, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "WARN (judgment): PERM-AUTH-001: matrix has no row for target SPEC-AUTH-002 and role 管理者" in r.stdout
+    _d200 = _yaml.safe_load(_orig200)
+    _d200["matrix"].append({"target": "SPEC-AUTH-001", "role": "一般ユーザー", "effect": "deny"})
+    _pp200.write_text(_yaml.safe_dump(_d200, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok2 = r.returncode == 0 and "matrix has both allow and deny for target SPEC-AUTH-001 and role 一般ユーザー" in r.stdout
+    _d200 = _yaml.safe_load(_orig200)
+    _d200["matrix"][0]["role"] = "未定義ロール"
+    _pp200.write_text(_yaml.safe_dump(_d200, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode != 0 and "matrix role '未定義ロール' is not in roles" in r.stdout
+    _d200 = _yaml.safe_load(_orig200)
+    _d200["matrix"][0]["target"] = "SPEC-AUTH-999"
+    _pp200.write_text(_yaml.safe_dump(_d200, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode != 0 and "matrix target 'SPEC-AUTH-999' not found" in r.stdout
+    _d200 = _yaml.safe_load(_orig200)
+    _d200["matrix"][0]["effect"] = "maybe"
+    _pp200.write_text(_yaml.safe_dump(_d200, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok5 = r.returncode != 0 and "matrix effect must be allow or deny" in r.stdout
+    _d200 = _yaml.safe_load(_orig200)
+    _d200["matrix"][0]["effect"] = ["allow"]
+    _pp200.write_text(_yaml.safe_dump(_d200, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode != 0 and "Traceback" not in (r.stdout + r.stderr)
+    _d200 = _yaml.safe_load(_orig200)
+    _d200["roles"] = []
+    _pp200.write_text(_yaml.safe_dump(_d200, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok7 = r.returncode == 0 and "matrix is present but roles is empty or missing" in r.stdout
+    _d200 = _yaml.safe_load(_orig200)
+    _d200["matrix"].append(dict(_d200["matrix"][0]))
+    _pp200.write_text(_yaml.safe_dump(_d200, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok8 = r.returncode == 0 and "matrix has duplicate allow rows for target SPEC-AUTH-001 and role 一般ユーザー" in r.stdout
+    r = run(VAL / "validate.py", EXAMPLE / "specs")
+    ok9 = r.returncode == 0 and "matrix has no row" not in r.stdout and "both allow and deny" not in r.stdout
+    shutil.rmtree(c, ignore_errors=True)
+    check("permission matrix completeness 504", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9,
+          f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8} {ok9}")
+
+# 201. parallel proposal conflicts 502: proposal_conflicts.py
+# lists overlaps between active (proposed/approved) change
+# proposals — the same item changed by both, or changed by one
+# and declared unchanged in the other. Applied proposals are
+# history and disjoint proposals pass.
+if True:
+    c = tmp / "conflict201"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    (c / "specs/yaml/_plans").mkdir(parents=True, exist_ok=True)
+    def _prop201(name, status, changes, unchanged=""):
+        return (f"change:\n  name: {name}\n  title: {name}\n  status: {status}\n"
+                "  created: 2026-12-11\n  reason: |\n    テスト用の提案。\n"
+                "  approved_by: null\n  approved_at: null\n"
+                f"changes:\n{changes}{unchanged}")
+    _ch201 = "  - item: SPEC-AUTH-001\n    kind: modify\n    summary: |\n      変える。\n"
+    _plans201 = c / "specs/yaml/_plans"
+    (_plans201 / "alpha.change.yaml").write_text(_prop201("alpha", "proposed", _ch201), encoding="utf-8")
+    (_plans201 / "beta.change.yaml").write_text(_prop201("beta", "approved", _ch201), encoding="utf-8")
+    r = run(VAL / "proposal_conflicts.py", c / "specs")
+    ok1 = r.returncode == 1 and "CONFLICT: SPEC-AUTH-001: changed by both alpha and beta" in r.stdout
+    (_plans201 / "beta.change.yaml").write_text(
+        _prop201("beta", "proposed",
+                 "  - item: SPEC-AUTH-002\n    kind: modify\n    summary: |\n      変える。\n",
+                 "unchanged:\n  - item: SPEC-AUTH-001\n    criterion: ログインの振る舞いは保つ\n"),
+        encoding="utf-8")
+    r = run(VAL / "proposal_conflicts.py", c / "specs")
+    ok2 = r.returncode == 1 and "CONFLICT: SPEC-AUTH-001: changed by alpha but declared unchanged in beta" in r.stdout
+    (_plans201 / "beta.change.yaml").write_text(_prop201("beta", "applied", _ch201), encoding="utf-8")
+    r = run(VAL / "proposal_conflicts.py", c / "specs")
+    ok3 = r.returncode == 0 and "active proposals: 1" in r.stdout and "conflicts: 0" in r.stdout
+    (_plans201 / "beta.change.yaml").write_text(_prop201("beta", "propose", _ch201), encoding="utf-8")
+    r = run(VAL / "proposal_conflicts.py", c / "specs")
+    ok4 = r.returncode == 1 and "unknown status 'propose'" in r.stdout
+    (_plans201 / "beta.change.yaml").write_text(
+        _prop201("beta", "proposed", _ch201,
+                 "unchanged:\n  - item: SPEC-AUTH-001\n    criterion: ログインの振る舞いは保つ\n"),
+        encoding="utf-8")
+    r = run(VAL / "proposal_conflicts.py", c / "specs")
+    ok5 = r.returncode == 1 and "changed and declared unchanged in the same proposal beta" in r.stdout
+    (_plans201 / "beta.change.yaml").write_text(
+        _prop201("beta", "proposed", "").replace("changes:\n", "changes:\n  item: SPEC-AUTH-001\n"),
+        encoding="utf-8")
+    r = run(VAL / "proposal_conflicts.py", c / "specs")
+    ok6 = r.returncode == 1 and "changes is not a list" in r.stdout
+    r = run(VAL / "proposal_conflicts.py", EXAMPLE / "specs")
+    ok7 = r.returncode == 0 and "conflicts: 0" in r.stdout
+    shutil.rmtree(c, ignore_errors=True)
+    check("parallel proposal conflicts 502", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7,
+          f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
+
+# 202. converge and drift classification 500: semantic-check.md
+# defines the drift vocabulary (aligned / extending / modifying /
+# contradicting) with mandatory evidence citation, the item-level
+# 充足/未達/逸脱 summary, extending returned to a human decision
+# queue, and undecidable cases split out as 要判断 with
+# mechanical evidence. tora-implement SKILL.md mirrors it.
+if True:
+    sc202 = (SKILLS / "tora-implement/references/semantic-check.md").read_text(encoding="utf-8")
+    ok1 = all(w in sc202 for w in ("仕様外の拡張（extending）", "仕様の変更（modifying）", "仕様への矛盾（contradicting）", "- 一致:"))
+    ok2 = "項目ID × 充足／未達／逸脱" in sc202 and "引用を必須" in sc202
+    ok3 = "人間が決めるキュー" in sc202 and "未決事項（open_questions）か変更提案" in sc202
+    ok4 = "要判断" in sc202 and "機械証拠" in sc202
+    si202 = (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8")
+    ok5 = "ドリフト分類" in si202 and "仕様外の拡張" in si202
+    check("converge and drift classification 500", ok1 and ok2 and ok3 and ok4 and ok5,
+          f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 203. hearing summary gate 510: after hearing, the results are
+# presented and confirmed before any item is created. The summary
+# covers decided matters, matters decided by delegation
+# (おまかせ), undecided/short matters, and requests not raised
+# to requirements. Skipped hearing and source-based creation
+# skip the gate too.
+if True:
+    as203 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+    ok1 = "ヒアリング結果をまとめてユーザーへ提示し、確認を得る" in as203 and "確認が取れるまで、項目は作らない" in as203
+    hr203 = (SKILLS / "tora-author/references/hearing.md").read_text(encoding="utf-8")
+    ok2 = all(w in hr203 for w in ("## ヒアリング結果の提示", "決まったこと", "「おまかせ」で決めたこと", "未決定・不足", "要件に上げない要望"))
+    ok3 = "ヒアリングを省略した場合と、既存の文書やコードから項目を起こす場合は、この提示も省略する" in as203
+    cf203 = (SKILLS / "tora-router/references/change-flows.md").read_text(encoding="utf-8")
+    ok4 = cf203.count("結果を提示して確認を得て") == 2
+    check("hearing summary gate 510", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+
+# 204. static HTML view 512: build_html.py renders the YAML
+# source as one self-contained HTML file: project overview and
+# type-grouped item cards on top, project-common pages, item
+# pages with collapsed basic information above the description,
+# diagrams drawn as inline SVG, and images embedded inline
+# (no data: URIs for SVG, which embedded browsers may block).
+if True:
+    c = tmp / "html204"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build_html.py", c / "specs")
+    html204 = (c / "specs/html/index.html").read_text(encoding="utf-8") if (c / "specs/html/index.html").is_file() else ""
+    ok1 = r.returncode == 0 and "HTML: 28 items" in r.stdout and "サンプル認証システム" in html204
+    ok2 = "プロジェクト共通" in html204 and "用語集" in html204 and "デザイントークン" in html204
+    ok3 = "基本情報" in html204 and "<details>" in html204 and "diagramFor" in html204 and 0 <= html204.find("基本情報</summary>") < html204.find("図</h3>")
+    ok4 = "<svg" in html204 and "data:image" not in html204
+    bs204 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
+    ok5 = "build_html.py" in bs204 and "specs/html/index.html" in bs204
+    shutil.rmtree(c, ignore_errors=True)
+    check("static HTML view 512", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 205. HTML auto-build 514: build.py regenerates the browsing
+# HTML after a successful Markdown build so it never goes stale;
+# --no-html skips it, a missing build_html.py skips with a note,
+# and an HTML failure exits 1 after the Markdown swap.
+if True:
+    c = tmp / "html205"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", c / "specs")
+    ok1 = r.returncode == 0 and (c / "specs/html/index.html").is_file() and "HTML: 28 items" in r.stdout
+    shutil.rmtree(c / "specs/html")
+    r = run(BLD / "build.py", "--no-html", c / "specs")
+    ok2 = r.returncode == 0 and not (c / "specs/html/index.html").exists() and "HTML VIEW: SKIPPED by --no-html" in r.stdout
+    (c / "specs/yaml/tools/build_html.py").write_text("import sys; print('boom', file=sys.stderr); sys.exit(1)\n", encoding="utf-8")
+    shutil.rmtree(c / "specs/markdown")
+    r = run(BLD / "build.py", c / "specs")
+    ok3 = r.returncode == 1 and "Markdown output was updated, but the browsing HTML could not be regenerated" in r.stdout \
+        and "boom" in r.stderr and (c / "specs/markdown/index.md").is_file()
+    (c / "specs/yaml/tools/build_html.py").unlink()
+    iso = tmp / "iso205"; iso.mkdir()
+    shutil.copy(BLD / "build.py", iso / "build.py")
+    r = run(iso / "build.py", c / "specs", "--no-validate")
+    ok4 = r.returncode == 0 and "HTML VIEW: SKIPPED (build_html.py not found)" in r.stdout
+    bs205 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
+    ok5 = "自動で再生成される" in bs205 and "--no-html" in bs205
+    shutil.copy(BLD / "build_html.py", c / "specs/yaml/tools/build_html.py")
+    (c / "specs/yaml/_project/project.yaml").unlink()
+    r = run(BLD / "build.py", c / "specs", "--no-validate")
+    ok6 = r.returncode == 0 and (c / "specs/html/index.html").is_file()
+    shutil.copy(EXAMPLE / "specs/yaml/_project/project.yaml", c / "specs/yaml/_project/project.yaml")
+    (c / "specs/yaml/tools/build_html.py").write_text("import sys; print('boom', file=sys.stderr); sys.exit(1)\n", encoding="utf-8")
+    r = run(SKILLS / "tora-author/scripts/finish_check.py", c / "specs")
+    ok7 = r.returncode == 1 and "AUTHOR CHECK: NG" in r.stdout and "boom" in r.stderr
+    shutil.rmtree(c, ignore_errors=True); shutil.rmtree(iso, ignore_errors=True)
+    check("HTML auto-build 514", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
+
+# 206. converge separate agent 516: the semantic-check verdict
+# is delegated to an agent other than the implementer, with the
+# implementer's self-evaluation withheld; self-judging is only a
+# fallback and must be declared in the report.
+if True:
+    sc206 = (SKILLS / "tora-implement/references/semantic-check.md").read_text(encoding="utf-8")
+    ok1 = "判定は、実装したエージェントとは別のエージェントが行う" in sc206 and "自己採点" in sc206
+    ok2 = "実装した側の自己評価と、判定の結論と、実装時の判断過程は渡さない" in sc206
+    ok3 = "自己判定である旨をレポートと報告に明記する" in sc206 and "判定そのものを省略してはいけない" in sc206
+    is206 = (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8")
+    ok4 = "判定は、実装したエージェントとは別のエージェントへ委ねる" in is206
+    rf206 = (SKILLS / "tora-implement/references/report-format.md").read_text(encoding="utf-8")
+    ok5 = "自己判定の場合はその旨を明記する" in rf206
+    ok6 = "材料は実装した側がそろえて渡す" in sc206 and "レポートは判定エージェントが書く" in sc206 \
+        and "evidence_check はレポート作成後に判定エージェントが実行し" in sc206 \
+        and "再チェック（収束ループと、コードレビュー修正後の再実行を含む）も、実装した側とは別のエージェントが行う" in sc206
+    rv206 = (SKILLS / "tora-review/SKILL.md").read_text(encoding="utf-8")
+    ok7 = "判定エージェントの所見であっても、コードレビューの独立性を保つため、材料に含めない" in rv206
+    ip206 = (SKILLS / "tora-implement/templates/implement-spec.prompt.md").read_text(encoding="utf-8")
+    ok8 = "判定は実装した側とは別のエージェントへ委ね、自己判定の場合はその旨を明記する" in ip206 \
+        and "判定は別エージェント" in rf206 and "判定主体（別エージェント／自己判定）" in sc206
+    check("converge separate agent 516", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8}")
+
+# 207. blind derivation separate agent 517: when implementation
+# already exists, expected results are derived by an agent that
+# has not seen the implementation; self-derivation is only a
+# fallback and must be declared.
+if True:
+    wt207 = (SKILLS / "tora-author/references/writing-test.md").read_text(encoding="utf-8")
+    ok1 = "導出を実装を見ていない別のエージェントへ委ねる" in wt207 and "実装を見ようがない状態を物理的に作る" in wt207
+    ok2 = "実装コードとテストコードと、実装した側の説明は渡さない" in wt207
+    ok3 = "期待結果を実装に合わせて書き換えずに" in wt207 and "期待結果ではなく実装側の問題として扱う" in wt207
+    ok4 = "自己導出である旨を報告に明記する" in wt207 and "導出主体（別エージェント／自己導出／TEST確定済み）は報告に明記する" in wt207
+    is207 = (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8")
+    ok5 = "導出を実装を見ていない別のエージェントへ委ねる" in is207 \
+        and "テストコードを書く段階で期待結果を決める場合" in is207 \
+        and "導出済みとしてそのまま使う" in is207
+    ok6 = "導出エージェントへ渡すのは、対象の仕様項目と登録簿と受け入れ条件" in wt207 \
+        and "承認済みのTESTで書き換えが必要な場合は、直接書き換えず、変更提案" in wt207 \
+        and "仕様自体の誤りや曖昧さが疑われる場合は、実装を仕様へ寄せず、tora-author へ差し戻す" in wt207
+    rf207 = (SKILLS / "tora-implement/references/report-format.md").read_text(encoding="utf-8")
+    cr207 = (SKILLS / "tora-review/references/code-review.md").read_text(encoding="utf-8")
+    ok7 = "テストの期待結果の導出主体（別エージェント／自己導出／TEST確定済み）" in rf207 \
+        and "テスト期待結果の導出: 別エージェント" in rf207 \
+        and "期待結果の導出主体が報告に明記されているか" in cr207
+    check("blind derivation separate agent 517", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
+
+# 208. edge case catalog 521: a fixed viewpoint list for edge
+# cases lives in writing-test.md and is referenced from the
+# spec-review sufficiency lens and the TEST checklist.
+if True:
+    wt208 = (SKILLS / "tora-author/references/writing-test.md").read_text(encoding="utf-8")
+    ok1 = "## エッジケースの観点" in wt208 and "未入力・空（null、空文字、空の集合、未設定）" in wt208
+    ok2 = all(v in wt208 for v in ("境界の前後", "極端な値", "文字種と形式", "重複と順序", "状態の端",
+                                    "同時実行と競合", "外部依存の失敗", "権限の端", "時間の端", "量の端"))
+    ok3 = "全観点を全項目に一律に当てるのではなく" in wt208 \
+        and "該当する観点で仕様に決まりが無い場合は、ケースを勝手に決めず、未決事項として記録する" in wt208
+    sr208 = (SKILLS / "tora-review/references/spec-review.md").read_text(encoding="utf-8")
+    cl208 = (SKILLS / "tora-review/references/checklists.md").read_text(encoding="utf-8")
+    cl208b = (SKILLS / "tora-author/references/clarify.md").read_text(encoding="utf-8")
+    qr208 = (SKILLS / "tora-author/references/quality-review.md").read_text(encoding="utf-8")
+    ok4 = "エッジケースは、tora-author の `references/writing-test.md` の観点" in sr208 \
+        and "エッジケースは `references/writing-test.md` の観点のうち該当するものを当てる" in cl208b \
+        and "エッジケースは `references/writing-test.md` の観点のうち該当するものを当てる" in qr208
+    ok5 = "エッジケースの観点（tora-author の `references/writing-test.md`）のうち該当するものが当てられているか" in cl208
+    check("edge case catalog 521", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 209. purity boundary lens 522: DES guide carries an optional
+# lens separating the deterministic core from the effectful
+# shell; not mandatory, no new fields.
+if True:
+    wd209 = (SKILLS / "tora-author/references/writing-design.md").read_text(encoding="utf-8")
+    ok1 = "## 副作用の境界（任意のレンズ）" in wd209 and "全プロジェクトへの必須ではない" in wd209
+    ok2 = "決定的な中核（入力から出力を決める計算・判定・状態遷移）と、副作用の殻" in wd209
+    ok3 = "新しい欄は増やさず、既存の構成・レイヤ・責務の記述で表す" in wd209
+    ok4 = "形式検証まで行うかどうかは、重要度に応じて別途判断する" in wd209
+    cl209 = (SKILLS / "tora-review/references/checklists.md").read_text(encoding="utf-8")
+    ok5 = "任意のレンズであり、引かない判断自体は指摘しない" in cl209
+    check("purity boundary lens 522", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 210. red gate starter policy 520: POL-0006 ships as a starter
+# policy (opt-in per project), listed in project-init guidance.
+if True:
+    pol210 = SKILLS / "tora-project-init/assets/starter-policies/POL-0006.yaml"
+    ok1 = pol210.is_file()
+    t210 = pol210.read_text(encoding="utf-8") if ok1 else ""
+    ok2 = "title: テストのRed確認" in t210 and "tags: [starter]" in t210
+    ok3 = "新規テストは、実装を書く前に実行し、失敗すること（Red）を確認してから実装に入る" in t210 \
+        and "実装が無いのに通ってしまうテストは、そのまま進めず" in t210
+    pi210 = (SKILLS / "tora-project-init/SKILL.md").read_text(encoding="utf-8")
+    ok4 = "基本方針6件（POL-0001からPOL-0006" in pi210 and "- POL-0006 テストのRed確認" in pi210 \
+        and "まず、6件の一覧を示す" in pi210 and "基本方針のひな形が6件あります" in pi210 \
+        and "既存テストへのケース追加では、追加したケースが現行実装で失敗することを確認する" in t210 \
+        and "テストの性質上、実装前に失敗させられないもの" in t210
+    init210 = (SKILLS / "tora-project-init/scripts/init.py").read_text(encoding="utf-8")
+    ok5 = "POL-0001..0006" in init210
+    check("red gate starter policy 520", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 211. security threat viewpoints 524: STRIDE-lite list in
+# context-viewpoints.md, referenced from clarify and the PERM
+# checklist; applied only to relevant items.
+if True:
+    cv211 = (SKILLS / "tora-author/references/context-viewpoints.md").read_text(encoding="utf-8")
+    ok1 = "## セキュリティ（共通）" in cv211 and "全項目への一律適用はしない" in cv211
+    ok2 = all(v in cv211 for v in ("なりすまし", "改ざん", "否認", "情報漏洩", "サービス妨害", "権限昇格",
+                                    "セッションやトークンの期限・失効・再発行", "ログやエラー応答への混入",
+                                    "大量・高頻度の入力や重い処理に対する上限", "直接ID指定やパラメータ改変"))
+    ok3 = "該当する観点で仕様に決まりが無い場合は、勝手に決めず、未決事項として記録する" in cv211
+    cl211 = (SKILLS / "tora-author/references/clarify.md").read_text(encoding="utf-8")
+    ok4 = "脅威の観点（`references/context-viewpoints.md` のセキュリティ節）のうち該当するものが当てられているか" in cl211
+    ck211 = (SKILLS / "tora-review/references/checklists.md").read_text(encoding="utf-8")
+    sr211 = (SKILLS / "tora-review/references/spec-review.md").read_text(encoding="utf-8")
+    ok5 = "脅威の観点（tora-author の `references/context-viewpoints.md` のセキュリティ節）のうち該当するものが当てられているか" in ck211 \
+        and "脅威の観点（tora-author の `references/context-viewpoints.md` のセキュリティ節）のうち該当するものが当てられているか" in sr211
+    check("security threat viewpoints 524", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 212. failure and recovery viewpoints 525: list in
+# context-viewpoints.md, referenced from clarify and the
+# spec-review sufficiency lens; edge cases stay in writing-test.
+if True:
+    cv212 = (SKILLS / "tora-author/references/context-viewpoints.md").read_text(encoding="utf-8")
+    ok1 = "## 失敗と復旧（共通）" in cv212 and "全項目への一律適用はしない" in cv212
+    ok2 = all(v in cv212 for v in ("部分的成功", "結果不明", "再実行と冪等性", "リトライの嵐", "毒メッセージ",
+                                    "依存先の劣化", "時計のずれ", "復旧",
+                                    "止めずに隔離して後続を進める", "切り離して縮退運転する条件",
+                                    "復旧にかかる時間の目安", "置き場所は種別ごとのガイド"))
+    ok3 = "入力の端はエッジケースの観点（`references/writing-test.md`）で扱い" in cv212
+    cl212 = (SKILLS / "tora-author/references/clarify.md").read_text(encoding="utf-8")
+    sr212 = (SKILLS / "tora-review/references/spec-review.md").read_text(encoding="utf-8")
+    ok4 = "失敗と復旧の観点（`references/context-viewpoints.md` の失敗と復旧節）のうち該当するものが当てられているか" in cl212
+    ok5 = "失敗と復旧の観点（tora-author の `references/context-viewpoints.md` の失敗と復旧節）のうち該当するものが当てられているか" in sr212
+    check("failure recovery viewpoints 525", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 213. Open questions and pending confirmations render as GitHub
+# alerts in generated Markdown (issue #533): a coloured box where
+# supported, a plain blockquote elsewhere.
+if True:
+    _b213 = (SKILLS / "tora-build" / "scripts" / "build.py").read_text(encoding="utf-8")
+    ok213 = ('_alert("WARNING"' in _b213 and '_alert("IMPORTANT"' in _b213
+             and "> [!{kind}]" in _b213
+             and "決まっていない事項です。解決するまでこの項目は下書きのままになります。" in _b213
+             and "仕様では決まっていますが、実環境でしか確認できない事項です。" in _b213)
+    results.append(("213 alerts for open questions and pending confirmations", ok213, ""))
+
+# 214. Print stylesheet for the viewing HTML (issue #532):
+# navigation hidden, table headers repeated, headings kept with
+# their body.
+if True:
+    _h214 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok214 = all(x in _h214 for x in ("@media print", "@page", "display:table-header-group",
+                                     "break-after:avoid", "header, nav, #menu-toggle", "<thead><tr>", "beforeprint"))
+    results.append(("214 print stylesheet", ok214, ""))
+
+# 215. Dark mode for the viewing HTML (issue #531): system
+# preference plus a manual toggle, diagrams included.
+if True:
+    _h215 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok215 = (all(x in _h215 for x in ("prefers-color-scheme:dark", 'data-theme="dark"',
+                                     "theme-toggle", "tora-theme", 'fill="var(--ink)"',
+                                     ':root[data-theme="dark"], :root:not([data-theme="light"]) { --bg:#fff'))
+             and "color:var(--navy)" not in _h215)
+    results.append(("215 dark mode", ok215, ""))
+
+# 216. Traceability matrix page in the viewing HTML (issue
+# #530): requirements with transitive downstream SPEC/TEST,
+# coverage state and a gap-only filter.
+if True:
+    _h216 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok216 = all(x in _h216 for x in ("function matrixPage()", "downstreamClosure",
+                                     "gap-only", "TESTなし", "下流なし", "#_matrix"))
+    results.append(("216 traceability matrix", ok216, ""))
+
+# 217. The viewing HTML menu can be hidden on wide screens too
+# (issue #539), with the choice kept across reloads.
+if True:
+    _h217 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok217 = all(x in _h217 for x in ("nav.closed { display:none; }", "tora-menu",
+                                     'matchMedia("(max-width:760px)")'))
+    results.append(("217 hideable menu", ok217, ""))
+
+# 218. Traceability matrix counts only tests directly under a
+# specification, with other downstream as expandable counts
+# (issue #541).
+if True:
+    _h218 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok218 = all(x in _h218 for x in ('["SPEC", "SCR", "FLOW"]', "その他の下流",
+                                     "その直接の下流にあるテスト仕様"))
+    results.append(("218 matrix spec-direct tests", ok218, ""))
+
+# 219. Connection graph page with ancestor/descendant highlight
+# (issue #543).
+if True:
+    _h219 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok219 = all(x in _h219 for x in ("繋がり図", "すべての要件", "graphFocus",
+                                     "直系の先祖"))
+    results.append(("219 connection graph", ok219, ""))
+
+# 220. Connection graph nodes are colored by layer with a legend
+# (issue #545).
+if True:
+    _h220 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok220 = all(x in _h220 for x in ("--g0:", "--g5-bg:", "仕様まわり",
+                                     "var(--g${g}-bg)"))
+    results.append(("220 graph colors", ok220, ""))
+
+# 221. Confirmation digest page in the viewing HTML (issue
+# #547): pending approvals (draft/review) and open questions
+# gathered on one mechanically assembled page, linked from the
+# project-common menu with counts, and an explicit empty state.
+# The author approval step and the handback guide present the
+# digest as the entry point, with delegated (おまかせ) points
+# stated in the report because they are not in the source.
+if True:
+    _h221 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok1 = all(x in _h221 for x in ("function digestPage()", "function digestData()",
+                                     "#_digest", "確認ダイジェスト（承認待ち",
+                                     "まずここだけ", "決まったこと", "おまかせで決めたこと",
+                                     "承認対象と影響範囲", "承認するとどうなるか",
+                                     "承認待ちの項目も未決事項も、承認後に変わった項目もありません",
+                                     "承認後に変わった項目",
+                                     "承認依頼の報告側で示されます",
+                                     "カバーの欠け", "要再確認の印（suspect）が付いています"))
+    c = tmp / "digest221"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _req221 = c / "specs/yaml/requirements/auth/REQ-AUTH-002.yaml"
+    _t221 = _req221.read_text(encoding="utf-8").replace("status: approved", "status: review")
+    _req221.write_text(_t221, encoding="utf-8")
+    _spec221 = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    _t221 = _spec221.read_text(encoding="utf-8").replace("status: approved", "status: draft")
+    _t221 += "open_questions:\n  - ロック中の通知方法はメール通知か画面表示のみか。推奨は画面表示のみ。\n"
+    _spec221.write_text(_t221, encoding="utf-8")
+    r = run(BLD / "build_html.py", c / "specs")
+    html221 = (c / "specs/html/index.html").read_text(encoding="utf-8") if (c / "specs/html/index.html").is_file() else ""
+    ok2 = (r.returncode == 0 and '"status": "review"' in html221
+           and "ロック中の通知方法はメール通知か画面表示のみか" in html221
+           and "function digestPage()" in html221)
+    shutil.rmtree(c, ignore_errors=True)
+    as221 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+    hg221 = (SKILLS / "tora-router/references/handback-guide.md").read_text(encoding="utf-8")
+    ok3 = ("確認ダイジェスト（`specs/html/index.html#_digest`）を入口として案内" in as221
+           and "確認ダイジェスト（`specs/html/index.html#_digest`）を入口として案内" in hg221
+           and "確認ポイントとして明示" in as221 and "確認ポイントとして明示" in hg221)
+    bs221 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
+    ok4 = "確認ダイジェスト（`#_digest`）" in bs221
+    check("confirmation digest 547", ok1 and ok2 and ok3 and ok4, f"{ok1} {ok2} {ok3} {ok4}")
+
+# 222. Mobile layout of the viewing HTML (issue #549): the
+# nested-dict grid (.kv) collapses to one column on narrow
+# screens so an interface request table is not crushed into
+# the right column, and value tables sit in a horizontally
+# scrollable wrapper so wide tables (physical-data columns,
+# traceability) scroll instead of overflowing. Print removes
+# the scroll clipping. Common English field labels that show
+# in the sample (content_type, required, ...) are Japanese.
+if True:
+    _h222 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
+    ok1 = all(x in _h222 for x in (".table-wrap { overflow-x:auto; }",
+                                     ".kv{grid-template-columns:1fr; gap:2px 0}",
+                                     ".table-wrap { overflow-x:visible; }",
+                                     '<div class="table-wrap"><table><thead><tr>',
+                                     'content_type:"コンテンツタイプ"',
+                                     'required:"必須"', 'physical_type:"物理型"',
+                                     'lifecycle:"ライフサイクル"'))
+    c = tmp / "mobile222"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build_html.py", c / "specs")
+    html222 = (c / "specs/html/index.html").read_text(encoding="utf-8") if (c / "specs/html/index.html").is_file() else ""
+    ok2 = (r.returncode == 0 and ".kv{grid-template-columns:1fr" in html222
+           and "table-wrap" in html222)
+    shutil.rmtree(c, ignore_errors=True)
+    check("mobile layout 549", ok1 and ok2, f"{ok1} {ok2}")
+
+# 223. suspect suggest (issue #555): a flag whose upstream change,
+# committed on the flag date, touched prose fields only is reported
+# as a clearing candidate with the reason; a structural change, and
+# a flag followed by a later upstream change, stay for
+# re-confirmation. suggest never edits files.
+if True:
+    c = tmp / "suggest223"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    def _git223(*args, date=None):
+        env = dict(os.environ)
+        if date:
+            env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"{date}T10:00:00+09:00"
+        return subprocess.run(["git", "-C", str(c), *args], capture_output=True, text=True, env=env)
+    _git223("init", "-q"); _git223("config", "user.email", "t@example.com"); _git223("config", "user.name", "t")
+    _git223("add", "-A"); _git223("commit", "-qm", "base", date="2026-12-01")
+    spec223 = next((c / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    s223 = spec223.read_text(encoding="utf-8")
+    s223 = s223.replace("メールアドレスとパスワードを受け取り、認証結果を返す。",
+                        "メールアドレスとパスワードを受け取り、認証の結果を返す。")
+    s223 = s223.replace("version: 1.1", "version: 1.2").replace("updated: 2026-11-21", "updated: 2026-12-02")
+    spec223.write_text(s223, encoding="utf-8")
+    run(VAL / "suspect.py", c / "specs", "mark", "SPEC-AUTH-001", "--date", "2026-12-02", "--via", "prose-change")
+    _git223("add", "-A"); _git223("commit", "-qm", "prose", date="2026-12-02")
+    r = run(VAL / "suspect.py", c / "specs", "suggest")
+    ok1 = (r.returncode == 0
+           and "candidate: SCR-AUTH-001 (flagged for SPEC-AUTH-001): 上流ファイルの変更は文言のみ（description, updated, version" in r.stdout
+           and "clear SCR-AUTH-001 --from SPEC-AUTH-001" in r.stdout
+           and "keep: TEST-AUTH-001" in r.stdout)
+    scr223 = next((c / "specs/yaml").rglob("SCR-AUTH-001.yaml")).read_text(encoding="utf-8")
+    ok2 = "suspect:" in scr223  # suggest does not clear anything
+    # an uncommitted upstream change blocks the candidate judgement
+    _s223d = spec223.read_text(encoding="utf-8").replace(
+        "ログインに失敗したとき、失敗回数が1増えていること",
+        "ログインに失敗したとき、失敗回数が2増えていること")
+    spec223.write_text(_s223d, encoding="utf-8")
+    r = run(VAL / "suspect.py", c / "specs", "suggest")
+    ok2 = ok2 and "keep: SCR-AUTH-001" in r.stdout and "未コミットの変更" in r.stdout
+    _git223("checkout", "--", ".")
+    run(VAL / "suspect.py", c / "specs", "clear", "SCR-AUTH-001")
+    s223 = spec223.read_text(encoding="utf-8")
+    s223 = s223.replace("ログインに失敗したとき、失敗回数が1増えていること",
+                        "ログインに失敗したとき、失敗回数が2増えていること")
+    s223 = s223.replace("version: 1.2", "version: 1.3").replace("updated: 2026-12-02", "updated: 2026-12-03")
+    spec223.write_text(s223, encoding="utf-8")
+    run(VAL / "suspect.py", c / "specs", "mark", "SPEC-AUTH-001", "--date", "2026-12-03", "--via", "structural")
+    _git223("add", "-A"); _git223("commit", "-qm", "structural", date="2026-12-03")
+    r = run(VAL / "suspect.py", c / "specs", "suggest")
+    ok3 = (r.returncode == 0
+           and "keep: SCR-AUTH-001 (flagged for SPEC-AUTH-001): 上流の構造欄が変わっている（postconditions）" in r.stdout
+           and "candidate:" not in r.stdout)
+    # a structural change merged in on the flag date must stay keep:
+    # the baseline version must not come from the side branch
+    c2 = tmp / "suggest223b"; shutil.copytree(EXAMPLE, c2, ignore=shutil.ignore_patterns("__pycache__"))
+    def _git223b(*args, date=None):
+        env = dict(os.environ)
+        if date:
+            env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"{date}T10:00:00+09:00"
+        return subprocess.run(["git", "-C", str(c2), *args], capture_output=True, text=True, env=env)
+    _git223b("init", "-q"); _git223b("config", "user.email", "t@example.com"); _git223b("config", "user.name", "t")
+    _git223b("add", "-A"); _git223b("commit", "-qm", "base", date="2026-12-01")
+    _main223 = _git223b("branch", "--show-current").stdout.strip()
+    spec223b = next((c2 / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    _git223b("switch", "-qc", "feature")
+    _sb = spec223b.read_text(encoding="utf-8").replace(
+        "ログインに失敗したとき、失敗回数が1増えていること",
+        "ログインに失敗したとき、失敗回数が2増えていること")
+    spec223b.write_text(_sb, encoding="utf-8")
+    _git223b("add", "-A"); _git223b("commit", "-qm", "structural", date="2026-12-02")
+    _git223b("switch", "-q", _main223)
+    _sb = spec223b.read_text(encoding="utf-8").replace(
+        "メールアドレスとパスワードを受け取り、認証結果を返す。",
+        "メールアドレスとパスワードを受け取り、認証の結果を返す。")
+    spec223b.write_text(_sb, encoding="utf-8")
+    run(VAL / "suspect.py", c2 / "specs", "mark", "SPEC-AUTH-001", "--date", "2026-12-03", "--via", "prose-change")
+    _git223b("add", "-A"); _git223b("commit", "-qm", "prose", date="2026-12-03")
+    _git223b("merge", "-q", "--no-edit", "feature", date="2026-12-03")
+    r = run(VAL / "suspect.py", c2 / "specs", "suggest")
+    ok5 = "keep: SCR-AUTH-001" in r.stdout and "candidate: SCR-AUTH-001" not in r.stdout
+    shutil.rmtree(c2, ignore_errors=True)
+    # a structural change committed early on the flag date in local
+    # time but on the previous day in the committer timezone (GitHub
+    # merges are UTC) must stay keep
+    c3 = tmp / "suggest223c"; shutil.copytree(EXAMPLE, c3, ignore=shutil.ignore_patterns("__pycache__"))
+    def _git223c(*args, date=None):
+        env = dict(os.environ)
+        if date:
+            env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = date
+        return subprocess.run(["git", "-C", str(c3), *args], capture_output=True, text=True, env=env)
+    _git223c("init", "-q"); _git223c("config", "user.email", "t@example.com"); _git223c("config", "user.name", "t")
+    _git223c("add", "-A"); _git223c("commit", "-qm", "base", date="2026-12-01T10:00:00+09:00")
+    spec223c = next((c3 / "specs/yaml").rglob("SPEC-AUTH-001.yaml"))
+    _sc = spec223c.read_text(encoding="utf-8").replace(
+        "ログインに失敗したとき、失敗回数が1増えていること",
+        "ログインに失敗したとき、失敗回数が2増えていること")
+    spec223c.write_text(_sc, encoding="utf-8")
+    _git223c("add", "-A"); _git223c("commit", "-qm", "structural", date="2026-12-02T16:00:00+00:00")
+    _sc = spec223c.read_text(encoding="utf-8").replace(
+        "メールアドレスとパスワードを受け取り、認証結果を返す。",
+        "メールアドレスとパスワードを受け取り、認証の結果を返す。")
+    spec223c.write_text(_sc, encoding="utf-8")
+    run(VAL / "suspect.py", c3 / "specs", "mark", "SPEC-AUTH-001", "--date", "2026-12-03", "--via", "prose-change")
+    _git223c("add", "-A"); _git223c("commit", "-qm", "prose", date="2026-12-03T01:00:00+00:00")
+    _env223 = dict(os.environ); _env223["TZ"] = "Asia/Tokyo"
+    r = subprocess.run([sys.executable, str(VAL / "suspect.py"), str(c3 / "specs"), "suggest"],
+                       capture_output=True, text=True, env=_env223)
+    ok6 = "keep: SCR-AUTH-001" in r.stdout and "candidate: SCR-AUTH-001" not in r.stdout
+    shutil.rmtree(c3, ignore_errors=True)
+    vs223 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+    cf223 = (SKILLS / "tora-router/references/change-flows.md").read_text(encoding="utf-8")
+    ok4 = "suspect.py" in vs223 and "suggest" in vs223 and "suspect.py suggest" in cf223
+    shutil.rmtree(c, ignore_errors=True)
+    check("suspect suggest 555", ok1 and ok2 and ok3 and ok4 and ok5 and ok6, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6}")
+
+# 224. Test execution records (issue #303): _plans/test-results.yaml
+# ties results, evidence and acceptance to TEST items. Validate
+# checks only the format (unknown TEST id, value domains, missing
+# fields, acceptance without accepted_by); no record is not an
+# error. Checkup lists the latest record per approved TEST with
+# no-record / latest-fail / stale-version flags.
+if True:
+    c = tmp / "testresults224"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _plans224 = c / "specs/yaml/_plans"; _plans224.mkdir(parents=True, exist_ok=True)
+    _tr224 = _plans224 / "test-results.yaml"
+    _tr224.write_text(
+        "- test: TEST-AUTH-001\n  test_version: 1.0\n  executed_at: 2026-12-01\n"
+        "  result: fail\n- test: TEST-AUTH-001\n  test_version: 1.0\n"
+        "  executed_at: 2026-12-10\n  result: pass\n  evidence: [https://ci.example/runs/1]\n"
+        "  acceptance: accepted\n  accepted_by: ai-reviewer\n"
+        "- test: TEST-AUTH-002\n  test_version: 0.9\n  executed_at: 2026-12-10\n  result: fail\n",
+        encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok1 = r.returncode == 0 and "RESULT: OK" in r.stdout
+    r = run(VAL / "checkup.py", c / "specs")
+    ok2 = ("## 実行記録の状態" in r.stdout
+           and "| TEST-AUTH-001 |" in r.stdout and "accepted（ai-reviewer）" in r.stdout
+           and "最新fail" in r.stdout and "版が古い" in r.stdout
+           and "記録なし" in r.stdout)
+    _tr224.write_text(
+        "- test: TEST-AUTH-999\n  test_version: 1.0\n  executed_at: not-a-date\n"
+        "  result: ok\n  acceptance: accepted\n  bogus: 1\n"
+        "- test: SPEC-AUTH-001\n  executed_at: 2026-12-10\n  result: pass\n",
+        encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = (r.returncode == 1 and "test TEST-AUTH-999 not found" in r.stdout
+           and "executed_at must be a date" in r.stdout
+           and "result must be one of" in r.stdout
+           and "acceptance requires accepted_by" in r.stdout
+           and "unknown field 'bogus'" in r.stdout
+           and "SPEC-AUTH-001 is not a test item" in r.stdout
+           and "missing required field 'test_version'" in r.stdout)
+    _tr224.write_text(
+        "- test: TEST-AUTH-001\n  test_version: 10\n  executed_at: 2999-01-01\n"
+        "  result: pass\n- test: TEST-AUTH-002\n  executed_at: ' 2026-12-12'\n"
+        "  result: passed\n",
+        encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 1 and "executed_at must be a date" in r.stdout
+    r = run(VAL / "checkup.py", c / "specs")
+    ok7 = ("実行日が未来" in r.stdout and "記録した版が現在の版より新しい" in r.stdout
+           and "形式不正の記録" in r.stdout)
+    _tr224.unlink()
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = r.returncode == 0 and ok6 and ok7
+    shutil.rmtree(c, ignore_errors=True)
+    _impl224 = (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8")
+    _val224 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+    ok5 = ("test-results.yaml" in _impl224 and "accepted_by" in _impl224
+           and "実行記録の状態" in _val224)
+    check("test execution records 303", ok1 and ok2 and ok3 and ok4 and ok5,
+          f"{ok1} {ok2} {ok3} {ok4} {ok5}")
+
+# 225. Registry and project schemas (issue #558): the eight
+# registries and project.yaml carry JSON schemas next to the item
+# schemas (registry- prefix, so design does not collide with the
+# design item schema), validate checks the _project files against
+# them, and the example and a fresh init conform.
+if True:
+    import json as _json225
+    from jsonschema import Draft202012Validator as _V225
+    _pairs225 = {"glossary.yaml": "registry-glossary", "params.yaml": "registry-params",
+                 "errors.yaml": "registry-errors", "logs.yaml": "registry-logs",
+                 "systems.yaml": "registry-systems", "metrics.yaml": "registry-metrics",
+                 "calendars.yaml": "registry-calendars", "design.yaml": "registry-design",
+                 "project.yaml": "project"}
+    _ex225 = EXAMPLE / "specs/yaml/_schemas"
+    ok2 = True
+    for _f225, _s225 in _pairs225.items():
+        _v225 = _V225(_json225.loads((_ex225 / f"{_s225}.schema.json").read_text(encoding="utf-8")))
+        _d225 = _yaml.safe_load((EXAMPLE / "specs/yaml/_project" / _f225).read_text(encoding="utf-8"))
+        if list(_v225.iter_errors(_d225)):
+            ok2 = False
+    c = tmp / "regschema225"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    _g225 = c / "specs/yaml/_project/glossary.yaml"
+    _d225 = _yaml.safe_load(_g225.read_text(encoding="utf-8")); del _d225["terms"][0]["definition"]
+    _g225.write_text(_yaml.safe_dump(_d225, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok3 = r.returncode == 1 and "glossary.yaml: schema:" in r.stdout
+    shutil.copytree(EXAMPLE, tmp / "regschema225b", ignore=shutil.ignore_patterns("__pycache__"))
+    c = tmp / "regschema225b"
+    _l225 = c / "specs/yaml/_project/logs.yaml"
+    _d225 = _yaml.safe_load(_l225.read_text(encoding="utf-8")); _d225["logs"][0]["audit"] = "yes"
+    _l225.write_text(_yaml.safe_dump(_d225, allow_unicode=True), encoding="utf-8")
+    _p225 = c / "specs/yaml/_project/project.yaml"
+    _d225 = _yaml.safe_load(_p225.read_text(encoding="utf-8")); _d225["components"] = [123]
+    _p225.write_text(_yaml.safe_dump(_d225, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok4 = (r.returncode == 1 and "logs.yaml: schema:" in r.stdout
+           and "project.yaml: schema:" in r.stdout)
+    # a null section means empty (existing loaders accept it), and a
+    # project.yaml that cannot be parsed is an error, not a warning
+    shutil.copytree(EXAMPLE, tmp / "regschema225c", ignore=shutil.ignore_patterns("__pycache__"))
+    c = tmp / "regschema225c"
+    (c / "specs/yaml/_project/glossary.yaml").write_text("terms:\n", encoding="utf-8")
+    _d225 = _yaml.safe_load((c / "specs/yaml/_project/logs.yaml").read_text(encoding="utf-8"))
+    _d225["common_fields"] = None
+    (c / "specs/yaml/_project/logs.yaml").write_text(
+        _yaml.safe_dump(_d225, allow_unicode=True), encoding="utf-8")
+    _d225 = _yaml.safe_load((c / "specs/yaml/_project/project.yaml").read_text(encoding="utf-8"))
+    _d225["components"] = None; _d225["applicability"] = None
+    (c / "specs/yaml/_project/project.yaml").write_text(
+        _yaml.safe_dump(_d225, allow_unicode=True), encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok6 = r.returncode == 0
+    (c / "specs/yaml/_project/project.yaml").write_text("project: [unclosed\n", encoding="utf-8")
+    r = run(VAL / "validate.py", c / "specs")
+    ok7 = r.returncode == 1 and "project.yaml: cannot be parsed" in r.stdout
+    _init225 = tmp / "regschema225init"
+    run(INIT, _init225, "--name", "demo225")
+    r = run(VAL / "validate.py", _init225 / "specs")
+    ok5 = r.returncode == 0 and "RESULT: OK" in r.stdout
+    check("registry and project schemas 558", ok2 and ok3 and ok4 and ok5 and ok6 and ok7,
+          f"{ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
+
+# 226. Documentation contracts (issue #562): skill inputs match the
+# router and CLI, and write commands belong to the change workflows.
+routing562 = (SKILLS / "tora-router/references/routing-rules.md").read_text(encoding="utf-8")
+for skill562, script562 in (("tora-validate", "validate.py"), ("tora-build", "build.py")):
+    doc562 = (SKILLS / skill562 / "SKILL.md").read_text(encoding="utf-8")
+    check(f"{skill562} specs path contract 562",
+          f"{skill562} へは、specsフォルダのパス" in routing562
+          and "**specsフォルダのパス**（必須）：プロジェクト直下の `specs/`" in section(doc562, "## 引数")
+          and f"python3 specs/yaml/tools/{script562} <project>/specs" in doc562)
+
+validate562 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+suspect562 = re.findall(r"^python3 .*?/suspect\.py <project>/specs (\w+)", validate562, re.M)
+check("tora-validate read-only commands 562",
+      suspect562 == ["list", "suggest"] and "proposal_impact.py" not in validate562,
+      f"suspect commands: {suspect562}")
+
+# 227. All distributed schemas stay in sync (issue #564).
+scaffold_schemas227 = SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_schemas"
+example_schemas227 = EXAMPLE / "specs/yaml/_schemas"
+scaffold_files227, example_files227 = [
+    {p.relative_to(directory) for p in directory.rglob("*") if p.is_file()}
+    for directory in (scaffold_schemas227, example_schemas227)
+]
+check("schema file sets in sync 564",
+      scaffold_files227 == example_files227 and len(scaffold_files227) == 25,
+      f"counts: scaffold={len(scaffold_files227)}, example={len(example_files227)}; "
+      f"scaffold only: {sorted(map(str, scaffold_files227 - example_files227))}; "
+      f"example only: {sorted(map(str, example_files227 - scaffold_files227))}")
+different227 = [str(p) for p in sorted(scaffold_files227 & example_files227)
+                if (scaffold_schemas227 / p).read_bytes() != (example_schemas227 / p).read_bytes()]
+check("schema contents in sync 564", not different227, f"different files: {different227}")
+
+# 228. Tool regressions from the Astra review (issue #563).
+import runpy
+from unittest.mock import patch
+
+specs563 = tmp / "tools563/specs"
+source563 = specs563 / "yaml"
+plans563 = source563 / "_plans"
+plans563.mkdir(parents=True)
+req563 = source563 / "REQ-A-001.yaml"
+req563.write_text("id: REQ-A-001\nlinks:\n  downstream: [SPEC-A-001]\n", encoding="utf-8")
+spec563 = source563 / "SPEC-A-001.yaml"
+spec563.write_text(
+    'id: SPEC-A-001\nlinks:\n  upstream: [REQ-A-001]\n'
+    'suspect:\n  - item: "REQ-A-001"\n    since: 2026-12-01\n'
+    "  - item: 'REQ-A-002'\n    since: 2026-12-02\n", encoding="utf-8")
+
+proposal563 = plans563 / "refresh.change.yaml"
+proposal_base563 = "# Retain this comment\nchange: {name: refresh}\nchanges: [{item: REQ-A-001}]\n"
+proposal563.write_text(
+    proposal_base563 + "impacts:\n  - item: SPEC-A-001\n    disposition: follow\n"
+    "    note: |\n      一行目\n\n      二行目: 補足\n", encoding="utf-8")
+r = run(VAL / "proposal_impact.py", specs563, "refresh")
+proposal_text563 = proposal563.read_text(encoding="utf-8")
+try:
+    impacts563 = _yaml.safe_load(proposal_text563)["impacts"]
+except _yaml.YAMLError:
+    impacts563 = []
+check("563 proposal refresh preserves multiline notes",
+      r.returncode == 0 and proposal_text563.startswith(proposal_base563)
+      and impacts563 == [{"item": "SPEC-A-001", "direction": "downstream", "hops": 1,
+                          "disposition": "follow", "note": "一行目\n\n二行目: 補足\n"}])
+
+asset563 = source563 / "assets/figure.svg"
+asset563.parent.mkdir()
+svg563 = '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+asset563.write_text(svg563, encoding="utf-8")
+collect563 = runpy.run_path(str(BLD / "build_html.py"))["collect"]
+relative_to563 = pathlib.Path.relative_to
+
+def windows_asset_path563(path, *args):
+    relative = relative_to563(path, *args)
+    return pathlib.PureWindowsPath(*relative.parts) if path == asset563 else relative
+
+with patch.object(pathlib.Path, "relative_to", windows_asset_path563):
+    _, _, _, assets563 = collect563(source563)
+check("563 HTML assets use slash keys on Windows", assets563 == {"assets/figure.svg": svg563})
+
+r = run(VAL / "suspect.py", specs563, "clear", "SPEC-A-001", "--from", "REQ-A-001")
+suspect563 = _yaml.safe_load(spec563.read_text(encoding="utf-8"))["suspect"]
+check("563 suspect clears only the requested quoted ID",
+      r.returncode == 0 and "cleared: SPEC-A-001" in r.stdout
+      and [e["item"] for e in suspect563] == ["REQ-A-002"])
+
+test563 = source563 / "TEST-A-001.yaml"
+test563.write_text("id: TEST-A-001\nlinks: {upstream: [SPEC-A-001]}\n", encoding="utf-8")
+plan563 = plans563 / "held.plan.yaml"
+held_entries563 = [
+    {"id": "REQ-A-001", "status": "blocked"},
+    {"id": "TEST-A-001", "status": "pending"},
+    {"id": "SPEC-A-001", "status": "pending"},
+]
+plan563.write_text(_yaml.safe_dump({"items": held_entries563 + [
+    {"id": "SPEC-A-002", "status": "pending"},
+]}), encoding="utf-8")
+r = run(PLAN, "status", specs563, tmp, "held")
+check("563 plan skips direct and transitive held items",
+      r.returncode == 0 and "- HELD: TEST-A-001 (waits on SPEC-A-001)" in r.stdout
+      and "NEXT: SPEC-A-002" in r.stdout)
+plan563.write_text(_yaml.safe_dump({"items": held_entries563}), encoding="utf-8")
+r = run(PLAN, "status", specs563, tmp, "held")
+check("563 plan reports no next item when all pending items are held",
+      r.returncode == 0 and "NEXT: (none" in r.stdout)
+
+source_check563 = VAL / "source_check.py"
+r = run(source_check563, specs563 / "missing")
+check("563 source check rejects missing specs", r.returncode == 1 and "SOURCE CHECK: NG" in r.stdout)
+source_map563 = plans563 / "broken.source-map.yaml"
+source_map563.write_text("source: missing.txt\n", encoding="utf-8")
+r = run(source_check563, specs563)
+check("563 source check reports unreadable source as failure",
+      r.returncode == 1 and "原典が読めません" in r.stdout and "SOURCE CHECK: NG" in r.stdout)
+source_map563.write_bytes(b"source: \xff")
+r = run(source_check563, specs563, "--record")
+check("563 source check reports invalid UTF-8 map as failure",
+      r.returncode == 1 and "対応表が読めません" in r.stdout and "SOURCE CHECK: NG" in r.stdout)
+
+for index563, name563 in enumerate((
+    'Customer: "Portal" # \\ {name}',
+    "on",
+    "日本語 🐯\n二行目",
+    "a\x1bb\x7fc\x85d\u2028e\u2029f",
+)):
+    project563 = tmp / f"init563-{index563}"
+    # Isolate the initializer from installed third-party packages.
+    r = run("-I", "-S", INIT, project563, "--name", name563)
+    try:
+        project_yaml563 = _yaml.safe_load(
+            (project563 / "specs/yaml/_project/project.yaml").read_text(encoding="utf-8"))
+    except (OSError, _yaml.YAMLError):
+        project_yaml563 = {"project": {}}
+    check(f"563 init preserves project name {name563!r}",
+          r.returncode == 0 and project_yaml563["project"].get("name") == name563)
+
+# 229. Change proposal expiry (issue #561).
+specs561 = tmp / "expiry561" / "specs"
+shutil.copytree(EXAMPLE / "specs", specs561, ignore=shutil.ignore_patterns("__pycache__"))
+plans561 = specs561 / "yaml/_plans"
+today561 = datetime.date.today()
+dates561 = {days: (today561 + datetime.timedelta(days=days)).isoformat()
+            for days in (-1, 0, 14, 15)}
+for name561, status561, expiry561 in (
+    ("expired-waiver", "proposed", dates561[-1]),
+    ("due-today", "approved", dates561[0]),
+    ("due-soon", "approved", repr(dates561[14])),
+    ("future-waiver", "proposed", dates561[15]),
+    ("no-expiry", "proposed", None),
+    ("applied-waiver", "applied", dates561[-1]),
+    ("rejected-waiver", "rejected", dates561[-1]),
+):
+    proposal561 = f"change:\n  name: {name561}\n  status: {status561}\n"
+    if expiry561 is not None:
+        proposal561 += f"  expires_at: {expiry561}\n"
+    (plans561 / f"{name561}.change.yaml").write_text(proposal561, encoding="utf-8")
+
+r = run(VAL / "checkup.py", specs561)
+check("561 checkup reports only active proposals due within 14 days",
+      r.returncode == 0 and "## 変更提案の期限の状態" in r.stdout
+      and f"| expired-waiver | {dates561[-1]} | -1 | 期限切れ |" in r.stdout
+      and f"| due-today | {dates561[0]} | 0 | 期限間近 |" in r.stdout
+      and f"| due-soon | {dates561[14]} | 14 | 期限間近 |" in r.stdout
+      and f"| applied-waiver | {dates561[-1]} | -1 | 期限切れ |" in r.stdout
+      and all(name not in r.stdout for name in
+              ("future-waiver", "no-expiry", "rejected-waiver")))
+
+r = run(VAL / "validate.py", specs561)
+check("561 validate accepts date types, omitted dates and expired proposals",
+      r.returncode == 0 and "RESULT: OK" in r.stdout and "expires_at" not in r.stdout,
+      r.stdout if r.returncode != 0 else "")
+
+for index561, invalid561 in enumerate(("not-a-date", "null", f"{dates561[0]}T00:00:00Z")):
+    (plans561 / f"invalid-{index561}.change.yaml").write_text(
+        f"change:\n  status: proposed\n  expires_at: {invalid561}\n", encoding="utf-8")
+r = run(VAL / "validate.py", specs561)
+check("561 validate rejects malformed expiry fields",
+      r.returncode == 1 and all(
+          f"invalid-{index}.change.yaml: change.expires_at must be a date (YYYY-MM-DD)" in r.stdout
+          for index in range(3)))
+r = run(VAL / "checkup.py", specs561)
+check("561 malformed expiry does not abort checkup",
+      r.returncode == 0 and "invalid-0.change.yaml（expires_at の形式が不正" in r.stdout
+      and "| expired-waiver |" in r.stdout)
+shutil.rmtree(specs561.parent)
+
+
+# 230. Approval hash (issue #560): record/check, meaning changes vs
+# bookkeeping changes, unrecorded items, and the validate warning,
+# checkup section and confirmation digest that surface a mismatch.
+c = tmp / "approval560"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+r = run(VAL / "approval.py", c / "specs", "check")
+ok1 = r.returncode == 0 and "changed 0, unrecorded 0" in r.stdout
+req560 = c / "specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+req560.write_text(re.sub(r"^approved_hash:.*\n", "", req560.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+r = run(VAL / "approval.py", c / "specs", "check")
+ok2 = r.returncode == 0 and "unrecorded: REQ-AUTH-001" in r.stdout and "changed 0, unrecorded 1" in r.stdout
+r = run(VAL / "validate.py", c / "specs")
+ok3 = r.returncode == 0 and "approved_hash" not in r.stdout
+rc560 = run(VAL / "checkup.py", c / "specs")
+seg560 = rc560.stdout.split("## 承認後の変更", 1)[-1].split("## ", 1)[0] if "## 承認後の変更" in rc560.stdout else ""
+ok3b = "（該当なし）" in seg560 and "approved_hash が未記録の承認済み項目: 1件" in seg560
+r = run(VAL / "approval.py", c / "specs", "record", "REQ-AUTH-001")
+text560 = req560.read_text(encoding="utf-8")
+ok4 = (r.returncode == 0 and "recorded: REQ-AUTH-001" in r.stdout
+       and re.search(r'^approved_at:.*\napproved_hash: "[0-9a-f]{16}"$', text560, re.M) is not None)
+r = run(VAL / "approval.py", c / "specs", "record", "REQ-AUTH-001")
+ok5 = r.returncode == 0 and "unchanged: REQ-AUTH-001" in r.stdout and req560.read_text(encoding="utf-8") == text560
+# bookkeeping fields do not count as a meaning change
+req560.write_text(text560.replace("owner: sample-owner", "owner: someone-else")
+                  .replace("tags: [auth]", "tags: [auth, login]")
+                  .replace("version: 1.0", "version: 1.1")
+                  .replace("updated: 2026-11-20", "updated: 2026-12-01")
+                  .replace("approved_by: sample-reviewer", "approved_by: other-reviewer"),
+                  encoding="utf-8")
+r = run(VAL / "approval.py", c / "specs", "check")
+ok6 = r.returncode == 0 and "changed 0, unrecorded 0" in r.stdout
+# a meaning change is detected everywhere
+req560.write_text(req560.read_text(encoding="utf-8").replace(
+    "title: メールアドレスとパスワードでログインできる",
+    "title: メールアドレスとパスワードでログインできる（改訂）"), encoding="utf-8")
+r = run(VAL / "approval.py", c / "specs", "check")
+ok7 = r.returncode == 1 and "changed: REQ-AUTH-001" in r.stdout and "changed 1, unrecorded 0" in r.stdout
+r = run(VAL / "validate.py", c / "specs")
+ok8 = (r.returncode == 0
+       and "WARN (judgment): REQ-AUTH-001: meaning changed after approval (approved_hash mismatch)" in r.stdout)
+rc560 = run(VAL / "checkup.py", c / "specs")
+seg560 = rc560.stdout.split("## 承認後の変更", 1)[-1].split("## ", 1)[0]
+ok9 = "| REQ-AUTH-001 |" in seg560 and "未記録" not in seg560
+out560 = tmp / "approval560.html"
+r = run(BLD / "build_html.py", c / "specs", out560)
+html560 = out560.read_text(encoding="utf-8") if out560.exists() else ""
+ok10 = (r.returncode == 0 and '"_approval_changed": true' in html560
+        and "承認後に変わった項目" in html560 and "承認後変更" in html560)
+# re-approval re-records: record with no IDs covers all approved items
+r = run(VAL / "approval.py", c / "specs", "record")
+r2 = run(VAL / "approval.py", c / "specs", "check")
+ok11 = r.returncode == 0 and "recorded: REQ-AUTH-001" in r.stdout and r2.returncode == 0 and "changed 0" in r2.stdout
+# recording a non-approved or unknown item is refused, writing nothing
+dec560 = c / "specs/yaml/decisions/DEC-0001.yaml"
+dec560.write_text(dec560.read_text(encoding="utf-8").replace("status: approved", "status: draft"), encoding="utf-8")
+before560 = dec560.read_text(encoding="utf-8")
+r = run(VAL / "approval.py", c / "specs", "record", "DEC-0001", "REQ-AUTH-999")
+ok12 = (r.returncode == 1 and "DEC-0001 is not approved" in r.stdout
+        and "unknown item REQ-AUTH-999" in r.stdout and dec560.read_text(encoding="utf-8") == before560)
+# a malformed (non-string) hash is a validate error and a check mismatch
+req560.write_text(re.sub(r"^approved_hash:.*$", "approved_hash: 123",
+                         req560.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+r = run(VAL / "validate.py", c / "specs")
+r2 = run(VAL / "approval.py", c / "specs", "check")
+ok13 = (r.returncode == 1 and "REQ-AUTH-001: approved_hash must be a string" in r.stdout
+        and r2.returncode == 1 and "changed: REQ-AUTH-001" in r2.stdout)
+# insertion never lands after a trailing suspect block
+test560 = c / "specs/yaml/tests/auth/TEST-AUTH-001.yaml"
+test560.write_text(re.sub(r"^(approved_by|approved_at|approved_hash):.*\n", "",
+                          test560.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+r = run(VAL / "approval.py", c / "specs", "record", "TEST-AUTH-001")
+text560 = test560.read_text(encoding="utf-8")
+ok14 = (r.returncode == 0
+        and re.search(r'^approved_hash: "[0-9a-f]{16}"\nsuspect:$', text560, re.M) is not None)
+check("approval hash 560", ok1 and ok2 and ok3 and ok3b and ok4 and ok5 and ok6 and ok7
+      and ok8 and ok9 and ok10 and ok11 and ok12 and ok13 and ok14,
+      f"{ok1} {ok2} {ok3} {ok3b} {ok4} {ok5} {ok6} {ok7} {ok8} {ok9} {ok10} {ok11} {ok12} {ok13} {ok14}")
+
+# 248. Issue #570: numeric approval hashes, re-approval and suspect
+# suggestions, applied waiver expiry, and unreadable proposal dates.
+with tempfile.TemporaryDirectory(dir=tmp) as work570:
+    work570 = pathlib.Path(work570)
+    failures570 = []
+
+    def verify570(condition, detail):
+        if not condition:
+            failures570.append(detail)
+
+    # The title is chosen to give the real starter policy a digits-only hash.
+    init_skill570 = work570 / "tora-project-init"
+    shutil.copytree(INIT.parents[1], init_skill570, ignore=shutil.ignore_patterns("__pycache__"))
+    template570 = init_skill570 / "assets/starter-policies/POL-0001.yaml"
+    template570.write_text(re.sub(r"^title:.*$", "title: Numeric hash fixture 4050",
+                                  template570.read_text(encoding="utf-8"), flags=re.M),
+                           encoding="utf-8")
+    project570 = work570 / "numeric"
+    r = run(init_skill570 / "scripts/init.py", project570,
+            "--starter-policies", "POL-0001", "--approved-by", "tester")
+    verify570(r.returncode == 0, f"init: {r.stdout}{r.stderr}")
+    specs570 = project570 / "specs"
+    policy570 = specs570 / "yaml/policies/POL-0001.yaml"
+    digest570 = "3436965590040902"
+    if policy570.is_file():
+        initialized570 = policy570.read_text(encoding="utf-8")
+        for mode570 in ("init", "insert", "replace"):
+            if mode570 != "init":
+                hash_line570 = "" if mode570 == "insert" else "approved_hash: null  # approval note\n"
+                policy570.write_text(re.sub(r"^approved_hash:.*\n", hash_line570,
+                                            initialized570, flags=re.M), encoding="utf-8")
+                r = run(VAL / "approval.py", specs570, "record", "POL-0001")
+                verify570(r.returncode == 0 and "recorded: POL-0001" in r.stdout,
+                          f"{mode570} record: {r.stdout}{r.stderr}")
+            recorded570 = policy570.read_text(encoding="utf-8")
+            suffix570 = "  # approval note" if mode570 == "replace" else ""
+            verify570(f'approved_hash: "{digest570}"{suffix570}' in recorded570.splitlines()
+                      and _yaml.safe_load(recorded570).get("approved_hash") == digest570,
+                      f"{mode570} did not write the numeric hash as a string")
+            r = run(VAL / "approval.py", specs570, "check")
+            verify570(r.returncode == 0 and "changed 0, unrecorded 0" in r.stdout,
+                      f"{mode570} check: {r.stdout}{r.stderr}")
+    else:
+        verify570(False, "numeric starter policy was not written")
+
+    sample570 = work570 / "sample"
+    shutil.copytree(EXAMPLE, sample570, ignore=shutil.ignore_patterns("__pycache__"))
+    specs570 = sample570 / "specs"
+    upstream570 = next((specs570 / "yaml").rglob("SPEC-AUTH-001.yaml"))
+    before570 = upstream570.read_text(encoding="utf-8")
+
+    def git570(*args, date=None):
+        env = dict(os.environ)
+        if date:
+            env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"{date}T12:00:00"
+        return subprocess.run(
+            ["git", "-C", str(sample570), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *args],
+            capture_output=True, text=True, env=env, check=True)
+
+    git570("init", "-q")
+    git570("add", "-A")
+    git570("commit", "-qm", "baseline", date="2026-12-01")
+    upstream570.write_text(before570.replace("認証結果を返す。", "認証の結果を返す。"),
+                           encoding="utf-8")
+    r = run(VAL / "suspect.py", specs570, "mark", "SPEC-AUTH-001", "--date", "2026-12-02")
+    verify570(r.returncode == 0, f"suspect mark: {r.stdout}{r.stderr}")
+    r = run(VAL / "approval.py", specs570, "record", "SPEC-AUTH-001")
+    after570 = _yaml.safe_load(upstream570.read_text(encoding="utf-8"))
+    verify570(r.returncode == 0 and "recorded: SPEC-AUTH-001" in r.stdout
+              and after570["approved_hash"] != _yaml.safe_load(before570)["approved_hash"],
+              f"re-approval: {r.stdout}{r.stderr}")
+    git570("add", "-A")
+    git570("commit", "-qm", "prose and re-approval", date="2026-12-02")
+    r = run(VAL / "suspect.py", specs570, "suggest")
+    verify570(r.returncode == 0
+              and "candidate: SCR-AUTH-001 (flagged for SPEC-AUTH-001)" in r.stdout,
+              f"suspect suggest: {r.stdout}{r.stderr}")
+
+    plans570 = specs570 / "yaml/_plans"
+    def waiver570(name, days, closure=""):
+        expiry = datetime.date.today() + datetime.timedelta(days=days)
+        (plans570 / f"{name}.change.yaml").write_text(
+            f"change:\n  name: {name}\n  status: applied\n  expires_at: {expiry}\n{closure}",
+            encoding="utf-8")
+        return expiry
+
+    expired570 = waiver570("applied-expired", -1)
+    soon570 = waiver570("applied-soon", 14)
+    waiver570("applied-later", 15)
+    waiver570("applied-closed", -1, f'  waiver_closed_at: "{today561}"\n')
+    r = run(VAL / "checkup.py", specs570)
+    verify570(r.returncode == 0
+              and f"| applied-expired | {expired570} | -1 | 期限切れ |" in r.stdout
+              and f"| applied-soon | {soon570} | 14 | 期限間近 |" in r.stdout
+              and "applied-closed" not in r.stdout and "applied-later" not in r.stdout,
+              f"waiver monitoring: {r.stdout.partition('## 変更提案の期限の状態')[2].split('## ', 1)[0]}{r.stderr}")
+    r = run(VAL / "validate.py", specs570)
+    verify570(r.returncode == 0, f"valid closure date: {r.stdout}{r.stderr}")
+
+    waiver570("invalid-closure", -1, "  waiver_closed_at: not-a-date\n")
+    (plans570 / "invalid-date.change.yaml").write_text(
+        "change:\n  status: proposed\n  expires_at: 2026-02-30\n", encoding="utf-8")
+    r = run(VAL / "validate.py", specs570)
+    verify570(r.returncode == 1
+              and "invalid-closure.change.yaml: change.waiver_closed_at must be a date (YYYY-MM-DD)" in r.stdout
+              and "invalid-date.change.yaml: cannot read change proposal" in r.stdout,
+              f"invalid proposal dates: {r.stdout}{r.stderr}")
+
+    check("570 approval and waiver regressions", not failures570, "\n".join(failures570))
+
+# 249. Issue #572: item names are title-first in generated navigation and links.
+with tempfile.TemporaryDirectory(prefix="tora-display-names-") as tmp572:
+    specs572 = pathlib.Path(tmp572) / "specs"
+    shutil.copytree(EXAMPLE / "specs" / "yaml", specs572 / "yaml", ignore=shutil.ignore_patterns("__pycache__"))
+    r = run(BLD / "build.py", specs572)
+    check("572 build display-name fixture", r.returncode == 0, r.stderr if r.returncode else "")
+    if r.returncode == 0:
+        md572 = specs572 / "markdown"
+        name572 = "ログイン処理の振る舞い（SPEC-AUTH-001）"
+        index572 = (md572 / "index.md").read_text(encoding="utf-8")
+        test572 = (md572 / "tests/auth/TEST-AUTH-001.md").read_text(encoding="utf-8")
+        registry572 = (md572 / "_project/logs.md").read_text(encoding="utf-8")
+        check("572 Markdown item links and prose reference",
+              f"| [{name572}](specifications/common/auth/SPEC-AUTH-001.md)" in index572
+              and f"[{name572}](../../specifications/common/auth/SPEC-AUTH-001.md)" in test572
+              and f"[{name572}](../specifications/common/auth/SPEC-AUTH-001.md)" in registry572
+              and "[SPEC-AUTH-001](../../specifications/common/auth/SPEC-AUTH-001.md) の正常系" in test572)
+        html572 = (specs572 / "html/index.html").read_text(encoding="utf-8")
+        check("572 HTML item labels in navigation, cards, links and graph",
+              all(fragment in html572 for fragment in (
+                  'return title ? `${title}（${id}）` : id;',
+                  'data-id="${esc(i.id)}">${esc(itemName(i))}</a>',
+                  '<div class="t">${esc(itemName(i))}</div>',
+                  '>${esc(itemName(item))}</a>',
+                  'list.map(itemLink)',
+                  'down.map(id => itemLink(byId[id]))',
+                  '<option value="${esc(r.id)}">${esc(itemName(r))}</option>',
+                  '<title>${esc(itemName(byId[id]))}</title>',
+              )))
+
+    for rel572 in ("specifications/common/auth/SPEC-AUTH-001.yaml", "tests/auth/TEST-AUTH-001.yaml"):
+        item572 = specs572 / "yaml" / rel572
+        item572.write_text(re.sub(r"(?m)^title: .+$", 'title: "[任意] | 出力（補足）"',
+                                  item572.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+    r = run(BLD / "build.py", specs572, "--no-html")
+    check("572 build special-character titles", r.returncode == 0, r.stdout + r.stderr if r.returncode else "")
+    if r.returncode == 0:
+        proposal572 = (specs572 / "markdown/_project/changes/ears-pattern-introduction.md").read_text(encoding="utf-8")
+        changes572, _, remaining572 = proposal572.partition("\n変えない範囲:\n")
+        unchanged572, _, impacts572 = remaining572.partition("\n影響候補:\n")
+        label572 = r"\[任意\] \| 出力（補足）"
+        spec_link572 = f"| [{label572}（SPEC-AUTH-001）](../../specifications/common/auth/SPEC-AUTH-001.md) | "
+        test_link572 = f"| [{label572}（TEST-AUTH-001）](../../tests/auth/TEST-AUTH-001.md) | "
+        check("572 special-character links in all three change proposal tables",
+              spec_link572 in changes572 and spec_link572 in unchanged572 and test_link572 in impacts572)
+
+# 250. Issue #574: EARS pattern display names.
+if True:
+    _b574 = (BLD / "build.py").read_text(encoding="utf-8")
+    _h574 = (BLD / "build_html.py").read_text(encoding="utf-8")
+    _g574 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+    check("574 pattern labels in Markdown and HTML builders",
+          '"ubiquitous": "常時適用"' in _b574 and '"unwanted": "異常対応"' in _b574
+          and '"plain": "その他"' in _b574
+          and '"ubiquitous":"常時適用"' in _h574 and '"optional":"任意機能"' in _h574
+          and '"unwanted":"異常対応"' in _h574 and '"plain":"その他"' in _h574
+          and "望ましくない場合" not in _h574 and "パターンなし" not in _b574)
+    check("574 pattern names in authoring guide",
+          "常時適用型" in _g574 and "異常対応型" in _g574
+          and "上記5パターンに該当しない規則は、その他（plain）" in _g574
+          and "望ましくない場合" not in _g574)
+
+failed = [n for n, ok, _ in results if not ok]
+print(f"\n{len(results) - len(failed)}/{len(results)} passed")
+sys.exit(1 if failed else 0)

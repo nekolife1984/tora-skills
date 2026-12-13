@@ -1,0 +1,42 @@
+project:
+  name: sample-auth-system
+  title: サンプル認証システム
+  version: 0.1.0
+  description: YAML仕様書サンプルの検証用プロジェクト。ログインとアカウントロックを題材にする。
+  background: ログインまわりの改修にあたり、認証とアカウントロックの仕様が資料ごとに散らばっていたため、1か所に集約する必要があった。
+  purpose: ログインとアカウントロックの仕様を、要件から実装とテストまで辿れる形で明確にする。
+  scope: ログイン、パスワード誤り時の失敗回数の管理、アカウントロックと自動解除。
+  out_of_scope: パスワード再発行、多要素認証、シングルサインオン。
+  overview_image: assets/project-overview.svg
+domains:
+  - { id: auth, title: 認証 }
+id_rules:
+  format: "<TYPE>-<DOMAIN>-<NNN>"
+  types: [REQ, SPEC, FLOW, SCR, IF, DATA, PDATA, NFR, PERM, STATE, JOB, DEP, OPS, DES, DDES, DEC, TEST, POL]
+  reuse: forbidden
+components: [common, frontend, backend]
+profile: web
+statuses: [draft, review, approved, deprecated]
+applicability:
+  - { type: REQ, decision: apply }
+  - { type: SPEC, decision: apply }
+  - { type: FLOW, decision: apply }
+  - { type: SCR, decision: apply }
+  - { type: IF, decision: apply }
+  - { type: DATA, decision: apply }
+  - { type: PDATA, decision: apply }
+  - { type: NFR, decision: apply }
+  - { type: PERM, decision: apply }
+  - { type: STATE, decision: apply }
+  - { type: JOB, decision: apply }
+  - { type: DEP, decision: apply }
+  - { type: OPS, decision: apply }
+  - { type: DES, decision: apply }
+  - { type: DDES, decision: apply }
+  - { type: DEC, decision: apply }
+  - { type: TEST, decision: apply }
+  - { type: POL, decision: apply }
+
+# implementation (optional, used by tora-implement)
+# code_dir: .
+# test_command: ""

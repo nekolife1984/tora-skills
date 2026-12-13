@@ -1,0 +1,5 @@
+name: "tora_implement"
+title: "仕様書からの実装"
+description: "承認済みのYAML仕様と設計を読み、対象範囲だけを実装し、仕様IDの参照とテスト結果で裏付けて報告する。未承認の項目は実装しない。仕様の作成はtora-author、検証はtora-validate、生成はtora-buildの仕事である。"
+category: "Work and knowledge"
+include_in_prompt: false

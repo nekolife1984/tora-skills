@@ -1,0 +1,37 @@
+id: PDATA-USER-001
+type: data
+title: users テーブル（物理）
+domain: auth
+component: backend
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: 4f04c77a47a4a235
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, data]
+links:
+  upstream: [DATA-USER-001]
+  downstream: [DES-AUTH-001]
+description: |
+  論理データ DATA-USER-001 の物理化。users テーブルとしてデータベースに配置する。
+  意味と制約の正本は論理側であり、ここではテーブル名と物理型と主キーとインデックスだけを定義する。
+rationale: |
+  ログインIDであるメールアドレスでの参照が認証の中心になるため、一意インデックスで参照を安定させる。
+  主キーには、変更され得るメールアドレスではなく、サロゲートキーの id を使う。
+layer: physical
+table: users
+engine: PostgreSQL
+table_version: "1"
+fields:
+  - { name: id, column: id, physical_type: bigint, primary_key: true, required: true, unique: false }
+  - { name: email, column: email, physical_type: varchar, length: 255, primary_key: false, required: true, unique: true }
+  - { name: password_hash, column: password_hash, physical_type: varchar, length: 255, primary_key: false, required: true, unique: false }
+  - { name: failed_count, column: failed_count, physical_type: integer, primary_key: false, required: true, unique: false }
+  - { name: locked_until, column: locked_until, physical_type: timestamptz, primary_key: false, required: false, unique: false }
+indexes:
+  - { name: idx_users_email, columns: [email], unique: true }
+retention: アカウント削除まで
+open_questions: []

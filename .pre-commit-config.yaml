@@ -1,0 +1,25 @@
+# Setup (once): pre-commit install
+# Manual check:  pre-commit run --all-files
+# The asset copies and the example project are byte-identical copies of
+# the canonical scripts (sync verified by the test suite); skip them.
+exclude: ^(skills/tora-project-init/assets/|examples/)
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.4.1
+    hooks:
+      - id: mypy
+        additional_dependencies: [pyyaml, types-pyyaml, jsonschema]
+  - repo: local
+    hooks:
+      - id: spec-tests
+        name: spec test suite (tests/run_tests.py)
+        entry: python3 tests/run_tests.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

@@ -1,0 +1,27 @@
+id: REQ-AUTH-002
+type: requirement
+title: 連続失敗したアカウントを一時的にロックする
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: db7d5791c099aa22
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-20
+tags: [auth, security]
+verification_method: test
+links:
+  upstream: []
+  downstream: [SPEC-AUTH-002, FLOW-AUTH-001]
+description: |
+  不正ログインを防ぐため、パスワード入力を連続して失敗したアカウントを一時的にロックする。
+rationale: |
+  総当たり攻撃による不正アクセスを抑止するためである。
+source: サンプル要件（検証用）
+priority: must
+category: security
+constraints: [ロック中も管理者による解除は可能であること]
+acceptance_refs: [SPEC-AUTH-002]
