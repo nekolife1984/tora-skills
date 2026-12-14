@@ -2,6 +2,8 @@
 
 > 生成物につき編集禁止。正本は specs/yaml/_plans/ears-pattern-introduction.change.yaml である。
 
+[← 仕様目次へ戻る](../../index.md)
+
 - 状態: 反映済み ／ 作成: 2026-11-21 ／ 承認: sample-reviewer（2026-11-21）
 - 理由: ルールの書き方をそろえ、異常系の書き漏れに気づけるようにするため。
 

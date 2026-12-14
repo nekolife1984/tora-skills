@@ -269,7 +269,7 @@ FIELD_LABELS = {
     "content_type": "コンテンツタイプ", "automation": "自動化", "components": "構成要素",
     "decisions": "関連する決定", "examples": "例", "functions": "機能", "inputs": "入力",
     "messages": "メッセージ", "outputs": "出力", "protocol": "プロトコル", "retention": "保持期間",
-    "description_ref": "説明の参照先", "error_codes": "エラーコード", "log_events": "ログイベント", "metric_events": "計測イベント", "calendar_ref": "営業日カレンダー", "target_scope": "対象範囲", "cutoff": "締め境界", "reprocess_input": "再処理時に使う入力", "zero_handling": "0件のときの扱い", "rerun": "再実行", "resume_unit": "再開単位", "output_handling": "再実行時の出力の扱い", "completion_check": "業務上の完了判定", "refs": "照合先", "criteria": "照合内容", "on_mismatch": "差異があるときの扱い", "job_dependencies": "先行ジョブと起動条件", "job_ref": "先行ジョブ", "wait_for": "待つ対象", "channels": "配布経路", "platform": "プラットフォーム", "store_review": "審査", "availability": "取得開始", "rollout": "段階公開", "recovery": "停止後の回復策", "os_permissions": "OS のアクセス許可", "permission_kind": "許可の種類", "request_trigger": "要求する契機", "permission_scope": "許可範囲", "when_denied": "拒否・限定許可時の操作", "recheck_trigger": "再判定の契機", "device_storage": "端末保存", "migration": "旧版からの移行", "restore": "復元", "erasure": "消去対象", "table_refs": "参照する表", "ref": "参照先", "fixed_at": "版の確定時点", "table_version": "表の版", "applied_versions": "適用版", "subject": "対象", "client_version": "クライアント版", "server_version": "サーバー版", "content_version": "コンテンツ版", "audience": "適用対象者", "period": "適用期間", "granted_handling": "配布済みの扱い", "save_format": "セーブ形式", "format_version": "形式の版", "readable_versions": "読める版", "written_version": "書き込む版", "realtime": "リアルタイム同期", "decider": "確定主体", "tick": "tick", "late_arrival": "遅着時の扱い", "resync": "再同期の条件", "entity": "対象エンティティ",
+    "description_ref": "説明の参照先", "error_codes": "エラーコード", "log_events": "ログイベント", "metric_events": "計測イベント", "calendar_ref": "営業日カレンダー", "target_scope": "対象範囲", "cutoff": "締め境界", "reprocess_input": "再処理時に使う入力", "zero_handling": "0件のときの扱い", "rerun": "再実行", "resume_unit": "再開単位", "output_handling": "再実行時の出力の扱い", "completion_check": "業務上の完了判定", "refs": "照合先", "criteria": "照合内容", "on_mismatch": "差異があるときの扱い", "job_dependencies": "先行ジョブと起動条件", "job_ref": "先行ジョブ", "wait_for": "待つ対象", "channels": "配布経路", "platform": "プラットフォーム", "store_review": "審査", "availability": "取得開始", "rollout": "段階公開", "recovery": "停止後の回復策", "os_permissions": "OS のアクセス許可", "permission_kind": "許可の種類", "request_trigger": "要求する契機", "permission_scope": "許可範囲", "when_denied": "拒否・限定許可時の操作", "recheck_trigger": "再判定の契機", "device_storage": "端末保存", "migration": "旧版からの移行", "restore": "復元", "erasure": "消去対象", "table_refs": "参照する表", "ref": "参照先", "fixed_at": "版の確定時点", "table_version": "表の版", "applied_versions": "適用版", "subject": "対象", "client_version": "クライアント版", "server_version": "サーバー版", "content_version": "コンテンツ版", "audience": "適用対象者", "period": "適用期間", "granted_handling": "配布済みの扱い", "save_format": "セーブ形式", "format_version": "形式の版", "readable_versions": "読める版", "written_version": "書き込む版", "realtime": "リアルタイム同期", "decider": "確定主体", "tick": "ティック", "late_arrival": "遅着時の扱い", "resync": "再同期の条件", "entity": "対象エンティティ",
     "initial_state": "初期状態", "states": "状態一覧", "transitions": "状態遷移", "from": "遷移元", "to": "遷移先", "on": "きっかけ",
     "start_condition": "開始条件", "end_condition": "終了条件", "stages": "段階", "stage": "段階", "actor": "担当者", "handoff": "引渡し条件",
     "targets": "対象", "promotion_path": "昇格経路", "env_differences": "環境別の差分", "release_strategy": "リリース方式", "gate": "進行・停止条件",
@@ -294,6 +294,18 @@ FIELD_LABELS = {
     "delimiter": "区切り文字", "line_ending": "改行コード", "header": "ヘッダー", "trailer": "トレーラー",
     "file_name_pattern": "ファイル名パターン", "location": "配置場所", "records": "レコード定義",
     "engine": "DBエンジン", "position": "桁位置", "direction": "入出力", "timing": "受け渡し",
+    "acceptance_criteria": "受け入れ条件", "aliases": "別名", "applicability": "適用方針", "audit": "監査",
+    "background": "背景", "binding": "拘束範囲", "branches": "分岐", "calendar_id": "カレンダーID", "calendars": "カレンダー",
+    "change": "変更", "changes": "変更提案", "children": "子項目", "code_dir": "コードフォルダ", "code_ref": "コード参照先", "common_fields": "共通項目",
+    "component_labels": "コンポーネント表示名", "contract": "契約", "counting": "数え方", "definition": "定義", "domains": "ドメイン",
+    "downstream": "下流", "elements": "画面要素", "event": "イベント", "file": "ファイル", "holidays": "休日",
+    "http_status": "HTTPステータス", "id_rules": "ID規則", "implementation": "実装", "impacts": "影響", "items": "項目",
+    "layout": "レイアウト", "link_type": "リンク種別", "link_types": "リンク種別", "links": "リンク", "logs": "ログ",
+    "meaning": "意味", "openapi_ref": "OpenAPI参照先", "out_of_scope": "対象外", "overview_image": "概要画像",
+    "parameters": "パラメータ", "profile": "プロファイル", "project": "プロジェクト", "purpose": "目的", "reason": "理由",
+    "reason_kind": "理由の種別", "reuse": "再利用", "severity": "重要度", "statuses": "状態の語彙", "systems": "システム",
+    "tables": "テーブル", "term": "用語", "terms": "用語", "test_command": "テストコマンド", "tokens": "トークン",
+    "types": "種別", "unchanged": "変えないもの", "upstream": "上位", "valid_to": "終了日",
 }
 VALUE_LABELS = {
     "type": {"requirement": "要件", "specification": "機能仕様", "flow": "業務フロー", "screen": "画面仕様",
@@ -324,6 +336,10 @@ TYPE_FIELD_LABELS = {
     "policy": {"exceptions": "例外"},
     "interface": {"completion": "業務完了の意味"},
     "job": {"target": "処理対象"},
+    # a specification's examples are its decision table (584): the
+    # given/when/then rows line the input conditions up against
+    # their results, boundaries included
+    "specification": {"examples": "判断表（具体例）"},
 }
 def label(key, parent=None, itype=None):
     if key is True:
@@ -389,10 +405,14 @@ def _named_system(system_id):
     return _nm if _nm == system_id else f"{_nm}（{system_id}）"
 
 
-def _dict_table(rows, cols, parent, *, format_item=None):
-    lines = ["| " + " | ".join(label(c, parent) for c in cols) + " |",
-             "|" + "---|" * len(cols)]
-    for r in rows:
+def _dict_table(rows, cols, parent, *, format_item=None, numbered=False):
+    # numbered tables (584) lead with a step number so a procedure
+    # can be followed and referred to by number ("手順3") while it
+    # is being carried out
+    head = (["番号"] if numbered else []) + [label(c, parent) for c in cols]
+    lines = ["| " + " | ".join(head) + " |",
+             "|" + "---|" * len(head)]
+    for i, r in enumerate(rows, 1):
         def _c(c, _r=r):
             _v = _r.get(c)
             if c == "item" and format_item is not None:
@@ -402,7 +422,8 @@ def _dict_table(rows, cols, parent, *, format_item=None):
                 # as its id, like the participants diagram (448)
                 return _named_system(str(_v)).replace("|", "｜").replace("\n", " ")
             return _cell(c, _v)
-        lines.append("| " + " | ".join(_c(c) for c in cols) + " |")
+        cells = ([str(i)] if numbered else []) + [_c(c) for c in cols]
+        lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
 
@@ -490,9 +511,14 @@ def _table_for(rows, key, declared_roles=None):
     if all({"code", "condition"} <= set(r) and set(r) <= {"code", "condition", "message"} for r in rows):
         cols = [c for c in ["code", "condition", "message"] if any(c in r for r in rows)]
         return _dict_table(rows, cols, key)
-    if all("action" in r and set(r) <= {"action", "expected", "confirm"} and ("expected" in r or "confirm" in r) for r in rows):
+    if all("action" in r and set(r) <= {"action", "expected", "confirm"} for r in rows) \
+            and (key == "steps" or all("expected" in r or "confirm" in r for r in rows)):
+        # procedure steps carry a number (584); action rows under
+        # any other field keep the plain table, and action-only
+        # steps still table (numbered) instead of falling back to
+        # bullets, so the numbering never silently disappears
         cols = [c for c in ["action", "expected", "confirm"] if any(c in r for r in rows)]
-        return _dict_table(rows, cols, key)
+        return _dict_table(rows, cols, key, numbered=key == "steps")
     if all({"metric", "threshold"} <= set(r) and set(r) <= {"metric", "threshold", "measurement"} for r in rows):
         cols = [c for c in ["metric", "threshold", "measurement"] if any(c in r for r in rows)]
         return _dict_table(rows, cols, key)
@@ -1011,7 +1037,7 @@ _FIELD_ORDER = [
     "classes", "decisions", "states", "transitions",
     "messages", "table_refs",
     "roles", "matrix", "metrics",
-    "escalation", "completion", "delivery", "mapping", "lifecycle",
+    "escalation", "completion", "delivery", "mapping", "lifecycle", "contract",
     "realtime", "verifiable",
     "idempotency", "retry", "failure_handling", "timeout_minutes",
     "rerun", "completion_check",
@@ -1073,10 +1099,23 @@ def render(it):
             _basic.append((_bk, _fv))
     _basic_keys = {_bk for _bk, _ in _basic}
     _basic_done = False
+    _summary_marked = False
+
+    def _end_summary():
+        # Sentinel marking where the 概要 section (description,
+        # layout, rationale) ends and the generated sections
+        # begin, so the contents list can be placed there even
+        # when the description carries its own headings (#579).
+        # The caller strips it; it never reaches the output.
+        nonlocal _summary_marked
+        if not _summary_marked:
+            lines.append("\x00tora-summary-end\x00")
+            _summary_marked = True
 
     def _flush_basic():
         nonlocal _basic_done
         if _basic and not _basic_done:
+            _end_summary()
             lines.append("#### 基本情報")
             lines.append("| 項目 | 内容 |")
             lines.append("|---|---|")
@@ -1093,6 +1132,7 @@ def render(it):
             continue
         if k != "rationale":
             _flush_basic()
+            _end_summary()
         if k == "open_questions" and isinstance(v, list):
             lines.append(f"#### {label(k, None, itype)}")
             lines += _alert("WARNING", ["決まっていない事項です。解決するまでこの項目は下書きのままになります。"]
@@ -1224,6 +1264,26 @@ if isinstance(_prj, dict) and _prj.get("overview_image"):
     _odst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(_osrc, _odst)
 
+# reading_start: the optional purpose-based entry links for the top
+# of the index (#583). Checked here, before anything is written, so
+# a missing target stops the build instead of leaving a dead link
+# at the entrance. The same rules live in validate.py.
+_reading_start = []
+_rs = _proj.get("reading_start")
+if _rs is not None:
+    if not isinstance(_rs, list) or len(_rs) > 5:
+        print("ERROR: project.yaml reading_start must be a list of at most 5 {label, target} entries"); sys.exit(1)
+    for _i, _e in enumerate(_rs):
+        _label = _e.get("label") if isinstance(_e, dict) else None
+        _target = _e.get("target") if isinstance(_e, dict) else None
+        if not isinstance(_label, str) or not _label.strip() or not isinstance(_target, str) or not _target.strip():
+            print(f"ERROR: project.yaml reading_start[{_i}] must have a non-empty label and target"); sys.exit(1)
+        if _target not in items:
+            print(f"ERROR: project.yaml reading_start[{_i}] target {_target!r} does not exist"); sys.exit(1)
+        if _target in [t for _, t in _reading_start]:
+            print(f"ERROR: project.yaml reading_start has a duplicate entry for {_target}"); sys.exit(1)
+        _reading_start.append((_label.strip(), _target))
+
 # Registry appendices for the _project output, built once here so the
 # project files and the index share the same tables.
 _APPENDICES: list = []
@@ -1270,7 +1330,41 @@ def _system_interfaces():
     return users
 
 
-def _registry_appendix(fname, section, title, header, row_fn, users_field=None, users_key=None):
+def _reg_anchor(key):
+    """Stable anchor for one registry definition (#580): the key
+    lowercased, with every run of non-word characters folded to a
+    hyphen, so auth.lock_minutes is #auth-lock_minutes and a
+    Japanese glossary term keeps its spelling. The anchor depends
+    only on the key, never on the row's position or the other
+    rows, except that _reg_anchor_map numbers collisions."""
+    s = re.sub(r"[^\w]+", "-", str(key).strip().lower(), flags=re.UNICODE).strip("-")
+    return s or "entry"
+
+
+def _reg_anchor_map(fname, section, key_field):
+    """Registry key -> anchor on the registry page, in registry
+    order. Keys that fold to the same anchor (auth.lock and
+    auth-lock) and repeated keys (a calendar id kept for several
+    versions) are numbered -2, -3, ... so every definition stays
+    reachable; a reference by key alone lands on the first."""
+    anchors = {}
+    used = set()
+    for _r in _registry(fname, section):
+        if not isinstance(_r, dict) or _r.get(key_field) in (None, ""):
+            continue
+        _k = str(_r[key_field])
+        _base = _reg_anchor(_k)
+        _a = _base
+        _n = 2
+        while _a in used:
+            _a = f"{_base}-{_n}"
+            _n += 1
+        used.add(_a)
+        anchors.setdefault(_k, _a)
+    return anchors
+
+
+def _registry_appendix(fname, section, title, header, row_fn, users_field=None, users_key=None, key_field=None):
     rows = _registry(fname, section)
     if not rows:
         return None
@@ -1280,7 +1374,28 @@ def _registry_appendix(fname, section, title, header, row_fn, users_field=None, 
         _base_fn = row_fn
         row_fn = lambda r: _base_fn(r) + f" {_users_cell(_users, r.get(users_key))} |"
     lines = ["", f"## {title}", "", "| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
-    lines += [row_fn(r) for r in rows]
+    if key_field:
+        # Each definition carries its own anchor in the key cell
+        # (#580), so a reference link lands on the definition
+        # itself instead of the top of the registry page. The
+        # numbering mirrors _reg_anchor_map: rows are walked in
+        # registry order and collisions take -2, -3, ...
+        _used = set()
+        for _r in rows:
+            _row = row_fn(_r)
+            if isinstance(_r, dict) and _r.get(key_field) not in (None, ""):
+                _base = _reg_anchor(_r[key_field])
+                _a = _base
+                _n = 2
+                while _a in _used:
+                    _a = f"{_base}-{_n}"
+                    _n += 1
+                _used.add(_a)
+                if _row.startswith("| "):
+                    _row = f'| <a id="{_a}"></a>' + _row[2:]
+            lines.append(_row)
+    else:
+        lines += [row_fn(r) for r in rows]
     return lines
 
 
@@ -1292,13 +1407,13 @@ def _add_appendix(fname, lines) -> None:
 _add_appendix("params.yaml", _registry_appendix(
     "params.yaml", "parameters", "共通パラメータ", ["名前", "値", "単位", "説明"],
     lambda _p: f"| {_p.get('name')} | {_p.get('value')} | {_p.get('unit', '')} | {_p.get('description', '')} |",
-    users_field="uses_params", users_key="name"))
+    users_field="uses_params", users_key="name", key_field="name"))
 
 # error code registry, for the _project output
 _add_appendix("errors.yaml", _registry_appendix(
     "errors.yaml", "errors", "エラーコード一覧", ["コード", "説明", "メッセージ", "HTTP状態", "重要度", "対応"],
     lambda _e: f"| {_e.get('code')} | {_e.get('description', '')} | {_e.get('message', '')} | {_e.get('http_status', '')} | {_e.get('severity', '')} | {_e.get('handling', '')} |",
-    users_field="error_codes", users_key="code"))
+    users_field="error_codes", users_key="code", key_field="code"))
 
 # log event registry, for the _project output
 def _logs_appendix():
@@ -1318,7 +1433,7 @@ def _logs_appendix():
     lines = _registry_appendix(
         "logs.yaml", "logs", "ログ一覧", ["イベント", "説明", "レベル", "記録項目", "保持期間", "監査"],
         lambda _l: f"| {_l.get('event')} | {_l.get('description', '')} | {_l.get('level', '')} | {_join_or_str(_l.get('fields'))} | {_l.get('retention', '')} | {'対象' if _l.get('audit') else ''} |",
-        users_field="log_events", users_key="event")
+        users_field="log_events", users_key="event", key_field="event")
     if _cf:
         lines += ["", f"共通項目（全イベントに記録する）: {'、'.join(_cf)}"]
     return lines
@@ -1380,7 +1495,8 @@ def _systems_diagram():
 def _systems_appendix():
     lines = _registry_appendix(
         "systems.yaml", "systems", "連携システム一覧", ["システムID", "名称", "説明", "提供組織", "責任部署", "窓口", "利用状態", "契約・SLA参照"],
-        lambda _s: f"| {_s.get('system_id')} | {_s.get('name', '')} | {_s.get('description', '')} | {_s.get('provider', '')} | {_s.get('owner_dept', '')} | {_s.get('contact', '')} | {_s.get('status', '')} | {_s.get('contract_ref', '')} |")
+        lambda _s: f"| {_s.get('system_id')} | {_s.get('name', '')} | {_s.get('description', '')} | {_s.get('provider', '')} | {_s.get('owner_dept', '')} | {_s.get('contact', '')} | {_s.get('status', '')} | {_s.get('contract_ref', '')} |",
+        key_field="system_id")
     if lines is None:
         return None
     _ifmap = _system_interfaces()
@@ -1401,17 +1517,19 @@ _add_appendix("systems.yaml", _systems_appendix())
 _add_appendix("metrics.yaml", _registry_appendix(
     "metrics.yaml", "metrics", "計測イベント一覧", ["名前", "業務上の意味", "発火条件", "発生元", "属性", "重複時の数え方"],
     lambda _m: f"| {_m.get('name')} | {_m.get('meaning', '')} | {_m.get('trigger', '')} | {_m.get('source', '')} | {_join_or_str(_m.get('properties'))} | {_m.get('counting', '')} |",
-    users_field="metric_events", users_key="name"))
+    users_field="metric_events", users_key="name", key_field="name"))
 
 # calendars registry, for the _project output
 _add_appendix("calendars.yaml", _registry_appendix(
     "calendars.yaml", "calendars", "営業日カレンダー一覧", ["カレンダーID", "版", "名称", "休日の定義", "例外・特別日程", "適用開始", "適用終了"],
-    lambda _c: f"| {_c.get('calendar_id')} | {_c.get('version', '')} | {_c.get('name', '')} | {_c.get('holidays', '')} | {_c.get('exceptions', '')} | {_c.get('valid_from', '')} | {_c.get('valid_to', '')} |"))
+    lambda _c: f"| {_c.get('calendar_id')} | {_c.get('version', '')} | {_c.get('name', '')} | {_c.get('holidays', '')} | {_c.get('exceptions', '')} | {_c.get('valid_from', '')} | {_c.get('valid_to', '')} |",
+    key_field="calendar_id"))
 
 # design tokens registry, for the _project output
 _add_appendix("design.yaml", _registry_appendix(
     "design.yaml", "tokens", "デザイントークン", ["名前", "種類", "値", "説明"],
-    lambda _t: f"| {_t.get('name')} | {_t.get('kind', '')} | {_t.get('value')} | {_t.get('description', '')} |"))
+    lambda _t: f"| {_t.get('name')} | {_t.get('kind', '')} | {_t.get('value')} | {_t.get('description', '')} |",
+    key_field="name"))
 
 # Registry reference tables for item pages: when an item references
 # registry entries (common parameters, error codes, log events,
@@ -1419,7 +1537,8 @@ _add_appendix("design.yaml", _registry_appendix(
 # table instead of a bare list of names, so the page reads on its
 # own. The columns mirror the registry pages in _project. The key
 # cell stays plain text here; the per-item writer links it to the
-# registry page, as it does for the list form.
+# definition's anchor on the registry page (#580), as it does for
+# the list form.
 _REG_REF_TABLES = {
     "uses_params": ("params.yaml", "parameters", "name", ["名前", "値", "単位", "説明"],
                     lambda _p: [_p.get("name"), _p.get("value"), _p.get("unit", ""), _p.get("description", "")]),
@@ -1485,23 +1604,32 @@ def _write_generated_items(items_dir) -> None:
         + r")(?![\w-])"
     )
     seg = re.compile(r"(`[^`]*`|\[[^\]]*\]\([^)]*\))")
-    # Glossary terms (and aliases) are linked to the glossary file at
-    # their first occurrence in each item file. A match flanked by
-    # katakana is part of a compound word and is left alone.
-    _terms: list = []
+    # Glossary terms (and aliases) are linked to the term's own
+    # definition in the glossary file (#580) at their first
+    # occurrence in each item file; an alias lands on the term it
+    # aliases. A match flanked by katakana is part of a compound
+    # word and is left alone.
+    _term_anchor: dict = {}
+    _gloss_anchors = _reg_anchor_map("glossary.yaml", "terms", "term")
     for _t in _registry("glossary.yaml", "terms"):
-        if isinstance(_t, dict):
+        if isinstance(_t, dict) and _t.get("term"):
             for _w in [_t.get("term")] + list(_t.get("aliases") or []):
-                if _w and str(_w) not in _terms:
-                    _terms.append(str(_w))
-    _terms.sort(key=len, reverse=True)
+                if _w and str(_w) not in _term_anchor:
+                    _term_anchor[str(_w)] = _gloss_anchors.get(str(_t["term"]), _reg_anchor(_t["term"]))
+    _terms = sorted(_term_anchor, key=len, reverse=True)
     _gpat = None
     if _terms:
-        _gpat = re.compile(r"(?<![ァ-ヶー・])(" + "|".join(re.escape(x) for x in _terms) + r")(?![ァ-ヶー・])")
+        # A katakana neighbour means a compound word, and an ASCII
+        # word character means a longer word (ID inside UUID);
+        # either way the match is left alone.
+        _gpat = re.compile(r"(?<![ァ-ヶー・A-Za-z0-9_])(" + "|".join(re.escape(x) for x in _terms) + r")(?![ァ-ヶー・A-Za-z0-9_])")
     # Registry references (parameter names, error codes, log events,
-    # metric names) are linked to their registry file, but only
-    # inside the section that lists them, so prose mentions of the
-    # same string elsewhere are not turned into links.
+    # metric names) are linked to their own definition in the
+    # registry file (#580), but only inside the section that lists
+    # them, so prose mentions of the same string elsewhere are not
+    # turned into links. The section table already expands the
+    # registry content (value, unit, description), so the reader
+    # sees the value without following the link.
     _reg_links = []
     for _fname, _section, _key, _heading in (
         ("params.yaml", "parameters", "name", "共通パラメータ"),
@@ -1512,7 +1640,29 @@ def _write_generated_items(items_dir) -> None:
         _keys = [str(_r[_key]) for _r in _registry(_fname, _section) if isinstance(_r, dict) and _r.get(_key)]
         if _keys:
             _reg_links.append((_heading, _fname[:-5] + ".md",
-                                 re.compile(r"(?<![\w.\-])(" + "|".join(re.escape(x) for x in sorted(_keys, key=len, reverse=True)) + r")(?![\w.\-])")))
+                                 re.compile(r"(?<![\w.\-])(" + "|".join(re.escape(x) for x in sorted(_keys, key=len, reverse=True)) + r")(?![\w.\-])"),
+                                 _reg_anchor_map(_fname, _section, _key)))
+    # A job's calendar_ref names a calendar id; the
+    # basic-information row expands it to the calendar's name and
+    # links to the definition (#580). One id may carry several
+    # versions with their own periods, so every version row is
+    # kept with its own anchor, numbered in registry order as on
+    # the registry page.
+    _calendars: dict = {}
+    _cal_used: set = set()
+    for _c in _registry("calendars.yaml", "calendars"):
+        if not isinstance(_c, dict) or not _c.get("calendar_id"):
+            continue
+        _base = _reg_anchor(_c["calendar_id"])
+        _a = _base
+        _n = 2
+        while _a in _cal_used:
+            _a = f"{_base}-{_n}"
+            _n += 1
+        _cal_used.add(_a)
+        _calendars.setdefault(str(_c["calendar_id"]), []).append(
+            (_a, str(_c.get("name") or ""), str(_c.get("version") or ""),
+             str(_c.get("valid_from") or ""), str(_c.get("valid_to") or "")))
     count = 0
     for it in select_items(lambda _x: True):
         fm: dict = {"id": it["id"], "title": it.get("title")}
@@ -1535,7 +1685,47 @@ def _write_generated_items(items_dir) -> None:
         dest_dir = items_dir / item_dirs[it["id"]]
         dest_dir.mkdir(parents=True, exist_ok=True)
         body_lines = render(it).splitlines()[1:]
-        out: list[str] = [f"# {it.get('title')}", "", "> 生成物につき編集禁止。正本は specs/ のYAMLである。", ""]
+        # A way back to the table of contents (#581), for a
+        # reader who opened this file first: the relative path
+        # from wherever the item file sits.
+        _back = os.path.relpath(items_dir / "index.md", dest_dir).replace(os.sep, "/")
+        # An identification line at the top of the body (#585),
+        # so a printed or copied item file says on its own which
+        # project and item it is, at what version and state,
+        # without leaning on the frontmatter. Missing values are
+        # left out rather than shown blank. The scope note keeps
+        # a single item from being mistaken for the whole spec.
+        def _ident_text(v):
+            t = " ".join(str(v).splitlines()).strip()
+            t = t.replace("\\", "\\\\")
+            for _ch in "[]|`*<>":
+                t = t.replace(_ch, "\\" + _ch)
+            return t
+        _pr585 = _proj.get("project") if isinstance(_proj, dict) else None
+        _pname = ""
+        if isinstance(_pr585, dict):
+            for _k in ("title", "name"):
+                _v = _pr585.get(_k)
+                if isinstance(_v, (str, int, float)) and str(_v).strip():
+                    _pname = _ident_text(_v)
+                    break
+        _ident = [_pname] if _pname else []
+        _ident.append(f"ID: {_ident_text(it['id'])}")
+        if it.get("version") not in (None, ""):
+            _ident.append(f"版: {_ident_text(it['version'])}")
+        if it.get("updated") not in (None, ""):
+            _ident.append(f"更新日: {_ident_text(it['updated'])}")
+        if it.get("status") not in (None, ""):
+            _st = str(vlabel("status", it["status"]))
+            _st_raw = str(it["status"])
+            _ident.append("状態: " + _ident_text(
+                _st if _st == _st_raw else f"{_st}（{_st_raw}）"))
+        out: list[str] = [f"# {it.get('title')}", "",
+                          "> 識別: " + "｜".join(_ident), ">",
+                          "> 生成物につき編集禁止。正本は specs/ のYAMLである。",
+                          "> このファイルは現在の項目のみを載せており、全仕様ではない。", "",
+                          f"[← 仕様目次へ戻る]({_back})", ""]
+        _header_len = len(out)
         _lay = it.get("layout")
         _lay_link = None
         if isinstance(_lay, dict) and _lay.get("file"):
@@ -1554,7 +1744,7 @@ def _write_generated_items(items_dir) -> None:
             if _w in _used_terms:
                 return _w
             _used_terms.add(_w)
-            return f"[{_w}]({_gloss_target})"
+            return f"[{_w}]({_gloss_target}#{_term_anchor[_w]})"
 
         def _extra_subs(text, reg, prose=False):
             # Glossary links go into the item's prose (description
@@ -1565,16 +1755,24 @@ def _write_generated_items(items_dir) -> None:
                 parts = seg.split(text)
                 text = "".join(p if i % 2 else _gpat.sub(_g_link, p) for i, p in enumerate(parts))
             if reg is not None:
-                _rpat, _rtarget = reg
+                _rpat, _rtarget, _ranchors = reg
                 parts = seg.split(text)
-                text = "".join(p if i % 2 else _rpat.sub(lambda m: f"[{m.group(0)}]({_rtarget})", p) for i, p in enumerate(parts))
+                text = "".join(p if i % 2 else _rpat.sub(
+                    lambda m: f"[{m.group(0)}]({_rtarget}#{_ranchors.get(m.group(0), _reg_anchor(m.group(0)))})", p)
+                    for i, p in enumerate(parts))
             return text
 
         in_fence = False
+        _fence = None  # (char, length) of the open code fence
         _cur_reg = None
         _in_prose = True
         _desc_headed = False
+        _summary_end = None
         for line in body_lines:
+            if line == "\x00tora-summary-end\x00":
+                if _desc_headed and _summary_end is None:
+                    _summary_end = len(out)
+                continue
             # The description opens the body as its own section, so
             # the whole page is divided into sections. render() puts
             # the description first, so its first line — a prose
@@ -1585,11 +1783,17 @@ def _write_generated_items(items_dir) -> None:
                     and (line.startswith("```") or not line.startswith("#### ")):
                 out += ["## 概要", ""]
                 _desc_headed = True
-            if line.startswith("```"):
-                in_fence = not in_fence
+            _fm = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+            if _fence is None and _fm and not (_fm.group(1)[0] == "`" and "`" in _fm.group(2)):
+                _fence = (_fm.group(1)[0], len(_fm.group(1)))
+                in_fence = True
                 out.append(line)
                 continue
-            if in_fence:
+            if _fence is not None:
+                if _fm and _fm.group(1)[0] == _fence[0] and len(_fm.group(1)) >= _fence[1] \
+                        and not _fm.group(2).strip():
+                    _fence = None
+                    in_fence = False
                 out.append(line)
                 continue
             if _lay_link is not None and line == f"![レイアウト図]({_lay['file']})":
@@ -1604,9 +1808,9 @@ def _write_generated_items(items_dir) -> None:
                 line = "## " + line[5:]
             if line.startswith("## "):
                 _cur_reg = None
-                for _heading, _mdfile, _rpat in _reg_links:
+                for _heading, _mdfile, _rpat, _ranchors in _reg_links:
                     if line[3:].strip() == _heading:
-                        _cur_reg = (_rpat, os.path.relpath(items_dir / "_project" / _mdfile, dest_dir).replace(os.sep, "/"))
+                        _cur_reg = (_rpat, os.path.relpath(items_dir / "_project" / _mdfile, dest_dir).replace(os.sep, "/"), _ranchors)
                         break
                 out.append(line)
                 continue
@@ -1617,6 +1821,40 @@ def _write_generated_items(items_dir) -> None:
             # its linking into the rationale prose.
             _reg_here = None if line.startswith("**理由**") else _cur_reg
             line = _extra_subs(line, _reg_here, prose=_in_prose or line.startswith("**理由**"))
+            _cal_ref = str(it.get("calendar_ref") or "")
+            if _cal_ref in _calendars:
+                _crows = _calendars[_cal_ref]
+                _ctarget = os.path.relpath(items_dir / "_project" / "calendars.md", dest_dir).replace(os.sep, "/")
+                if len(_crows) == 1:
+                    _canchor, _cname = _crows[0][0], _crows[0][1]
+                    _clink = f"[{_cal_ref}]({_ctarget}#{_canchor})"
+                    if _cname and _cname != _cal_ref:
+                        _clink += f"（{_cname.replace('|', '｜')}）"
+                else:
+                    # calendar_ref carries the id only, so show
+                    # every version with its period, each linked
+                    # to its own definition, instead of silently
+                    # picking the first row in file order.
+                    _parts = []
+                    for _canchor, _cname, _cver, _cfrom, _cto in _crows:
+                        _label = (_cname or _cal_ref).replace("|", "｜")
+                        _part = f"[{_label}]({_ctarget}#{_canchor})"
+                        _bits = []
+                        if _cver and _cver not in _label:
+                            _bits.append(f"{_cver}版")
+                        if _cfrom or _cto:
+                            # Keep the 〜 even when only one end is
+                            # given, so the date reads as a start
+                            # or an end (2027-01-01〜 / 〜2026-12-31).
+                            _bits.append(f"{_cfrom}〜{_cto}")
+                        if _bits:
+                            _part += f"（{'、'.join(_bits)}）"
+                        _parts.append(_part)
+                    _clink = f"[{_cal_ref}]({_ctarget}#{_crows[0][0]})（" + "／".join(_parts) + "）"
+                if line == f"| 営業日カレンダー | {_cal_ref} |":
+                    line = f"| 営業日カレンダー | {_clink} |"
+                elif line.strip() == _cal_ref:
+                    line = _clink
             out.append(line)
         # Relation section: upstream and downstream items in their
         # own subsections, with their titles, as links, so the
@@ -1644,30 +1882,54 @@ def _write_generated_items(items_dir) -> None:
                 _rel_out += [f"### {_lab}", ""] + _sec + [""]
         if _rel_out:
             out += ["", "## 関係", ""] + _rel_out[:-1]
-        # A table of contents for long files: five or more sections.
-        # Headings inside code fences are not sections. The duplicate
-        # counter is seeded with the file title and the 目次 heading
-        # itself, matching how GitHub numbers duplicate anchors.
+        # A table of contents for long files only: eight or more
+        # sections (#579). Shorter pages are quicker to scan by
+        # their headings than by a contents list, and the list
+        # goes after the 概要 section so the page opens with what
+        # the item is, not with a long list of links. Headings
+        # inside code fences are not sections. Duplicate anchors
+        # are numbered in final document order (title, headings
+        # before the contents list, the 目次 heading itself, then
+        # the rest), matching how GitHub numbers them: a 目次
+        # heading inside the description keeps the plain anchor.
         _heads = []
-        _fenced = False
-        for ln in out:
-            if ln.startswith("```"):
-                _fenced = not _fenced
+        _fence = None
+        _toc_at = _summary_end if _summary_end is not None else _header_len
+        for _i, ln in enumerate(out):
+            _fm = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", ln)
+            if _fence is None and _fm and not (_fm.group(1)[0] == "`" and "`" in _fm.group(2)):
+                _fence = (_fm.group(1)[0], len(_fm.group(1)))
                 continue
-            if not _fenced and ln.startswith("## "):
-                _heads.append(ln[3:])
-        if len(_heads) >= 5:
-            _seen: dict = {_anchor(it.get("title", "")): 0, _anchor("目次"): 0}
-            _toc = []
-            for _h in _heads:
-                _a = _anchor(_h)
+            if _fence is not None:
+                if _fm and _fm.group(1)[0] == _fence[0] and len(_fm.group(1)) >= _fence[1] \
+                        and not _fm.group(2).strip():
+                    _fence = None
+                continue
+            if ln.startswith("## "):
+                _heads.append((_i, ln[3:]))
+        if len(_heads) >= 8:
+            _seen: dict = {_anchor(it.get("title", "")): 0}
+            _anchors: dict = {}
+
+            def _number(_key, _text):
+                _a = _anchor(_text)
                 if _a in _seen:
                     _seen[_a] += 1
                     _a = f"{_a}-{_seen[_a]}"
                 else:
                     _seen[_a] = 0
-                _toc.append(f"- [{_h}](#{_a})")
-            out = out[:4] + ["## 目次", ""] + _toc + [""] + out[4:]
+                _anchors[_key] = _a
+
+            for _i, _h in _heads:
+                if _i < _toc_at:
+                    _number(_i, _h)
+            _number("toc", "目次")
+            for _i, _h in _heads:
+                if _i >= _toc_at:
+                    _number(_i, _h)
+            _toc = [f"- [{_h}](#{_anchors[_i]})" for _i, _h in _heads]
+            _pre = [] if _toc_at == 0 or not out[_toc_at - 1].strip() else [""]
+            out = out[:_toc_at] + _pre + ["## 目次", ""] + _toc + [""] + out[_toc_at:]
         text = f"---\n{fm_text}\n---\n\n" + "\n".join(out).rstrip("\n") + "\n"
         (dest_dir / f"{it['id']}.md").write_text(text, encoding="utf-8")
         count += 1
@@ -1677,7 +1939,8 @@ def _write_generated_items(items_dir) -> None:
 def _glossary_appendix():
     return _registry_appendix(
         "glossary.yaml", "terms", "用語集", ["用語", "別名", "定義"],
-        lambda _t: f"| {_t.get('term')} | {'、'.join(str(x) for x in _t.get('aliases') or [])} | {_t.get('definition', '')} |")
+        lambda _t: f"| {_t.get('term')} | {'、'.join(str(x) for x in _t.get('aliases') or [])} | {_t.get('definition', '')} |",
+        key_field="term")
 
 
 def _open_questions(o):
@@ -1783,7 +2046,8 @@ def _write_generated_project(items_dir) -> None:
         proj_dir.mkdir(parents=True, exist_ok=True)
     written = 0
     if _pfile("project.yaml").exists():
-        lines = ["# プロジェクト設定", "", "> 生成物につき編集禁止。正本は specs/yaml/_project/project.yaml である。", ""]
+        lines = ["# プロジェクト設定", "", "> 生成物につき編集禁止。正本は specs/yaml/_project/project.yaml である。", "",
+                 "[← 仕様目次へ戻る](../index.md)", ""]
         if _overview_rel:
             lines += [f"![プロジェクト概要]({_overview_rel})", ""]
         _pr = _proj.get("project") or {}
@@ -1835,13 +2099,14 @@ def _write_generated_project(items_dir) -> None:
     for _fname, _appendix in _regs:
         _title = _appendix[1][3:]
         _body = "\n".join(_appendix[3:]).rstrip("\n")
-        _text = f"# {_title}\n\n> 生成物につき編集禁止。正本は specs/yaml/_project/{_fname} である。\n\n{_body}\n"
+        _text = f"# {_title}\n\n> 生成物につき編集禁止。正本は specs/yaml/_project/{_fname} である。\n\n[← 仕様目次へ戻る](../index.md)\n\n{_body}\n"
         (proj_dir / (_fname[:-5] + ".md")).write_text(_text, encoding="utf-8")
         written += 1
     _dg = _data_overview_diagram()
     if _dg is not None:
         proj_dir.mkdir(parents=True, exist_ok=True)
         _lines = ["# データ関連図", "", "> 生成物につき編集禁止。正本は specs/yaml のデータ項目（DATA）である。", "",
+                  "[← 仕様目次へ戻る](../index.md)", "",
                   _dg, "", f"*{_DIAGRAM_NOTES[('data', 'fields')]}*", ""]
         (proj_dir / "data-relations.md").write_text("\n".join(_lines).rstrip("\n") + "\n", encoding="utf-8")
         written += 1
@@ -1849,6 +2114,7 @@ def _write_generated_project(items_dir) -> None:
     if _sg is not None:
         proj_dir.mkdir(parents=True, exist_ok=True)
         _lines = ["# 画面遷移図", "", "> 生成物につき編集禁止。正本は specs/yaml の画面仕様（SCR）である。", "",
+                  "[← 仕様目次へ戻る](../index.md)", "",
                   _sg, "", f"*{_DIAGRAM_NOTES[('screen', 'transitions')]}*", ""]
         (proj_dir / "screen-transitions.md").write_text("\n".join(_lines).rstrip("\n") + "\n", encoding="utf-8")
         written += 1
@@ -1860,6 +2126,7 @@ def _write_generated_project(items_dir) -> None:
         proj_dir.mkdir(parents=True, exist_ok=True)
         _total = sum(len(_open_questions(o)) for o in _oq_items)
         _lines = ["# 未決事項", "", "> 生成物につき編集禁止。正本は specs/yaml の各項目のYAMLである。", "",
+                  "[← 仕様目次へ戻る](../index.md)", "",
                   f"生成時点で未解決の事項は {_total}件です。", ""]
         _lines += _alert("WARNING", ["未解決の事項が残っています。関係する項目は下書きのままです。"])
         _lines.append("")
@@ -1891,6 +2158,7 @@ def _write_generated_project(items_dir) -> None:
             return _cell("item", _iid)
 
         _lines = ["# 変更提案", "", "> 生成物につき編集禁止。正本は specs/yaml/_plans の変更提案である。", "",
+                  "[← 仕様目次へ戻る](../index.md)", "",
                   f"生成時点の変更提案は {len(_props)}件です。", ""]
         for _name in _broken:
             _lines.append(f"- 読み込めなかった提案ファイル: {_name}")
@@ -1913,7 +2181,8 @@ def _write_generated_project(items_dir) -> None:
         for _stem, _p in _props:
             _c = _p.get("change") or {}
             _lines = [f"# {_c.get('title') or _c.get('name') or _stem}", "",
-                      f"> 生成物につき編集禁止。正本は specs/yaml/_plans/{_stem}.change.yaml である。", ""]
+                      f"> 生成物につき編集禁止。正本は specs/yaml/_plans/{_stem}.change.yaml である。", "",
+                      "[← 仕様目次へ戻る](../../index.md)", ""]
             _meta = f"- 状態: {_CHANGE_STATUS_LABELS.get(str(_c.get('status')), _c.get('status') or '')}"
             if _c.get("created"):
                 _meta += f" ／ 作成: {_c['created']}"
@@ -1993,6 +2262,17 @@ def _write_generated_index(items_dir) -> None:
             lines.append(f"目的: {str(_pr['purpose']).strip()}")
         if _pr.get("scope"):
             lines.append(f"対象範囲: {str(_pr['scope']).strip()}")
+        lines.append("")
+    if _reading_start:
+        # Purpose-based entrances picked by the project (#583), so a
+        # first reader does not have to guess which type to open.
+        lines.append("## 読み始め")
+        lines.append("| 目的 | 入口 |")
+        lines.append("|---|---|")
+        for _label, _target in _reading_start:
+            _d = item_dirs[_target]
+            _path = _target if _d == pathlib.Path(".") else f"{_d.as_posix()}/{_target}"
+            lines.append(f"| {' '.join(_label.split()).replace('|', '｜')} | {_item_link(_target, f'{_path}.md')} |")
         lines.append("")
     proj_dir = items_dir / "_project"
     _has_project = (proj_dir / "project.md").exists()

@@ -23,11 +23,18 @@ npx skills add nekolife1984/tora-skills --skill 'tora-*'
 ```
 
 TORA のスキル7本が、使っているエージェントの配置先へ入る。
-`--skill 'tora-*'` は、TORA のスキル7本だけを指定する指定である。
+`--skill 'tora-*'` は、リポジトリ内の開発用スキルを除く指定である。
 更新は次のコマンドで行う。
 
 ```
 npx skills update
+```
+
+導入済みプロジェクト側のツール・スキーマ・テンプレートは自動では更新されない。
+`tora-project-init` の `update_tools.py` で確認し、適用する場合は `--apply` を付ける。
+
+```bash
+python3 <tora-project-init の配置先>/scripts/update_tools.py <project>
 ```
 
 #### 導入スクリプトを使う場合
@@ -36,7 +43,7 @@ npx skills update
 
 ```
 git clone https://github.com/nekolife1984/tora-skills
-cd tora-skills
+cd tora
 python3 install.py
 ```
 

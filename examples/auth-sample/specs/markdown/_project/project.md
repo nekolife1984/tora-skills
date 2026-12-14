@@ -2,6 +2,8 @@
 
 > 生成物につき編集禁止。正本は specs/yaml/_project/project.yaml である。
 
+[← 仕様目次へ戻る](../index.md)
+
 ![プロジェクト概要](assets/project-overview.svg)
 
 ## プロジェクト

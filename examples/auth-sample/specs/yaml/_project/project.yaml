@@ -37,6 +37,12 @@ applicability:
   - { type: TEST, decision: apply }
   - { type: POL, decision: apply }
 
+# 目的別の読み始め（任意、最大5件）。生成目次と閲覧HTMLのトップに出る。
+reading_start:
+  - { label: ログインの振る舞いを知る, target: SPEC-AUTH-001 }
+  - { label: APIを接続する, target: IF-AUTH-001 }
+  - { label: 障害時の対応を確認する, target: OPS-AUTH-001 }
+
 # implementation (optional, used by tora-implement)
 # code_dir: .
 # test_command: ""

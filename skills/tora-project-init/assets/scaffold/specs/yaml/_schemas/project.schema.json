@@ -185,6 +185,30 @@
         }
       }
     },
+    "reading_start": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "label",
+          "target"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "implementation": {
       "type": "object",
       "properties": {

@@ -9,7 +9,7 @@ error_codes: [E-AUTH-003]
 log_events: [auth.lock_released]
 approved_by: sample-reviewer
 approved_at: 2026-11-20
-approved_hash: 3851cb2994a693a1
+approved_hash: "ab61497ab903dfbe"
 version: 1.1
 owner: sample-owner
 created: 2026-11-20
@@ -41,3 +41,4 @@ exceptions:
 examples:
   - { given: 失敗回数=4, when: 再度失敗, then: 失敗回数=5 となりロック開始 }
   - { given: ロック中, when: 正しいパスワードでログイン, then: AUTH_LOCKED }
+  - { given: ロック期限到達, when: 自動解除が実行される, then: 失敗回数が0に戻る }

@@ -1,6 +1,6 @@
 ---
 name: tora-project-init
-description: YAML正本の仕様書類を使うプロジェクトを初期化するスキル。対象プロジェクトへ、specs/のフォルダ構成、種類ごとのJSON Schema、YAMLテンプレート、検証・生成ツール（validate.py、build.py、impact.py、check_generated.py）、project.yamlとglossary.yamlを展開する。仕様項目の作成・改訂はこのスキルではなくtora-authorの仕事であり、検証はtora-validateの仕事であり、生成はtora-buildの仕事である。
+description: YAML正本の仕様書類を使うプロジェクトを初期化するスキル。対象プロジェクトへ、specs/のフォルダ構成、種類ごとのJSON Schema、YAMLテンプレート、検証・生成ツール（validate.py、build.py、impact.py、check_generated.py）、project.yamlとglossary.yamlを展開する。導入済みプロジェクトの配布ツール（検証・生成ツール、スキーマ、テンプレート）の更新確認と更新も行う。仕様項目の作成・改訂はこのスキルではなくtora-authorの仕事であり、検証はtora-validateの仕事であり、生成はtora-buildの仕事である。
 argument-hint: "[プロジェクトのパス] [プロジェクト名（任意）] [FE/BE分離するか（任意）]"
 ---
 
@@ -118,6 +118,7 @@ applicability の decision は apply（作る）／skip（作らない。reason 
 既に同じIDの方針がある場合はスキップされ、選んでも承認済みにはならないため、その旨を報告し、必要なら振り直す。
 
 展開される内容は、フォルダ構成とスキーマとテンプレートとツールと、空の `project.yaml` と `glossary.yaml` と `params.yaml` と `errors.yaml` と `logs.yaml` と `systems.yaml` と `metrics.yaml` と `calendars.yaml` と `design.yaml` である。
+展開時に `specs/yaml/tools/tora-distribution.json` が無ければ、配布物の版と配布元に一致するファイルのハッシュを記録するマニフェストを作る。
 `project.yaml` と登録簿（glossary、params、errors、logs、systems、metrics、calendars、design）は `specs/yaml/_project/` へ置き、ツールの依存メモ（requirements.txt）は `specs/yaml/tools/` へ置く。道具が読むのは `_project/` だけであり、旧配置（yaml 直下）のプロジェクトはファイルを移す必要がある。
 生成されるフォルダとファイルは、すべてプロジェクト直下の `specs/` フォルダの中にまとめる。
 初期化で作るフォルダは、土台（`specs/yaml/_project`、`specs/yaml/tools`、`specs/yaml/_plans`、`specs/markdown`）だけである。
@@ -151,7 +152,44 @@ python3 <project>/specs/yaml/tools/validate.py <project>/specs
 初期化で追加する仕様項目は選択したスターター方針（POL）であり、プロジェクト固有の要件や機能仕様などは作成していないことを伝える。
 次のアクションの案内は、tora-router の `references/handback-guide.md` の型に従う。
 
+## 導入済みプロジェクトの配布ツールを更新する
+
+`npx skills update` でスキルを更新した後、配布ツールの更新があるかを確認する。
+
+```bash
+python3 <skill>/scripts/update_tools.py <project>
+```
+
+- **更新可能** は、利用先のファイルが記録されたハッシュと一致し、配布元に新しい内容があるファイルである。
+- **利用先で変更済み** は、配布元と異なり、利用先のファイルが記録されたハッシュと一致しないか、ハッシュの記録が無いファイルである。
+- **新規追加** は、利用先にファイルが無く、マニフェストにも記録が無い配布ファイルである。
+
+記録があるのに利用先にファイルが無い場合は「欠落（利用先で削除済み）」と表示される。
+初期化の時点で既に配布元と異なるファイルがあった場合は、配布時の内容が不明な「記録なし」としてマニフェストに残り、削除されても自動では復元しない。
+マニフェストが無い、または読み取れない旧プロジェクトでは、配布元との差分の提示だけを行い、自動更新は行わない。
+記録されている版が現在の版より新しい場合は、配布物を巻き戻さないため書き込みを行わない。
+比較はバイト単位で行うため、改行コード（LF と CRLF）が配布元と利用先で分かれているファイルは、編集していなくても「利用先で変更済み」と表示される。
+更新確認の結果をユーザーへ示し、適用する前に確認を取る。
+`--apply` で更新可能なファイルの更新、新規ファイルの追加、欠落したファイルの復元を行う。
+利用先で変更済みのファイルは上書きせず、配布終了のファイルも削除しない。
+終了コードは、確認のみの場合は差分が無ければ 0、差分があれば 1 である。
+`--apply` の場合は、適用後に利用先で変更済みや記録なしのファイルが残らなければ 0、残れば 1 である。
+有効なマニフェストが無い場合と、記録されている版が現在の版より新しい場合は、確認のみでも `--apply` でも、配布ファイルの差分の有無にかかわらず 1 を返し、`--apply` では書き込まない。
+1 は適用の失敗ではなく、自動では触らない差分が残っていることを示すため、適用後の検証は終了コードにかかわらず行う。
+プロジェクトのパスが不正な場合などのエラーは 2 である。
+
+```bash
+python3 <skill>/scripts/update_tools.py <project> --apply
+```
+
+適用後は、プロジェクト側の `validate.py` で検証する。
+
+```bash
+python3 <project>/specs/yaml/tools/validate.py <project>/specs
+```
+
 ## ルール
 
 初期化でプロジェクト固有の仕様項目の中身を作ってはいけない。
 プロジェクト固有の内容は、スキル側の資産へ書き戻さない。
+配布物の版は `assets/VERSION` が正本であり、リリース時に更新する。

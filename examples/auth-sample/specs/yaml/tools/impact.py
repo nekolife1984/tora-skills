@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Print the impact scope of one spec item: transitive upstream and downstream.
+"""Print the impact scope of a spec item or a registry entry.
 Usage: python3 impact.py [specs_folder] <ITEM-ID>
+       python3 impact.py [specs_folder] --registry <params|errors|logs|metrics> <key>
 """
+from collections import deque
+from collections.abc import Hashable
 import pathlib
 import sys
 
@@ -41,6 +44,13 @@ def load_yaml(path):
 SKIP_DIRS = {"_project", "_schemas", "_templates", "tools", "generated", "_plans"}
 SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
 
+REGISTRIES = {
+    "params": ("parameters", "name", "uses_params"),
+    "errors": ("errors", "code", "error_codes"),
+    "logs": ("logs", "event", "log_events"),
+    "metrics": ("metrics", "name", "metric_events"),
+}
+
 
 def collect_items(source: pathlib.Path):
     items = {}
@@ -71,11 +81,119 @@ def walk(items, start, relation):
     return sorted(visited)
 
 
+def is_registry_scalar(value):
+    if isinstance(value, str):
+        return bool(value)
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def require_registry_key(path, section, key_field, key):
+    try:
+        registry = load_yaml(path)
+    except FileNotFoundError:
+        raise ValueError(f"{path}: registry file not found") from None
+    except Exception as error:
+        raise ValueError(f"{path}: cannot read registry ({error})") from error
+
+    rows = registry.get(section) if isinstance(registry, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError(f"{path}: '{section}' must be a list")
+    keys = set()
+    for row_number, row in enumerate(rows, start=1):
+        location = f"{path}: '{section}' row {row_number}"
+        if not isinstance(row, dict):
+            raise ValueError(f"{location}: must be a mapping")
+        if key_field not in row:
+            raise ValueError(f"{location}: missing '{key_field}'")
+        if not is_registry_scalar(row[key_field]):
+            raise ValueError(f"{location}: '{key_field}' must be a non-empty string or a number")
+        value = str(row[key_field])
+        if value in keys:
+            raise ValueError(f"{path}: duplicate registry key {value!r}")
+        keys.add(value)
+    if key not in keys:
+        raise ValueError(f"{path}: registry key {key!r} not found")
+
+
+def downstream_paths(items, direct):
+    # Seed all direct references at distance zero so the first visit is shortest.
+    parents = dict.fromkeys(direct)
+    pending = deque(direct)
+    while pending:
+        item_id = pending.popleft()
+        links = items[item_id].get("links")
+        targets = links.get("downstream") if isinstance(links, dict) else None
+        if not isinstance(targets, list):
+            continue
+        for target in targets:
+            if isinstance(target, Hashable) and target in items and target not in parents:
+                parents[target] = item_id
+                pending.append(target)
+
+    paths = []
+    for target, parent in parents.items():
+        if parent is None:
+            continue
+        path = [target]
+        while parent is not None:
+            path.append(parent)
+            parent = parents[parent]
+        paths.append(path[::-1])
+    return sorted(paths, key=lambda path: (len(path), path[-1]))
+
+
+def registry_impact(source, name, key):
+    if name not in REGISTRIES:
+        supported = ", ".join(REGISTRIES)
+        raise ValueError(f"unsupported registry {name!r} (supported: {supported})")
+    section, key_field, reference_field = REGISTRIES[name]
+    require_registry_key(source / "_project" / f"{name}.yaml", section, key_field, key)
+
+    items = collect_items(source)
+    direct = []
+    for item_id, item in items.items():
+        refs = item.get(reference_field)
+        if isinstance(refs, list) and any(is_registry_scalar(ref) and str(ref) == key for ref in refs):
+            direct.append(item_id)
+    direct.sort()
+    paths = downstream_paths(items, direct)
+
+    print(f"registry: {name} {key}")
+    print(f"direct references (via {reference_field}):")
+    if not direct:
+        print("  (none)")
+    for item_id in direct:
+        print(f"  {item_id} {items[item_id].get('title')} (via {reference_field})")
+    print("downstream (transitive):")
+    if not paths:
+        print("  (none)")
+    for path in paths:
+        item_id = path[-1]
+        via = " -> ".join(path[:-1])
+        print(f"  {item_id} {items[item_id].get('title')} (via {via} links.downstream, {len(path) - 1} hops)")
+
+
 def main() -> None:
     args = sys.argv[1:]
-    if not args:
+    registry_mode = (len(args) == 3 and args[0] == "--registry") or (
+        len(args) == 4 and args[1] == "--registry"
+    )
+    item_mode = (len(args) == 1 and args[0] != "--registry") or (
+        len(args) == 2 and not (args[0] == "--registry" and args[1] in REGISTRIES)
+    )
+    if not (registry_mode or item_mode):
         print("usage: impact.py [specs_folder] <ITEM-ID>")
+        print("       impact.py [specs_folder] --registry <params|errors|logs|metrics> <key>")
         sys.exit(2)
+    if registry_mode:
+        root = pathlib.Path(args[0]) if len(args) == 4 else pathlib.Path(__file__).resolve().parents[2]
+        try:
+            registry_impact(root / "yaml", args[-2], args[-1])
+        except ValueError as error:
+            print(f"ERROR: {error}")
+            sys.exit(1)
+        return
+
     target = args[-1]
     root = pathlib.Path(args[0]) if len(args) > 1 else pathlib.Path(__file__).resolve().parents[2]
     if not (root / "yaml").is_dir():

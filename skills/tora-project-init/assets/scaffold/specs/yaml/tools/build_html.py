@@ -11,8 +11,18 @@ menu with search and status filtering, project-common pages
 (overview, the confirmation digest for pending approvals,
 open questions and items changed after approval, the traceability matrix and the eight
 registries), per-item pages with a
-collapsed basic-information block, diagrams drawn as inline
-SVG, and embedded images. No server and no external library
+collapsed basic-information block, a collapsible page contents
+list on long pages, direct links to each section
+(#<item id>/<field>), search results naming the matched
+section with a short excerpt, registry references expanded
+from the registry itself (parameter values, error messages) and
+linked to their definition on the registry page, diagrams drawn as inline
+SVG with an enlarge control, and embedded images. On a phone
+width, explanation-heavy tables (log and metric events, errors,
+steps, ...) read as one stacked block per row with the column
+name above each cell, while comparison tables (the permission
+matrix, data definitions, ...) stay tables and say when they
+scroll sideways. No server and no external library
 are needed to view the result. The default output is
 <specs>/html/index.html. This is a viewing aid; the generated
 Markdown remains the human-readable output of record.
@@ -106,7 +116,30 @@ TEMPLATE = '''
   th, td { border:1px solid var(--border); padding:7px 10px; text-align:left; vertical-align:top; line-height:1.6; }
   th { background:var(--hover); white-space:nowrap; }
   .table-wrap { overflow-x:auto; }
+  /* Shown by script only when the table actually overflows its
+     wrapper (#582), so a comparison table that fits does not
+     claim to scroll. */
+  .table-scroll-hint { display:none; margin:0 0 6px; font-size:12.5px; color:var(--muted); text-align:right; }
   .links a { display:inline-block; margin:0 8px 8px 0; padding:6px 12px; border:1px solid var(--border); border-radius:8px; text-decoration:none; color:var(--ink); background:var(--panel); font-size:13.5px; }
+  td a, p.body a { color:var(--ink); }
+  tr.reg-target td { background:var(--active); }
+  .page-toc { margin:16px 0 4px; border:1px solid var(--border); border-radius:10px; padding:10px 16px; background:var(--panel); }
+  .page-toc summary { cursor:pointer; font-size:15px; font-weight:700; }
+  .page-toc ul { margin:8px 0 4px; }
+  .section-anchor { float:right; color:var(--muted); text-decoration:none; font-size:13px; padding:2px 6px; }
+  .section-anchor:hover { color:var(--accent); }
+  section.section-target { background:var(--active); border-radius:10px; padding:10px 14px; margin-left:-14px; margin-right:-14px; }
+  nav a.search-hit { margin-left:14px; padding:4px 8px; font-size:12.5px; border-left:3px solid var(--border); border-radius:0 6px 6px 0; }
+  nav a.search-hit .hit-section { display:block; font-weight:700; color:var(--ink); }
+  nav a.search-hit .hit-excerpt { display:block; color:var(--muted); line-height:1.55; }
+  nav .hit-more { margin:2px 0 6px 14px; font-size:12px; color:var(--muted); }
+  nav .hit-more summary { cursor:pointer; padding:2px 8px; }
+  .summary-lead { color:var(--muted); line-height:1.7; margin:6px 0 0; }
+  .item-ident { color:var(--muted); font-size:13px; line-height:1.6; margin:2px 0 0; }
+  /* The print-scope note (#585) only matters on paper, where a
+     single item could be mistaken for the whole specification. */
+  .print-scope { display:none; }
+  nav mark { background:var(--warn-bg); color:inherit; padding:0 1px; border-radius:2px; }
   .links a:hover { border-color:var(--accent); }
   .rule-id { color:var(--accent); font-weight:700; margin-right:8px; font-size:12.5px; }
   .kv { display:grid; grid-template-columns:180px 1fr; gap:6px 14px; font-size:14px; line-height:1.7; }
@@ -114,6 +147,12 @@ TEMPLATE = '''
   .kv dd { margin:0; white-space:pre-wrap; }
   .diagram { overflow-x:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px; }
   .diagram svg { display:block; margin:0 auto; width:100%; max-width:760px; height:auto; }
+  .figure-block { margin:0; }
+  /* The enlarge control and the scroll hint are phone-width
+     aids (#582); the PC layout stays as it was. */
+  .diagram-zoom { display:none; margin:0 0 6px auto; background:var(--panel); color:var(--ink); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; }
+  .diagram-zoom:hover { border-color:var(--accent); }
+  .figure-wrap { overflow-x:auto; }
   img.figure { max-width:100%; height:auto; border:1px solid var(--border); border-radius:10px; background:#fff; }
   .figure-svg { border:1px solid var(--border); border-radius:10px; background:#fff; padding:8px; overflow-x:auto; }
   .figure-svg svg { display:block; margin:0 auto; width:100%; max-width:900px; height:auto; }
@@ -131,14 +170,41 @@ TEMPLATE = '''
     #menu-toggle{display:block}
     nav{display:none; width:100%; height:auto; position:static; border-right:none; border-bottom:1px solid var(--border)}
     nav.open{display:block}
-    main{padding:16px; width:100%}
+    main{padding:12px 8px 40px; width:100%}
+    .card{padding:16px 14px}
+    h2.title{font-size:21px}
+    section.section-target{margin-left:-10px; margin-right:-10px; padding:10px}
+    .tile{padding:12px}
     .kv{grid-template-columns:1fr; gap:2px 0}
     .kv dt{margin-top:10px; font-weight:600}
     .kv dt:first-child{margin-top:0}
+    .table-scroll-hint.show{display:block}
+    .diagram-zoom{display:block}
+    /* Enlarged (#582): the drawing keeps a readable width --
+       at least its natural width, so a wide connection graph
+       really grows -- and the block scrolls sideways, instead
+       of shrinking the lettering to the phone width. */
+    .figure-block.expanded .diagram, .figure-block.expanded .figure-svg, .figure-block.expanded .figure-wrap{overflow-x:auto}
+    .figure-block.expanded .diagram svg, .figure-block.expanded .figure-svg svg{width:100%; min-width:max(760px, var(--diagram-w, 0px)); max-width:none}
+    .figure-block.expanded #graph svg{min-width:max(900px, var(--graph-w, 900px)) !important}
+    .figure-block.expanded img.figure{width:760px; max-width:none}
+    /* Explanation-heavy tables (#582) read one row at a time:
+       each row is a block, each cell carries its column name
+       (data-label) above its content, and empty cells drop out.
+       Child combinators keep a table nested in a cell a table. */
+    .table-wrap:has(> table.table-stack){overflow-x:visible}
+    table.table-stack, table.table-stack > tbody, table.table-stack > tbody > tr, table.table-stack > tbody > tr > td{display:block; width:100%}
+    table.table-stack > thead{display:none}
+    table.table-stack > tbody > tr{border:1px solid var(--border); border-radius:8px; padding:6px 12px; margin-bottom:10px; background:var(--panel)}
+    table.table-stack > tbody > tr.reg-target{background:var(--active)}
+    table.table-stack > tbody > tr > td{border:none; border-bottom:1px dashed var(--border); padding:6px 0; overflow-wrap:anywhere}
+    table.table-stack > tbody > tr > td:last-child{border-bottom:none}
+    table.table-stack > tbody > tr > td::before{content:attr(data-label); display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:2px}
+    table.table-stack > tbody > tr > td:empty{display:none}
   }
   @media print {
     @page { size:A4; margin:15mm; }
-    header, nav, #menu-toggle, #theme-toggle, .no-print { display:none !important; }
+    header, nav, #menu-toggle, #theme-toggle, .no-print, .page-toc, .section-anchor, .diagram-zoom, .table-scroll-hint { display:none !important; }
     body { background:#fff; }
     :root, :root[data-theme="dark"], :root:not([data-theme="light"]) { --bg:#fff; --card:#fff; --text:#222; --muted:#667; --border:#dde1e8; --hover:#eef1f6; --active:#fdeee2; --panel:#fff; --badge:#e8edf5; --ok-bg:#e2f3e5; --ok:#1c6b34; --warn-bg:#fdf3d8; --warn:#8a6d1a; --ng-bg:#f3e2e2; --ng:#8a2a2a; --ink:#1b2a4a; --g0:#1b2a4a; --g0-bg:#e8ecf4; --g1:#2c5f8a; --g1-bg:#e6f0f8; --g2:#7a5c2e; --g2-bg:#f7efdd; --g3:#6b4a8a; --g3-bg:#f0e8f8; --g4:#8a4a2c; --g4-bg:#f8ece6; --g5:#1c6b34; --g5-bg:#e2f3e5; color-scheme:light; }
     .layout { display:block; }
@@ -148,10 +214,23 @@ TEMPLATE = '''
     .diagram, .figure-svg, img.figure { break-inside:avoid; }
     th { white-space:normal; }
     .table-wrap { overflow-x:visible; }
+    /* Print is a table again, even at a narrow page width, and
+       an enlarged drawing fits the page. */
+    table.table-stack { display:table; }
+    table.table-stack > thead { display:table-header-group; }
+    table.table-stack > tbody { display:table-row-group; }
+    table.table-stack > tbody > tr { display:table-row; border:none; padding:0; margin:0; background:none; }
+    table.table-stack > tbody > tr > td { display:table-cell; width:auto; border:1px solid var(--border); padding:7px 10px; }
+    table.table-stack > tbody > tr > td::before { content:none; }
+    table.table-stack > tbody > tr > td:empty { display:table-cell; }
+    .figure-block.expanded .diagram svg, .figure-block.expanded .figure-svg svg { min-width:0; max-width:760px; }
+    .figure-block.expanded #graph svg { min-width:0 !important; }
+    .figure-block.expanded img.figure { width:auto; max-width:100%; }
     thead { display:table-header-group; }
     tr { break-inside:avoid; }
     p.body, li { orphans:3; widows:3; }
     a { color:inherit; text-decoration:none; }
+    .print-scope { display:block; color:#667; font-size:12.5px; margin:2px 0 0; }
   }
 </style>
 </head>
@@ -159,7 +238,7 @@ TEMPLATE = '''
 <header><h1 id="home">__TITLE__</h1><span class="sub" id="subtitle"></span><button id="theme-toggle" type="button">テーマ切替</button><button id="menu-toggle" type="button">メニュー</button></header>
 <div class="layout">
   <nav id="nav">
-    <input id="q" type="search" placeholder="検索（ID・タイトル・本文）">
+    <input id="q" type="search" placeholder="検索（ID・タイトル・節名・本文）">
     <select id="status"><option value="">すべての状態</option></select>
     <div id="menu"></div>
   </nav>
@@ -182,10 +261,153 @@ const items = DATA.items;
 const byId = Object.fromEntries(items.map(i => [i.id, i]));
 const TYPE_LABEL = {REQ:"要件",SPEC:"機能仕様",FLOW:"業務フロー",SCR:"画面仕様",IF:"インターフェース",DATA:"データ（論理）",PDATA:"データ（物理）",NFR:"非機能要件",PERM:"権限マトリクス",STATE:"状態遷移",JOB:"バッチ・ジョブ",DEP:"デプロイ・環境",OPS:"運用仕様",DES:"設計",DDES:"詳細設計",DEC:"決定記録",TEST:"テスト仕様",POL:"方針"};
 const TYPE_ORDER = Object.keys(TYPE_LABEL);
-const FIELD_LABEL = {description:"概要",rationale:"理由",summary:"要約",preconditions:"事前条件",postconditions:"事後条件",inputs:"入力",outputs:"出力",rules:"業務ルール",exceptions:"例外",examples:"具体例",acceptance_criteria:"受け入れ条件",steps:"手順",invariants:"不変条件",states:"状態",transitions:"遷移",roles:"ロール",matrix:"マトリクス",fields:"フィールド",components:"コンポーネント",open_questions:"未決事項",pending_confirmations:"実環境確認待ち",constraints:"制約",background:"背景",decision:"決定",alternatives:"検討した代替案",consequences:"影響",policy:"方針",target:"目標",measurement:"測定方法",trigger:"契機",schedule:"スケジュール",participants:"参加システム",request:"リクエスト",response:"レスポンス",layout:"レイアウト",elements:"画面要素",actions:"操作",classes:"クラス",functions:"関数",tables:"テーブル",columns:"カラム",error_codes:"エラーコード",log_events:"ログイベント",metric_events:"計測イベント",uses_params:"参照パラメータ",priority:"優先度",category:"分類",source:"出典",verification_method:"検証方法",initial_state:"初期状態",entity:"対象エンティティ",domain:"ドメイン",component:"コンポーネント区分",version:"版",owner:"担当",created:"作成日",updated:"更新日",approved_by:"承認者",approved_at:"承認日",approved_hash:"承認時ハッシュ",tags:"タグ",suspect:"要再確認の印（suspect）",content_type:"コンテンツタイプ",name:"名前",type:"型",required:"必須",status:"状態",body:"本文",system:"システム",role:"役割",kind:"種別",protocol:"プロトコル",method:"メソッド",path:"パス",auth:"認証",completion:"完了条件",delivery:"配送",lifecycle:"ライフサイクル",sequence:"順序",duplicates:"重複",resend:"再送",contract_version:"契約バージョン",valid_from:"有効開始",valid_to:"有効終了",column:"カラム",physical_type:"物理型",length:"長さ",primary_key:"主キー",unique:"一意",table:"テーブル名",engine:"エンジン",table_version:"テーブル版",indexes:"インデックス",retention:"保持期間"};
+const FIELD_LABEL = {
+id:"ID",type:"型",title:"タイトル",domain:"ドメイン",component:"担当区分",status:"状態",
+version:"版",owner:"担当者",created:"作成日",updated:"更新日",approved_by:"承認者",approved_at:"承認日",
+approved_hash:"承認時ハッシュ",tags:"タグ",description:"概要",rationale:"理由",source:"出典",priority:"優先度",
+category:"分類",verification_method:"検証方法",tech_stack:"技術スタック",scope:"適用範囲",policy:"方針",reference:"参照",
+directories:"フォルダ構成",layers:"層構成",classes:"クラス構成",responsibility:"責務",depends_on:"依存先",args:"引数",
+returns:"戻り値",constraints:"制約",acceptance:"受け入れ条件",acceptance_refs:"受け入れ条件の参照先",actors:"関係者",preconditions:"事前条件",
+postconditions:"事後条件",invariants:"不変条件",open_questions:"未決事項",pending_confirmations:"実環境の確認待ち",what:"確認すること",evidence:"必要な証跡",
+blocks:"止めるもの",suspect:"要再確認",upstream_item:"変更された上流",since:"付いた日",via:"起点",flow:"処理の流れ",
+rules:"業務ルール",exceptions:"例外処理",fields:"項目",validations:"入力チェック",method:"メソッド",path:"パス",
+request:"リクエスト",response:"レスポンス",errors:"エラー",metrics:"指標",level:"詳細度",approach:"方式",
+structure:"構成",processing:"処理内容",context:"背景",decision:"決定内容",alternatives:"検討した代替案",consequences:"影響",
+steps:"手順",expected:"期待結果",given:"前提",when:"操作",then:"結果",name:"名前",
+label:"ラベル",control:"入力部品",required:"必須",default:"既定値",example:"例",format:"形式",
+measurement:"測定方法",threshold:"しきい値",condition:"条件",message:"メッセージ",code:"コード",handling:"対応",
+behavior:"振る舞い",notes:"備考",kind:"種別",unit:"単位",range:"範囲",pattern:"パターン",
+length:"長さ",properties:"プロパティ",schema:"スキーマ",min:"最小",max:"最大",min_length:"最小文字数",
+max_length:"最大文字数",constraint:"制約",endpoint:"エンドポイント",auth:"認証",summary:"要約",operation:"操作内容",
+item:"項目",before:"変更前",after:"変更後",criterion:"変えない振る舞い",note:"備考",hops:"ホップ数",
+disposition:"扱い",impact_direction:"方向",data_type:"データ型",value:"値",unique:"一意",metric:"指標名",
+body:"本文",content_type:"コンテンツタイプ",automation:"自動化",components:"構成要素",decisions:"関連する決定",examples:"例",
+functions:"機能",inputs:"入力",messages:"メッセージ",outputs:"出力",protocol:"プロトコル",retention:"保持期間",
+description_ref:"説明の参照先",error_codes:"エラーコード",log_events:"ログイベント",metric_events:"計測イベント",calendar_ref:"営業日カレンダー",target_scope:"対象範囲",
+cutoff:"締め境界",reprocess_input:"再処理時に使う入力",zero_handling:"0件のときの扱い",rerun:"再実行",resume_unit:"再開単位",output_handling:"再実行時の出力の扱い",
+completion_check:"業務上の完了判定",refs:"照合先",criteria:"照合内容",on_mismatch:"差異があるときの扱い",job_dependencies:"先行ジョブと起動条件",job_ref:"先行ジョブ",
+wait_for:"待つ対象",channels:"配布経路",platform:"プラットフォーム",store_review:"審査",availability:"取得開始",rollout:"段階公開",
+recovery:"停止後の回復策",os_permissions:"OS のアクセス許可",permission_kind:"許可の種類",request_trigger:"要求する契機",permission_scope:"許可範囲",when_denied:"拒否・限定許可時の操作",
+recheck_trigger:"再判定の契機",device_storage:"端末保存",migration:"旧版からの移行",restore:"復元",erasure:"消去対象",table_refs:"参照する表",
+ref:"参照先",fixed_at:"版の確定時点",table_version:"表の版",applied_versions:"適用版",subject:"対象",client_version:"クライアント版",
+server_version:"サーバー版",content_version:"コンテンツ版",audience:"適用対象者",period:"適用期間",granted_handling:"配布済みの扱い",save_format:"セーブ形式",
+format_version:"形式の版",readable_versions:"読める版",written_version:"書き込む版",realtime:"リアルタイム同期",decider:"確定主体",tick:"ティック",
+late_arrival:"遅着時の扱い",resync:"再同期の条件",entity:"対象エンティティ",initial_state:"初期状態",states:"状態一覧",transitions:"状態遷移",
+from:"遷移元",to:"遷移先",on:"きっかけ",start_condition:"開始条件",end_condition:"終了条件",stages:"段階",
+stage:"段階",actor:"担当者",handoff:"引渡し条件",targets:"対象",promotion_path:"昇格経路",env_differences:"環境別の差分",
+release_strategy:"リリース方式",gate:"進行・停止条件",rollback:"切り戻し",completion:"完了判定",rollback_boundary:"切り戻しの境界",participants:"参加システム",
+system:"システム",system_id:"システムID",provider:"提供組織",owner_dept:"責任部署",contact:"窓口",contract_ref:"契約・SLA参照",
+authority:"正本と訂正経路",system_ref:"正本システム",write_via_ref:"訂正を受け付ける項目",delivery:"配送の保証",sequence:"順序",duplicates:"重複の扱い",
+resend:"再送",idempotency_key:"冪等キー",mapping:"項目対応",source_ref:"送信側データ",target_ref:"受信側データ",key_fields:"照合キー",
+conversion:"変換規則",unmatched:"未対応の扱い",multiple:"多重一致の扱い",lifecycle:"ライフサイクル",contract_version:"契約バージョン",valid_from:"適用開始日",
+valid_until:"終了日",successor_ref:"後継インターフェース",environments:"適用環境",trigger_condition:"開始・観測条件",responders:"担当・通知先",prerequisites:"前提と必要権限",
+escalation:"エスカレーション",verifiable:"検証対象",action:"行うこと",confirm:"確認すること",trigger:"きっかけ",conditions:"条件",
+actions:"遷移時の処理",schedule:"スケジュール",idempotency:"冪等性",retry:"リトライ",failure_handling:"失敗時の扱い",max_attempts:"最大試行回数",
+interval:"間隔",timeout_minutes:"タイムアウト（分）",input:"入力",output:"出力",uses_params:"共通パラメータ",matrix:"権限マトリクス",
+rule:"規則",values:"値",text:"内容",calls:"呼び出し先",columns:"列",option:"案",
+rejected_reason:"却下理由",roles:"ロール",role:"ロール",effect:"可否",target:"目標",layer:"層",
+table:"テーブル",column:"カラム",physical_type:"物理型",indexes:"インデックス",primary_key:"主キー",encoding:"文字コード",
+delimiter:"区切り文字",line_ending:"改行コード",header:"ヘッダー",trailer:"トレーラー",file_name_pattern:"ファイル名パターン",location:"配置場所",
+records:"レコード定義",engine:"DBエンジン",position:"桁位置",direction:"入出力",timing:"受け渡し",acceptance_criteria:"受け入れ条件",
+aliases:"別名",applicability:"適用方針",audit:"監査",background:"背景",binding:"拘束範囲",branches:"分岐",
+calendar_id:"カレンダーID",calendars:"カレンダー",change:"変更",changes:"変更提案",children:"子項目",code_dir:"コードフォルダ",code_ref:"コード参照先",
+common_fields:"共通項目",component_labels:"コンポーネント表示名",contract:"契約",counting:"数え方",definition:"定義",domains:"ドメイン",downstream:"下流",
+elements:"画面要素",event:"イベント",file:"ファイル",holidays:"休日",http_status:"HTTPステータス",id_rules:"ID規則",
+implementation:"実装",impacts:"影響",items:"項目",layout:"レイアウト",link_type:"リンク種別",link_types:"リンク種別",
+links:"リンク",logs:"ログ",meaning:"意味",openapi_ref:"OpenAPI参照先",out_of_scope:"対象外",overview_image:"概要画像",
+parameters:"パラメータ",profile:"プロファイル",project:"プロジェクト",purpose:"目的",reading_start:"読み始め",reason:"理由",reason_kind:"理由の種別",
+reuse:"再利用",severity:"重要度",statuses:"状態の語彙",systems:"システム",tables:"テーブル",term:"用語",
+terms:"用語",test_command:"テストコマンド",tokens:"トークン",types:"種別",unchanged:"変えないもの",upstream:"上位",
+valid_to:"終了日"};
 const RULE_GROUP = {"ubiquitous":"常時適用","event-driven":"イベント駆動","state-driven":"状態駆動","optional":"任意機能","unwanted":"異常対応","plain":"その他"};
 const HIDDEN = new Set(["id","type","title","status","links","link_types","level","layer","_approval_changed"]);
 const META = new Set(["domain","component","version","owner","created","updated","approved_by","approved_at","approved_hash","tags","verification_method","priority","category","source"]);
+// Fixed reading order per item type (#579): the YAML source may
+// declare its fields in any order, but an item page always reads
+// summary first, then the type's own framing, body and conditions,
+// then registry references, with open questions last. Fields not
+// listed for the type follow in key-name order (never source
+// order), before the reference tail.
+const FIELD_HEAD = ["description","summary","rationale"];
+const FIELD_TAIL = ["uses_params","error_codes","log_events","metric_events","suspect","open_questions","pending_confirmations"];
+const FIELD_ORDER = {
+  REQ:["constraints","acceptance","examples","acceptance_refs"],
+  FLOW:["start_condition","end_condition","stages"],
+  SPEC:["preconditions","postconditions","inputs","outputs","rules","exceptions","examples","os_permissions","table_refs"],
+  SCR:["layout","fields","actions","transitions","messages","table_refs"],
+  IF:["kind","protocol","method","path","auth","direction","format","encoding","delimiter","line_ending","header","trailer","file_name_pattern","location","timing","request","response","openapi_ref","records","participants","completion","delivery","mapping","lifecycle","contract","realtime","authority"],
+  DATA:["entity","table","engine","table_version","fields","indexes","retention","invariants","authority","device_storage","save_format"],
+  PDATA:["entity","table","engine","table_version","fields","indexes","retention","invariants","authority","device_storage","save_format"],
+  NFR:["metrics"],
+  PERM:["roles","matrix"],
+  STATE:["entity","initial_state","states","transitions","invariants"],
+  JOB:["schedule","calendar_ref","trigger","target","input","output","job_dependencies","idempotency","retry","failure_handling","timeout_minutes","rerun","completion_check"],
+  DEP:["targets","environments","promotion_path","env_differences","release_strategy","stages","channels","applied_versions","rollback","rollback_boundary"],
+  OPS:["targets","environments","trigger_condition","responders","prerequisites","steps","completion","escalation","verifiable"],
+  DES:["components","tech_stack","directories","layers","classes","functions","decisions"],
+  DDES:["components","tech_stack","directories","layers","classes","functions","decisions"],
+  DEC:["context","decision","alternatives","consequences"],
+  POL:["scope","policy","exceptions","reference"],
+  TEST:["target","kind","preconditions","steps","automation","code_ref"],
+};
+const FIELD_ORDER_DEFAULT = ["source","priority","category","context","scope","entity","initial_state","targets","environments","target","kind","protocol","method","path","auth","start_condition","end_condition","schedule","trigger","trigger_condition","responders","prerequisites","preconditions","postconditions","constraints","request","response","participants","inputs","input","outputs","output","rules","policy","decision","alternatives","steps","stages","fields","actions","components","states","transitions","messages","roles","matrix","metrics","escalation","completion","delivery","mapping","lifecycle","exceptions","examples","consequences","invariants","authority"];
+// Canonical order for nested entries (table columns, key-value
+// rows) so those do not depend on YAML key order either.
+const KEY_ORDER = ["id","name","label","title","term","aliases","definition","description","summary","rationale","kind","type","pattern","text","value","values","unit","target","threshold","measurement","condition","conditions","trigger","from","to","on","actor","stage","handoff","branches","action","confirm","expected","given","when","then","control","required","unique","primary_key","column","physical_type","length","min","max","min_length","max_length","format","default","example","rule","validations","constraint","ref","refs","criteria","code","message","http_status","handling","effect","role","system","system_id","provider","owner_dept","contact","contract_ref","job_ref","wait_for","sequence","duplicates","resend","idempotency_key","source_ref","target_ref","key_fields","conversion","unmatched","multiple","contract_version","valid_from","valid_until","valid_to","successor_ref","file","binding","responsibility","depends_on","args","returns","exceptions","steps","calls","option","rejected_reason","before","after","note","notes","status","version","owner","created","updated","approved_by","approved_at","approved_hash","tags"];
+const KEY_RANK = Object.fromEntries([...KEY_ORDER, ...FIELD_HEAD, ...Object.values(FIELD_ORDER).flat(), ...FIELD_TAIL].map((k, i) => [k, i]));
+const byKeyOrder = (a, b) => (KEY_RANK[a] ?? 1e9) - (KEY_RANK[b] ?? 1e9) || String(a).localeCompare(String(b));
+// Table column order per row shape, mirroring the generated
+// Markdown tables: identifying columns first, details after.
+// Rows matching no shape keep the canonical key order.
+const TABLE_SHAPES = [
+  [["target","role","effect"], ["target","role","effect","conditions"]],
+  [["from","to"], ["from","to","trigger","conditions","actions"]],
+  [["on","to"], ["on","to"]],
+  [["status","body"], ["status","body","description"]],
+  [["column","physical_type"], ["name","column","physical_type","length","required","primary_key","unique","default","description"]],
+  [["code","condition"], ["code","condition","message"]],
+  [["action"], ["action","expected","confirm"]],
+  [["metric","threshold"], ["metric","threshold","measurement"]],
+  [["system","role"], ["system","role"]],
+  [["code","text"], ["code","text"]],
+  [["given","when","then"], ["given","when","then"]],
+  [["name","calls"], ["name","label","calls"]],
+  [["name","columns"], ["name","columns","unique"]],
+  [["category","name"], ["category","name","version"]],
+  [["name","gate"], ["name","gate","description"]],
+  [["option","rejected_reason"], ["option","rejected_reason"]],
+  [["stage","actor"], ["stage","actor","description","handoff","branches"]],
+  [["name","actor"], ["name","actor","description","handoff","branches"]],
+  [["name","responsibility","location"], ["name","responsibility","location"]],
+  [["name","depends_on"], ["name","responsibility","depends_on"]],
+  [["job_ref"], ["job_ref","wait_for","condition"]],
+  [["ref"], ["ref","version","fixed_at"]],
+  [["id","text"], ["id","pattern","text"]],
+  [["what"], ["what","owner","evidence","blocks"]],
+  [["item"], ["item","since","via"]],
+  [["name","args"], ["name","args","returns","exceptions","steps"]],
+  [["path"], ["path","description","children"]],
+  [["name"], ["name","label","type","values","control","required","rule","unique","default","example","format","pattern","length","min_length","max_length","min","max","constraint","validations","ref","description"]],
+];
+function tableCols(rows) {
+  const present = [...new Set(rows.flatMap(x => Object.keys(x)))];
+  for (const [required, cols] of TABLE_SHAPES) {
+    if (rows.every(r => required.every(k => k in r) && Object.keys(r).every(k => cols.includes(k))))
+      return [...cols.filter(c => present.includes(c)),
+              ...present.filter(c => !cols.includes(c)).sort(byKeyOrder)];
+  }
+  return present.sort(byKeyOrder);
+}
+// Nested labels that depend on the parent field: a participant's
+// role is 役割, not the permission matrix's ロール.
+const NESTED_FIELD_LABEL = {participants:{role:"役割"}};
+const META_ORDER = ["domain","component","version","owner","created","updated","approved_by","approved_at","approved_hash","tags","source","priority","category","verification_method"];
+// Per-type heading overrides, mirroring the generated Markdown:
+// the same key can mean different things per item type.
+const TYPE_FIELD_LABEL = {SCR:{transitions:"画面遷移",actions:"操作"},POL:{exceptions:"例外"},IF:{completion:"業務完了の意味"},JOB:{target:"処理対象"},TEST:{target:"対象"},DES:{functions:"関数"},DDES:{functions:"関数"},SPEC:{examples:"判断表（具体例）"}};
+// The diagram belongs with the field it draws, not above the
+// summary: it is emitted right before that field's section.
+const DIAGRAM_FIELD = {STATE:"transitions",SCR:"transitions",FLOW:"stages",DES:"components",DDES:"components",IF:"participants",JOB:"job_dependencies",DATA:"fields",PDATA:"fields"};
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const itemTitle = item => String(item?.title ?? "").trim();
 const itemName = (item, id = item?.id) => {
@@ -195,9 +417,52 @@ const itemName = (item, id = item?.id) => {
 const itemLink = item => `<a href="#${esc(item.id)}">${esc(itemName(item))}</a>`;
 const shorten = (text, limit) => text.length > limit ? text.slice(0, limit - 1) + "…" : text;
 const prefix = id => id.split("-")[0];
-const label = k => FIELD_LABEL[k] || k;
+const label = (k, item, parent) => (parent && NESTED_FIELD_LABEL[parent]?.[k]) || (item && TYPE_FIELD_LABEL[prefix(item.id)]?.[k]) || FIELD_LABEL[k] || k;
 
-function valueHtml(v) {
+// How a table reads on a phone (#582). Explanation-heavy tables
+// (log and metric events, errors, steps, alternatives, ...)
+// stack one row at a time; comparison tables (the permission
+// matrix, data and screen field definitions, state transitions,
+// indexes, ...) stay tables, because comparing across rows is
+// the point, and carry a sideways-scroll hint when they
+// overflow. Everything else keeps the plain scrolling table.
+// The field the table sits under decides first, then the column
+// shape: a long-text column stacks unless the shape is a
+// comparison one.
+const TABLE_COMPARE_PARENTS = new Set(["matrix","fields","transitions","indexes","participants","job_dependencies","table_refs","records","parameters","systems","calendars","tokens","holidays","uses_params"]);
+const TABLE_STACK_PARENTS = new Set(["exceptions","alternatives","steps","pending_confirmations","metrics","messages","validations","os_permissions","stages","components","classes","functions","mapping","environments","directories","acceptance","criteria","changes","impacts","terms","logs","errors","error_codes","log_events","metric_events","glossary","decisions","examples","channels","applied_versions"]);
+const TABLE_LONG_COLS = new Set(["description","definition","meaning","message","handling","rejected_reason","expected","evidence","what","conversion","unmatched","multiple","rationale","consequences","decision","context","text","body","rule","given","when","then","args","returns","responsibility","before","after","note","notes","gate","handoff","branches","condition","trigger"]);
+function tableKind(parent, cols) {
+  const has = (...ks) => ks.every(k => cols.includes(k));
+  if (TABLE_COMPARE_PARENTS.has(parent)
+      || has("target", "role", "effect") || has("column", "physical_type")
+      || has("name", "columns") || has("system", "role"))
+    return "table-compare";
+  if (TABLE_STACK_PARENTS.has(parent) || cols.some(c => TABLE_LONG_COLS.has(c)))
+    return "table-stack";
+  return "";
+}
+// A stacked table needs no scroll hint; the others carry one,
+// shown by enhanceTables() only while the table overflows.
+function tableHtml(kind, head, rows) {
+  const hint = kind === "table-stack" ? ""
+    : '<p class="table-scroll-hint">横にスクロールできます →</p>';
+  return hint + '<div class="table-wrap"><table'
+    + (kind ? ` class="${kind}"` : "")
+    + `><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+// A diagram or figure with its enlarge control (#582): the
+// button toggles .expanded on the block, and the drawing then
+// keeps a readable width inside a sideways scroll.
+const figureBlock = inner =>
+  `<div class="figure-block"><button type="button" class="diagram-zoom" aria-expanded="false">拡大して見る</button>${inner}</div>`;
+
+// Procedure steps in the action shape table with a leading
+// number column (584), wherever the steps field sits.
+const numberedSteps = v => Array.isArray(v) && v.length > 0 && v.every(x =>
+  x && typeof x === "object" && !Array.isArray(x) && "action" in x
+  && Object.keys(x).every(k => ["action", "expected", "confirm"].includes(k)));
+function valueHtml(v, parent) {
   if (v === null || v === undefined || v === "") return "";
   if (typeof v === "boolean") return v ? "はい" : "いいえ";
   if (typeof v !== "object") return esc(v);
@@ -206,20 +471,30 @@ function valueHtml(v) {
     if (v.every(x => x === null || typeof x !== "object"))
       return "<ul>" + v.map(x => `<li>${esc(x)}</li>`).join("") + "</ul>";
     if (v.every(x => x && typeof x === "object" && !Array.isArray(x))) {
-      const cols = [...new Set(v.flatMap(x => Object.keys(x)))];
-      return '<div class="table-wrap"><table><thead><tr>' + cols.map(c => `<th>${esc(label(c))}</th>`).join("") + "</tr></thead><tbody>" +
-        v.map(x => "<tr>" + cols.map(c => `<td>${valueHtml(x[c])}</td>`).join("") + "</tr>").join("") + "</tbody></table></div>";
+      const cols = tableCols(v);
+      // procedure steps carry a number (584), mirroring the
+      // generated Markdown; on a phone the stacked table then
+      // reads 番号 -> 行うこと -> 確認すること top to bottom
+      const numbered = parent === "steps" && numberedSteps(v);
+      return tableHtml(tableKind(parent, cols),
+        (numbered ? "<th>番号</th>" : "")
+          + cols.map(c => `<th>${esc(label(c, null, parent))}</th>`).join(""),
+        v.map((x, i) => "<tr>"
+          + (numbered ? `<td data-label="番号">${i + 1}</td>` : "")
+          + cols.map(c =>
+          `<td data-label="${esc(label(c, null, parent))}">${valueHtml(x[c], c)}</td>`).join("") + "</tr>").join(""));
     }
-    return v.map(x => `<div>${valueHtml(x)}</div>`).join("");
+    return v.map(x => `<div>${valueHtml(x, parent)}</div>`).join("");
   }
-  const rows = Object.entries(v).filter(([,x]) => x !== null && x !== "" && !(Array.isArray(x) && !x.length));
+  const rows = Object.entries(v).filter(([,x]) => x !== null && x !== "" && !(Array.isArray(x) && !x.length)).sort(([a], [b]) => byKeyOrder(a, b));
   if (!rows.length) return "";
-  return '<dl class="kv">' + rows.map(([k,x]) => `<dt>${esc(label(k))}</dt><dd>${valueHtml(x)}</dd>`).join("") + "</dl>";
+  return '<dl class="kv">' + rows.map(([k,x]) => `<dt>${esc(label(k, null, parent))}</dt><dd>${valueHtml(x, k)}</dd>`).join("") + "</dl>";
 }
 
 function rulesHtml(rules) {
   if (!rules || typeof rules !== "object") return valueHtml(rules);
-  return Object.entries(rules).map(([group, list]) => {
+  const groupRank = g => { const i = Object.keys(RULE_GROUP).indexOf(g); return i < 0 ? 99 : i; };
+  return Object.entries(rules).sort(([a], [b]) => groupRank(a) - groupRank(b) || a.localeCompare(b)).map(([group, list]) => {
     if (!Array.isArray(list) || !list.length) return "";
     const lis = list.map(r => typeof r === "object"
       ? `<li><span class="rule-id">${esc(r.id || "")}</span>${esc(r.text || "")}</li>`
@@ -274,7 +549,7 @@ function graphSvg(nodes, edges) {
       `<text x="${x}" y="${y + (j - (lines2.length - 1) / 2) * 16 + 5}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">${esc(t)}</text>`).join("");
     return `<g><title>${esc(name)}</title><rect x="${x - bw / 2}" y="${y - bh / 2}" width="${bw}" height="${bh}" rx="10" fill="var(--card)" stroke="var(--ink)" stroke-width="1.6"/>${text}</g>`;
   }).join("");
-  return `<div class="diagram"><svg viewBox="0 0 ${W} ${H}" width="${W}" role="img">${defs}${lines}${boxes}${labels}</svg></div>`;
+  return figureBlock(`<div class="diagram"><svg viewBox="0 0 ${W} ${H}" width="${W}" style="--diagram-w:${W}px" role="img">${defs}${lines}${boxes}${labels}</svg></div>`);
 }
 
 function flowSvg(stages) {
@@ -293,7 +568,7 @@ function flowSvg(stages) {
       out += `<text x="${W / 2 + 222}" y="${y + 34}" font-size="11.5" fill="var(--warn)">分岐: ${esc(b.condition || "")} → ${esc(b.to || "")}</text>`;
     });
   });
-  return `<div class="diagram"><svg viewBox="0 0 ${W} ${H}" width="${W}" role="img">${out}</svg></div>`;
+  return figureBlock(`<div class="diagram"><svg viewBox="0 0 ${W} ${H}" width="${W}" style="--diagram-w:${W}px" role="img">${out}</svg></div>`);
 }
 
 function diagramFor(item) {
@@ -339,45 +614,391 @@ function diagramFor(item) {
 function imageHtml(path) {
   const asset = DATA.assets && (DATA.assets[path] || DATA.assets["_project/" + path]);
   if (!asset) return "";
-  if (asset.trimStart().startsWith("<")) return `<div class="figure-svg">${asset}</div>`;
-  return `<img class="figure" src="${asset}" alt="${esc(path)}">`;
+  if (asset.trimStart().startsWith("<")) return figureBlock(`<div class="figure-svg">${asset}</div>`);
+  return figureBlock(`<div class="figure-wrap"><img class="figure" src="${asset}" alt="${esc(path)}"></div>`);
 }
 
 function linkChips(ids) {
   return (ids || []).filter(id => byId[id]).map(id => itemLink(byId[id])).join("");
 }
 
-function itemPage(item) {
-  let h = `<div class="card">
-    <span class="badge">${esc(item.id)}</span><span class="badge">${esc(TYPE_LABEL[prefix(item.id)] || item.type || "")}</span><span class="badge ${esc(item.status || "")}">${esc(item.status || "")}</span>
-    <h2 class="title">${esc(item.title || "")}</h2>`;
-  const metaRows = Object.keys(item).filter(k => META.has(k) && item[k] !== null && item[k] !== "" && !(Array.isArray(item[k]) && !item[k].length));
+// Registry references (#580): an item page expands the registry
+// content it references (a parameter's value and unit, an error's
+// message, ...) from the registry itself, never from a copy typed
+// into the item, and the key links to that definition on the
+// registry page (#_registry/<registry>/<key>), where the row is
+// highlighted. Columns mirror the generated Markdown tables.
+const REG_KEY = {glossary:["terms","term"],params:["parameters","name"],errors:["errors","code"],logs:["logs","event"],systems:["systems","system_id"],metrics:["metrics","name"],calendars:["calendars","calendar_id"],design:["tokens","name"]};
+const REG_REF = {
+  uses_params:{registry:"params",cols:[["name","名前"],["value","値"],["unit","単位"],["description","説明"]]},
+  error_codes:{registry:"errors",cols:[["code","コード"],["description","説明"],["message","メッセージ"],["http_status","HTTP状態"],["severity","重要度"],["handling","対応"]]},
+  log_events:{registry:"logs",cols:[["event","イベント"],["description","説明"],["level","レベル"],["fields","記録項目"],["retention","保持期間"],["audit","監査"]]},
+  metric_events:{registry:"metrics",cols:[["name","名前"],["meaning","業務上の意味"],["trigger","発火条件"],["source","発生元"],["properties","属性"],["counting","重複時の数え方"]]},
+};
+function registryRows(name) {
+  const section = (REG_KEY[name] || [])[0];
+  const rows = DATA.registries[name]?.[section];
+  return Array.isArray(rows) ? rows.filter(r => r && typeof r === "object") : [];
+}
+function registryEntry(name, key) {
+  const keyField = (REG_KEY[name] || [])[1];
+  return registryRows(name).find(r => String(r[keyField]) === String(key));
+}
+const registryHref = (name, key) => `#_registry/${name}/${encodeURIComponent(key)}`;
+function regCell(v, field) {
+  // Only the log audit column reads a boolean as 対象; a
+  // parameter value may itself be a boolean or a mapping (the
+  // registry schema allows any YAML value), so other columns go
+  // through valueHtml like the registry page does.
+  if (field === "audit") return v ? "対象" : "";
+  if (Array.isArray(v) && v.every(x => x === null || typeof x !== "object"))
+    return esc(v.join("、"));
+  return valueHtml(v, field);
+}
+function regRefHtml(field, keys) {
+  const spec = REG_REF[field];
+  if (!spec || !Array.isArray(keys) || !keys.length || !keys.every(k => typeof k === "string")) return null;
+  const entries = keys.map(k => registryEntry(spec.registry, k));
+  // A key missing from the registry falls back to the plain list
+  // of names, as in the generated Markdown.
+  if (entries.some(e => !e)) return null;
+  const head = spec.cols.map(([, l]) => `<th>${esc(l)}</th>`).join("");
+  const rows = entries.map((e, i) => "<tr>" + spec.cols.map(([f, l], j) =>
+    j === 0 ? `<td data-label="${esc(l)}"><a href="${registryHref(spec.registry, keys[i])}">${esc(keys[i])}</a></td>`
+            : `<td data-label="${esc(l)}">${regCell(e[f], f)}</td>`).join("") + "</tr>").join("");
+  // Parameters are looked up by value, so they stay a comparison
+  // table; errors, log events and metric events are mostly
+  // explanation, so they stack on a phone (#582).
+  return tableHtml(field === "uses_params" ? "table-compare" : "table-stack", head, rows);
+}
+function calendarRefHtml(ref) {
+  const rows = registryRows("calendars").filter(r => String(r.calendar_id) === String(ref));
+  if (!rows.length) return null;
+  if (rows.length === 1) {
+    const name = rows[0].name && String(rows[0].name) !== String(ref) ? `（${esc(rows[0].name)}）` : "";
+    return `<p class="body"><a href="${registryHref("calendars", ref)}">${esc(ref)}</a>${name}</p>`;
+  }
+  // calendar_ref carries the id only, so show every version with
+  // its period, each linked to its own definition row, instead of
+  // silently picking the first row in file order. The link names
+  // the definition by its ordinal among the rows with that id, in
+  // its own route segment (#_registry/calendars/<id>/<n>),
+  // because a version may be a number or a string and 1 and "1"
+  // are different versions, and an id may itself contain "@".
+  const parts = rows.map((r, i) => {
+    const label = r.name ? String(r.name) : String(ref);
+    const bits = [];
+    if (r.version && !label.includes(String(r.version))) bits.push(`${r.version}版`);
+    if (r.valid_from || r.valid_to) bits.push(`${r.valid_from ?? ""}〜${r.valid_to ?? ""}`);
+    return `<a href="#_registry/calendars/${encodeURIComponent(ref)}/${i + 1}">${esc(label)}</a>`
+      + (bits.length ? `（${esc(bits.join("、"))}）` : "");
+  });
+  return `<p class="body"><a href="${registryHref("calendars", ref)}">${esc(ref)}</a>（${parts.join("／")}）</p>`;
+}
+// Glossary terms (and aliases) in the description and rationale
+// link to the term's definition at their first occurrence on the
+// page, mirroring the generated Markdown; a match flanked by
+// katakana is part of a compound word and is left alone.
+const GLOSS_TERMS = (() => {
+  const map = new Map();
+  for (const t of registryRows("glossary")) {
+    if (!t.term) continue;
+    for (const w of [t.term, ...(Array.isArray(t.aliases) ? t.aliases : [])])
+      if (w && !map.has(String(w))) map.set(String(w), String(t.term));
+  }
+  return [...map.entries()].sort((a, b) => b[0].length - a[0].length);
+})();
+function glossHtml(text, used) {
+  if (!GLOSS_TERMS.length) return esc(text);
+  // Match on the raw text and escape each piece afterwards:
+  // matching the escaped text would link inside an entity such
+  // as &lt; when a term like "lt" is registered. An ASCII word
+  // character on either side means the match is part of a longer
+  // word (ID inside UUID) and is left alone, as is a katakana
+  // neighbour (a compound word), mirroring the Markdown guard.
+  const byWord = new Map(GLOSS_TERMS);
+  const pat = new RegExp("(?<![ァ-ヶー・A-Za-z0-9_])("
+    + [...byWord.keys()].map(w => w.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")).join("|")
+    + ")(?![ァ-ヶー・A-Za-z0-9_])", "g");
+  let out = "", last = 0;
+  for (const m of String(text).matchAll(pat)) {
+    out += esc(String(text).slice(last, m.index));
+    if (used.has(m[0])) {
+      out += esc(m[0]);
+    } else {
+      used.add(m[0]);
+      out += `<a href="${registryHref("glossary", byWord.get(m[0]))}">${esc(m[0])}</a>`;
+    }
+    last = m.index + m[0].length;
+  }
+  return out + esc(String(text).slice(last));
+}
+
+// Sections of an item page (#581): the page is built as a list
+// of sections first, so the page contents list, the direct
+// section links (#<item id>/<field>) and the search results all
+// name the same sections in the same order as the page itself.
+// Each section carries the plain text a reader sees in it, for
+// the search excerpt; registry references carry the expanded
+// registry content, not just the referenced keys.
+function flattenText(v) {
+  if (v === null || v === undefined || v === "") return "";
+  if (typeof v === "boolean") return v ? "はい" : "いいえ";
+  if (typeof v !== "object") return String(v);
+  if (Array.isArray(v)) return v.map(flattenText).filter(Boolean).join(" ");
+  return Object.values(v).map(flattenText).filter(Boolean).join(" ");
+}
+const cleanText = text => String(text ?? "").replace(/\\s+/g, " ").trim();
+// The keys a section's value is built from, with their Japanese
+// labels: searching a YAML field name (required) or the column
+// heading it renders as (必須) must keep finding the section,
+// as the previous whole-item search did (#581 review).
+function flattenKeys(v, item, parent) {
+  if (!v || typeof v !== "object") return "";
+  if (Array.isArray(v)) return v.map(x => flattenKeys(x, item, parent)).filter(Boolean).join(" ");
+  return Object.entries(v).map(([k, x]) =>
+    // the number column exists only at render time (584), so its
+    // heading joins the search terms here, nested steps included
+    `${k} ${label(k, item, parent)}${k === "steps" && numberedSteps(x) ? " 番号" : ""} ${flattenKeys(x, item, k)}`).join(" ");
+}
+function sectionText(item, k, v) {
+  const spec = REG_REF[k];
+  if (spec && Array.isArray(v) && v.every(x => typeof x === "string")) {
+    const entries = v.map(key => registryEntry(spec.registry, key));
+    if (entries.every(e => e))
+      // The displayed cells, word for word: the log audit
+      // column reads 対象, not the raw boolean.
+      return cleanText(entries.map((e, i) =>
+        [v[i], ...spec.cols.slice(1).map(([f]) =>
+          f === "audit" ? (e[f] ? "対象" : "")
+          : Array.isArray(e[f]) && e[f].every(x => x === null || typeof x !== "object")
+            ? e[f].join("、") : flattenText(e[f]))].join(" ")).join(" "));
+  }
+  if (k === "calendar_ref" && typeof v === "string") {
+    const rows = registryRows("calendars").filter(r => String(r.calendar_id) === v);
+    if (rows.length === 1) {
+      const name = rows[0].name && String(rows[0].name) !== v ? `（${rows[0].name}）` : "";
+      return cleanText(`${v}${name}`);
+    }
+    if (rows.length > 1) {
+      const parts = rows.map(r => {
+        const label = r.name ? String(r.name) : v;
+        const bits = [];
+        if (r.version && !label.includes(String(r.version))) bits.push(`${r.version}版`);
+        if (r.valid_from || r.valid_to) bits.push(`${r.valid_from ?? ""}〜${r.valid_to ?? ""}`);
+        return label + (bits.length ? `（${bits.join("、")}）` : "");
+      });
+      return cleanText(`${v}（${parts.join("／")}）`);
+    }
+  }
+  if (k === "layout" && v && v.file) {
+    // The embedded layout SVG's labels are displayed text too.
+    const asset = DATA.assets && (DATA.assets[v.file] || DATA.assets["_project/" + v.file]);
+    const drawn = asset && asset.trimStart().startsWith("<") ? diagramText(asset) : "";
+    return cleanText(`${drawn} ${flattenText(v)}`);
+  }
+  if (k === "rules" && v && typeof v === "object" && !Array.isArray(v))
+    return cleanText(Object.entries(v).map(([group, list]) =>
+      `${RULE_GROUP[group] || group} ${flattenText(list)}`).join(" "));
+  return cleanText(flattenText(v));
+}
+const sectionHref = (item, key) => `#${esc(item.id)}/${encodeURIComponent(key)}`;
+// The labels drawn in a diagram, as displayed: strip the SVG
+// markup and undo the escaping, so a label like 失敗回数 >= 5
+// is searchable as written, not as &gt;.
+// Text runs inside one <text> join without a gap (a styled
+// <tspan> is still the same label); labels are separated.
+const diagramText = diagram => cleanText(diagram
+  .replace(/<button[^>]*>.*?<\\/button>/g, " ")
+  .replace(/<\\/(text|title)>/g, " ").replace(/<[^>]*>/g, "")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+  .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/&amp;/g, "&"));
+// A registry-reference section renders a table whose columns
+// come from the registry, not from the item value, so its
+// column names are search terms of their own.
+function sectionTerms(item, k, v) {
+  let terms = `${k} ${flattenKeys(v, item, k)}`;
+  if (k === "steps" && numberedSteps(v)) terms += " 番号";
+  const spec = REG_REF[k];
+  if (spec && Array.isArray(v) && v.every(x => typeof x === "string")
+      && v.every(key => registryEntry(spec.registry, key)))
+    terms += " " + spec.cols.map(([f, l]) => `${f} ${l}`).join(" ");
+  return cleanText(terms);
+}
+
+const _sectionsCache = new Map();
+function itemSections(item) {
+  // Cached: the search box asks for every item's sections on
+  // each keystroke, and the data never changes while viewing.
+  if (_sectionsCache.has(item.id)) return _sectionsCache.get(item.id);
+  const sections = [];
+  const metaRows = META_ORDER.filter(k => k in item && item[k] !== null && item[k] !== "" && !(Array.isArray(item[k]) && !item[k].length));
   if (metaRows.length) {
-    h += `<section><details><summary style="cursor:pointer;font-size:15px;font-weight:700;border-left:4px solid var(--accent);padding-left:9px">基本情報</summary><dl class="kv" style="margin-top:12px">` +
-      metaRows.map(k => `<dt>${esc(label(k))}</dt><dd>${valueHtml(item[k])}</dd>`).join("") + `</dl></details></section>`;
+    sections.push({key: "_basic", label: "基本情報",
+      html: `<details><summary style="cursor:pointer;font-size:15px;font-weight:700;border-left:4px solid var(--accent);padding-left:9px">基本情報</summary><dl class="kv" style="margin-top:12px">`
+        + metaRows.map(k => `<dt>${esc(label(k, item))}</dt><dd>${valueHtml(item[k])}</dd>`).join("") + `</dl></details>`,
+      text: cleanText(metaRows.map(k => `${label(k, item)} ${flattenText(item[k])}`).join(" ")),
+      terms: cleanText(metaRows.map(k => `${k} ${flattenKeys(item[k], item, k)}`).join(" "))});
   }
   const diagram = diagramFor(item);
-  if (diagram) h += `<section><h3>図</h3>${diagram}</section>`;
-  const order = ["description","summary","rationale","background","decision","policy","target"];
-  const keys = [...order.filter(k => k in item), ...Object.keys(item).filter(k => !order.includes(k))];
+  const diagramField = DIAGRAM_FIELD[prefix(item.id)];
+  let diagramDone = false;
+  const usedTerms = new Set();
+  const order = [...FIELD_HEAD, ...(FIELD_ORDER[prefix(item.id)] || FIELD_ORDER_DEFAULT), ...FIELD_TAIL];
+  const rank = Object.fromEntries(order.map((k, i) => [k, i]));
+  const keys = Object.keys(item).sort((a, b) => {
+    const ga = a in rank ? (FIELD_TAIL.includes(a) ? 2 : 0) : 1;
+    const gb = b in rank ? (FIELD_TAIL.includes(b) ? 2 : 0) : 1;
+    return ga - gb || (rank[a] ?? 0) - (rank[b] ?? 0) || a.localeCompare(b);
+  });
   for (const k of keys) {
     if (HIDDEN.has(k) || META.has(k)) continue;
     if (k === "summary" && item.description) continue;
     const v = item[k];
     if (v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
+    if (diagram && !diagramDone && k === diagramField) {
+      sections.push({key: "_diagram", label: "図", html: diagram,
+        text: diagramText(diagram)});
+      diagramDone = true;
+    }
     const body = k === "rules" ? rulesHtml(v)
+      : REG_REF[k] ? (regRefHtml(k, v) ?? valueHtml(v, k))
+      : k === "calendar_ref" && typeof v === "string" ? (calendarRefHtml(v) ?? `<p class="body">${esc(v)}</p>`)
       : k === "layout" && v && v.file ? imageHtml(v.file) + valueHtml(v)
-      : (typeof v === "string" ? `<p class="body">${esc(v)}</p>` : valueHtml(v));
-    if (body) h += `<section><h3>${esc(label(k))}</h3>${body}</section>`;
+      : (typeof v === "string"
+          ? `<p class="body">${k === "description" || k === "rationale" ? glossHtml(v, usedTerms) : esc(v)}</p>`
+          : valueHtml(v, k));
+    if (body) {
+      sections.push({key: k, label: label(k, item), html: body,
+        text: sectionText(item, k, v),
+        terms: sectionTerms(item, k, v)});
+    }
   }
+  if (diagram && !diagramDone)
+    sections.push({key: "_diagram", label: "図", html: diagram,
+      text: diagramText(diagram)});
   const up = linkChips(item.links?.upstream), down = linkChips(item.links?.downstream);
   if (up || down) {
-    h += `<section><h3>関係</h3>`;
-    if (up) h += `<p>上位</p><div class="links">${up}</div>`;
-    if (down) h += `<p>下位</p><div class="links">${down}</div>`;
-    h += `</section>`;
+    let body = "";
+    if (up) body += `<p>上位</p><div class="links">${up}</div>`;
+    if (down) body += `<p>下位</p><div class="links">${down}</div>`;
+    const names = [...(item.links?.upstream || []), ...(item.links?.downstream || [])]
+      .filter(id => byId[id]).map(id => itemName(byId[id]));
+    sections.push({key: "_relations", label: "関係", html: body,
+      text: cleanText(names.join(" ")),
+      terms: cleanText(`${up ? "links upstream 上位" : ""} ${down ? "links downstream 下位" : ""}`)});
+  }
+  _sectionsCache.set(item.id, sections);
+  return sections;
+}
+
+// A long page (eight or more sections, the same line as the
+// generated Markdown contents list) gets a collapsible page
+// contents list; a short page is quicker to scan by its
+// headings. Every section heading also carries its own direct
+// link, so a section can be pointed at from a search result,
+// the contents list, or a copied link alike.
+const PAGE_TOC_MIN = 8;
+function itemPage(item, targetKey) {
+  let h = `<div class="card">
+    <span class="badge">${esc(item.id)}</span><span class="badge">${esc(TYPE_LABEL[prefix(item.id)] || item.type || "")}</span><span class="badge ${esc(item.status || "")}">${esc(item.status || "")}</span>
+    <h2 class="title">${esc(item.title || "")}</h2>`;
+  // An identification line at the top of the item (#585), so a
+  // printed page says on its own which project and item it is,
+  // at what version and state, instead of scattering that over
+  // the badges and the collapsed basic information. Missing
+  // values are left out. The print-scope note (print CSS only)
+  // keeps the current item from being read as the whole spec.
+  const proj = (DATA.project && DATA.project.project) || {};
+  const pname = [proj.title, proj.name].find(v =>
+    (typeof v === "string" || typeof v === "number") && String(v).trim());
+  const ident = [];
+  if (pname !== undefined) ident.push(esc(String(pname).trim()));
+  ident.push(`ID: ${esc(item.id)}`);
+  if (item.version !== null && item.version !== undefined && item.version !== "")
+    ident.push(`版: ${esc(item.version)}`);
+  if (item.updated) ident.push(`更新日: ${esc(item.updated)}`);
+  if (item.status) {
+    const st = STATUS_JA[item.status] || item.status;
+    ident.push(`状態: ${esc(st === item.status ? st : `${st}（${item.status}）`)}`);
+  }
+  h += `<p class="item-ident">識別: ${ident.join("｜")}</p>`
+    + `<p class="print-scope">印刷対象は現在の項目のみで、全仕様ではありません。</p>`;
+  // The summary reads as the page's lead line when a
+  // description exists (without one it is its own section), so
+  // a search excerpt from the summary is readable on landing.
+  if (item.summary && item.description && item.summary !== item.title)
+    h += `<p class="summary-lead">${esc(item.summary)}</p>`;
+  const sections = itemSections(item);
+  if (sections.length >= PAGE_TOC_MIN) {
+    h += `<details class="page-toc"><summary>このページの目次</summary><ul>`
+      + sections.map(sec => `<li><a href="${sectionHref(item, sec.key)}">${esc(sec.label)}</a></li>`).join("")
+      + `</ul></details>`;
+  }
+  for (const sec of sections) {
+    const anchor = `<a class="section-anchor" href="${sectionHref(item, sec.key)}" title="${esc(sec.label)}へのリンク" aria-label="${esc(sec.label)}へのリンク">#</a>`;
+    const heading = sec.key === "_basic" ? "" : `<h3>${esc(sec.label)}</h3>`;
+    h += `<section data-section="${esc(sec.key)}"${sec.key === targetKey ? ' class="section-target"' : ""}>${anchor}${heading}${sec.html}</section>`;
   }
   return h + "</div>";
+}
+
+// Search (#581): a hit names the section that matched and shows
+// a short excerpt around the match, and the result links to
+// that section, so the reader lands on the matched place
+// instead of opening the page and searching again. Section
+// names are searched too, so 「例外」 finds the 例外処理 section
+// even when its text does not repeat the word.
+function searchMatches(item, q) {
+  const pat = new RegExp(q.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&"), "i");
+  const candidates = [
+    {key: "", label: "タイトル",
+     text: cleanText(`${item.id} ${item.title || ""} ${TYPE_LABEL[prefix(item.id)] || item.type || ""} ${item.status || ""}`),
+     terms: cleanText(`${item.type || ""} id title type status`)},
+    // The summary is not rendered when a description exists, so
+    // its match is shown as an item-level 要約 result: the
+    // excerpt must not promise wording the landing page lacks.
+    ...(item.summary && item.description
+      ? [{key: "", label: "要約", text: cleanText(item.summary), terms: "summary"}]
+      : []),
+    ...itemSections(item),
+  ];
+  const matches = [];
+  for (const sec of candidates) {
+    const m = pat.exec(sec.text);
+    if (!m && !pat.test(sec.label) && !(sec.terms && pat.test(sec.terms))) continue;
+    let excerpt;
+    if (m) {
+      const start = Math.max(0, m.index - 24);
+      const end = Math.min(sec.text.length, m.index + m[0].length + 36);
+      excerpt = (start > 0 ? "…" : "") + esc(sec.text.slice(start, m.index))
+        + `<mark>${esc(m[0])}</mark>` + esc(sec.text.slice(m.index + m[0].length, end))
+        + (end < sec.text.length ? "…" : "");
+    } else {
+      // Matched by a field or column name, not by the text: name
+      // it in the excerpt, so the result shows why it matched.
+      const tm = pat.test(sec.label) ? null
+        : (sec.terms ? pat.exec(sec.terms) : null);
+      excerpt = (tm ? `<mark>${esc(tm[0])}</mark>：` : "")
+        + esc(sec.text.slice(0, 60)) + (sec.text.length > 60 ? "…" : "");
+    }
+    const lm = pat.exec(sec.label);
+    const labelHtml = lm
+      ? esc(sec.label.slice(0, lm.index)) + `<mark>${esc(lm[0])}</mark>`
+        + esc(sec.label.slice(lm.index + lm[0].length))
+      : esc(sec.label);
+    matches.push({key: sec.key, label: sec.label, labelHtml, excerpt});
+  }
+  // Anything the previous whole-item search found that belongs
+  // to no rendered section (a hidden field such as link_types)
+  // still lists the item, as an item-level result.
+  if (!matches.length && pat.test(JSON.stringify(item))) {
+    const text = cleanText(item.summary || item.description || item.title || "");
+    matches.push({key: "", label: "項目全体", labelHtml: "項目全体",
+      excerpt: esc(text.slice(0, 60)) + (text.length > 60 ? "…" : "")});
+  }
+  return matches;
 }
 
 function homePage() {
@@ -388,6 +1009,14 @@ function homePage() {
     if (p[k]) h += `<section><h3>${esc({description:"説明",background:"背景",purpose:"目的",scope:"対象範囲",out_of_scope:"対象外"}[k])}</h3><p class="body">${esc(p[k])}</p></section>`;
   }
   h += `</div>`;
+  // Purpose-based entrances picked by the project (#583): a short
+  // list above the type groups, linking to existing item pages.
+  const starts = (DATA.project.reading_start || []).filter(e => e && byId[e.target]);
+  if (starts.length) {
+    h += `<section><h3 style="border-left:4px solid var(--accent);padding-left:9px">読み始め</h3><div class="grid">`;
+    h += starts.map(e => `<a class="tile" href="#${esc(e.target)}"><div class="t">${esc(e.label)}</div><div class="s">${esc(itemName(byId[e.target]))}</div></a>`).join("");
+    h += `</div></section>`;
+  }
   const groups = {};
   for (const i of items) (groups[prefix(i.id)] ||= []).push(i);
   for (const t of TYPE_ORDER) {
@@ -438,6 +1067,20 @@ function downstreamClosure(item) {
   return [...seen].map(id => byId[id]);
 }
 
+// Test coverage is classified by the statuses of the connected TEST
+// items, the same four-way判定 as validate and checkup (#578): an
+// approved TEST exists (承認済みあり), only draft/review TESTs exist
+// (下書きのみ; review counts as draft here), only deprecated TESTs
+// exist (廃止済みのみ), or no TEST is connected (TEST未接続). A
+// deprecated TEST never counts as reached.
+const STATUS_JA = {draft:"下書き", review:"レビュー中", approved:"承認済み", deprecated:"廃止"};
+function testCoverage(tests) {
+  if (tests.some(t => t.status === "approved")) return ["ok", "承認済みあり"];
+  if (tests.some(t => t.status !== "deprecated")) return ["warn", "下書きのみ"];
+  if (tests.length) return ["ng", "廃止済みのみ"];
+  return ["ng", "TEST未接続"];
+}
+
 function matrixPage() {
   const reqs = items.filter(i => prefix(i.id) === "REQ" && i.status !== "deprecated").sort((a, b) => a.id.localeCompare(b.id));
   const cell = list => list.length
@@ -451,7 +1094,7 @@ function matrixPage() {
     // the requirement; tests reached through design or jobs verify
     // those instead, and counting them would hide coverage gaps.
     const testIds = new Set([r, ...specs].flatMap(sp => (sp.links?.downstream || [])
-      .filter(id => byId[id] && prefix(id) === "TEST" && byId[id].status !== "deprecated")));
+      .filter(id => byId[id] && prefix(id) === "TEST")));
     const tests = [...testIds].map(id => byId[id]).sort((a, b) => a.id.localeCompare(b.id));
     const others = down.filter(i => !["SPEC", "SCR", "FLOW", "TEST"].includes(prefix(i.id)))
       .sort((a, b) => a.id.localeCompare(b.id));
@@ -462,21 +1105,21 @@ function matrixPage() {
     const othersCell = others.length
       ? `<details><summary style="cursor:pointer">${esc(summary)}</summary><div style="margin-top:6px">${cell(others)}</div></details>`
       : "—";
-    const state = tests.length ? ["ok", "TESTあり"] : down.length ? ["warn", "TESTなし"] : ["ng", "下流なし"];
-    const isGap = r.status === "approved" && !tests.length;
+    const state = testCoverage(tests);
+    const isGap = r.status === "approved" && state[1] !== "承認済みあり";
     if (isGap) gaps++;
-    return `<tr data-gap="${isGap ? "1" : ""}"><td>${itemLink(r)}</td>`
-      + `<td><span class="badge ${esc(r.status || "")}">${esc(r.status || "")}</span></td>`
-      + `<td>${cell(specs)}</td><td>${cell(tests)}</td><td>${othersCell}</td>`
-      + `<td><span class="badge" style="background:var(--${state[0]}-bg);color:var(--${state[0]})">${state[1]}</span></td></tr>`;
+    return `<tr data-gap="${isGap ? "1" : ""}"><td data-label="要件">${itemLink(r)}</td>`
+      + `<td data-label="状態"><span class="badge ${esc(r.status || "")}">${esc(r.status || "")}</span></td>`
+      + `<td data-label="仕様">${cell(specs)}</td><td data-label="テスト仕様">${tests.length ? tests.map(t => `${itemLink(t)} <span class="badge ${esc(t.status || "")}">${esc(STATUS_JA[t.status] || t.status || "")}</span>`).join("<br>") : "—"}</td><td data-label="その他の下流">${othersCell}</td>`
+      + `<td data-label="判定"><span class="badge" style="background:var(--${state[0]}-bg);color:var(--${state[0]})">${state[1]}</span></td></tr>`;
   }).join("");
   if (!reqs.length) return `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">トレーサビリティ</h2><p class="body">要件がまだありません。</p></div>`;
   return `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">トレーサビリティ</h2>`
     + graphSection(reqs)
     + `<h3>対応表</h3>`
-    + `<p class="body">要件ごとに、仕様（機能仕様・画面仕様・業務フロー）と、その直接の下流にあるテスト仕様を示します。その他の下流は件数で示し、押すとIDが見えます。TESTが無い承認済み要件は ${gaps}件です。</p>`
-    + `<p class="no-print" style="margin:12px 0"><label><input type="checkbox" id="gap-only"> TESTが無い承認済み要件だけ表示</label></p>`
-    + `<div style="overflow-x:auto"><table><thead><tr><th>要件</th><th>状態</th><th>仕様</th><th>テスト仕様</th><th>その他の下流</th><th>判定</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    + `<p class="body">要件ごとに、仕様（機能仕様・画面仕様・業務フロー）と、その直接の下流にあるテスト仕様を示します。その他の下流は件数で示し、押すとIDが見えます。判定はテスト仕様の状態で分けます。承認済みのテストがあるものは「承認済みあり」、下書き・レビュー中のテストしかないものは「下書きのみ」、廃止済みのテストしかないものは「廃止済みのみ」、テストがつながっていないものは「TEST未接続」です。廃止済みのテストは到達として数えません。承認済みTESTが無い承認済み要件は ${gaps}件です。</p>`
+    + `<p class="no-print" style="margin:12px 0"><label><input type="checkbox" id="gap-only"> 承認済みTESTが無い承認済み要件だけ表示</label></p>`
+    + tableHtml("table-compare", "<th>要件</th><th>状態</th><th>仕様</th><th>テスト仕様</th><th>その他の下流</th><th>判定</th>", rows) + "</div>";
 }
 
 // Confirmation digest (#547): the entry point for approval and
@@ -559,20 +1202,27 @@ function digestPage() {
       if (prefix(i.id) === "REQ") {
         const specs = downstreamClosure(i)
           .filter(x => ["SPEC", "SCR", "FLOW"].includes(prefix(x.id)) && x.status !== "deprecated");
-        const hasTest = [i, ...specs].some(sp => (sp.links?.downstream || [])
-          .some(id => byId[id] && prefix(id) === "TEST" && byId[id].status !== "deprecated"));
-        if (!hasTest) notes.push("仕様直下のテスト仕様がありません（カバーの欠け）");
+        const tests = [...new Set([i, ...specs].flatMap(sp => (sp.links?.downstream || [])
+          .filter(id => byId[id] && prefix(id) === "TEST")))].map(id => byId[id]);
+        const coverage = testCoverage(tests)[1];
+        if (coverage !== "承認済みあり") notes.push(`仕様直下のテスト到達は「${coverage}」です（カバーの欠け）`);
       } else if (["SPEC", "SCR", "FLOW"].includes(prefix(i.id))) {
-        const hasTest = down.some(id => prefix(id) === "TEST" && byId[id].status !== "deprecated");
-        if (!hasTest) notes.push("テスト仕様が直接つながっていません（カバーの欠け）");
+        // Transitive, like validate/checkup: a TEST reached through
+        // design or a job still counts for the specification itself.
+        // (The REQ branch above keeps the matrix's spec-direct scope,
+        // because a TEST under design verifies the design, not the
+        // requirement; #541.)
+        const tests = downstreamClosure(i).filter(x => prefix(x.id) === "TEST");
+        const coverage = testCoverage(tests)[1];
+        if (coverage !== "承認済みあり") notes.push(`テスト到達は「${coverage}」です（カバーの欠け）`);
       }
-      return `<tr><td>${itemLink(i)}</td>`
-        + `<td><span class="badge ${esc(i.status || "")}">${esc(i.status || "")}</span></td>`
-        + `<td>${down.length ? down.map(id => itemLink(byId[id])).join("<br>") : "なし"}</td>`
-        + `<td>${notes.length ? notes.map(esc).join("<br>") : "—"}</td></tr>`;
+      return `<tr><td data-label="項目">${itemLink(i)}</td>`
+        + `<td data-label="状態"><span class="badge ${esc(i.status || "")}">${esc(i.status || "")}</span></td>`
+        + `<td data-label="下流">${down.length ? down.map(id => itemLink(byId[id])).join("<br>") : "なし"}</td>`
+        + `<td data-label="確認ポイント">${notes.length ? notes.map(esc).join("<br>") : "—"}</td></tr>`;
     }).join("");
     h += `<section><h3>承認対象と影響範囲</h3>`
-      + `<div style="overflow-x:auto"><table><thead><tr><th>項目</th><th>状態</th><th>下流</th><th>確認ポイント</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      + tableHtml("table-compare", "<th>項目</th><th>状態</th><th>下流</th><th>確認ポイント</th>", rows)
       + `<p class="body" style="margin-top:10px">検証エラー・警告の件数は、検証（tora-validate）と生成ゲートの結果で確認してください。このページは正本の状態から機械的に組み立てています。</p></section>`;
   }
   h += `<section><h3>承認するとどうなるか</h3><ul>`
@@ -587,35 +1237,92 @@ function digestPage() {
 function projectPage() {
   const p = DATA.project;
   let h = `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">プロジェクト概要</h2>`;
-  for (const [k, v] of Object.entries(p)) {
+  const pageOrder = ["project","domains","id_rules","components","profile","statuses","applicability"];
+  const pageRank = k => { const i = pageOrder.indexOf(k); return i < 0 ? 99 : i; };
+  for (const [k, v] of Object.entries(p).sort(([a], [b]) => pageRank(a) - pageRank(b) || a.localeCompare(b))) {
     if (v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
-    const title = {project:"プロジェクト",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針"}[k] || k;
+    const title = {project:"プロジェクト",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針"}[k] || label(k);
     h += `<section><h3>${esc(title)}</h3>${typeof v === "string" ? `<p class="body">${esc(v)}</p>` : valueHtml(v)}</section>`;
   }
   return h + "</div>";
 }
 
-function registryPage(name) {
+function registryPage(name, entry, ordinal) {
   const data = DATA.registries[name] || {};
   let h = `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">${esc(REGISTRY_LABEL[name] || name)}</h2>`;
-  for (const [k, v] of Object.entries(data)) {
+  const [section, keyField] = REG_KEY[name] || [];
+  for (const [k, v] of Object.entries(data).sort(([a], [b]) => byKeyOrder(a, b))) {
     if (v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
-    h += `<section><h3>${esc(label(k))}</h3>${valueHtml(v)}</section>`;
+    if (k === section && Array.isArray(v) && v.every(x => x && typeof x === "object" && !Array.isArray(x))) {
+      // Each definition row carries its key (#580) so a reference
+      // link (#_registry/<registry>/<key>) can highlight and
+      // scroll to that definition. A repeated key (a calendar id
+      // kept for several versions) highlights the first row.
+      const cols = tableCols(v);
+      let targetDone = false;
+      // A Map, not a plain object: a key like "constructor"
+      // would otherwise pick up the inherited property.
+      const keyCounts = new Map();
+      const rows = v.map(x => {
+        // A definition may be addressed by key plus ordinal
+        // (#_registry/calendars/<id>/<n>) when one key carries
+        // several rows, as a calendar id with several versions.
+        const count = (keyCounts.get(x[keyField]) || 0) + 1;
+        keyCounts.set(x[keyField], count);
+        const isTarget = !targetDone && entry !== undefined
+          && String(x[keyField]) === entry
+          && (ordinal === undefined || ordinal === count);
+        if (isTarget) targetDone = true;
+        return `<tr data-reg-entry="${esc(x[keyField] ?? "")}"${isTarget ? ' class="reg-target"' : ""}>`
+          + cols.map(c => `<td data-label="${esc(label(c))}">${valueHtml(x[c], c)}</td>`).join("") + "</tr>";
+      }).join("");
+      // Glossary definitions, errors, log events and metric
+      // events are explanation; parameters, systems, calendars
+      // and design tokens are looked up across rows (#582).
+      const kind = ["glossary", "errors", "logs", "metrics"].includes(name)
+        ? "table-stack" : "table-compare";
+      h += `<section><h3>${esc(label(k))}</h3>`
+        + tableHtml(kind, cols.map(c => `<th>${esc(label(c))}</th>`).join(""), rows)
+        + `</section>`;
+    } else {
+      h += `<section><h3>${esc(label(k))}</h3>${valueHtml(v)}</section>`;
+    }
   }
   return h + "</div>";
 }
 
 function renderMenu() {
-  const q = document.getElementById("q").value.trim().toLowerCase();
+  const q = document.getElementById("q").value.trim();
   const st = document.getElementById("status").value;
-  const hit = items.filter(i =>
-    (!st || i.status === st) &&
-    (!q || JSON.stringify(i).toLowerCase().includes(q)));
+  // With a query, each hit also lists the sections that matched
+  // (at most three, with the rest counted), each linking
+  // straight to that section (#581).
+  const hit = [];
+  for (const i of items) {
+    if (st && i.status !== st) continue;
+    const matches = q ? searchMatches(i, q) : [];
+    if (q && !matches.length) continue;
+    hit.push({item: i, matches});
+  }
   const groups = {};
-  for (const i of hit) (groups[prefix(i.id)] ||= []).push(i);
+  for (const h of hit) (groups[prefix(h.item.id)] ||= []).push(h);
   document.getElementById("menu").innerHTML = commonMenu() + (TYPE_ORDER.filter(t => groups[t]).map(t =>
     `<h3>${esc(TYPE_LABEL[t])}（${groups[t].length}）</h3>` +
-    groups[t].map(i => `<a href="#${esc(i.id)}" data-id="${esc(i.id)}">${esc(itemName(i))}</a>`).join("")
+    groups[t].map(({item: i, matches}) =>
+      `<a href="#${esc(i.id)}" data-id="${esc(i.id)}">${esc(itemName(i))}</a>`
+      + matches.slice(0, 3).map(m =>
+          `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}">`
+          + `<span class="hit-section">${m.labelHtml}</span>`
+          + `<span class="hit-excerpt">${m.excerpt}</span></a>`).join("")
+      + (matches.length > 3
+          ? `<details class="hit-more"><summary>ほか${matches.length - 3}節でも一致</summary>`
+            + matches.slice(3).map(m =>
+                `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}">`
+                + `<span class="hit-section">${m.labelHtml}</span>`
+                + `<span class="hit-excerpt">${m.excerpt}</span></a>`).join("")
+            + `</details>`
+          : "")
+    ).join("")
   ).join("") || "<p>該当なし</p>");
   markActive();
 }
@@ -635,7 +1342,7 @@ function graphSection(reqs) {
     + `<p class="body">${legend}</p>`
     + `<p class="body">すべての要件とその下流を図にします。要件を選ぶと、その下流だけに絞れます。項目をタップすると、直系の先祖（上流）と子孫（下流）だけが強調されます。もう一度タップで解除します。</p>`
     + `<p class="no-print" style="margin:12px 0"><select id="graph-req" style="font-size:15px;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink)">${options}</select></p>`
-    + `<div id="graph" style="overflow-x:auto"></div>`;
+    + figureBlock(`<div id="graph" style="overflow-x:auto"></div>`);
 }
 
 function drawGraph(rootId) {
@@ -660,7 +1367,7 @@ function drawGraph(rootId) {
   layers.forEach((l, li) => cols[l].forEach((id, j) => pos[id] = [20 + li * (BW + GX), 20 + j * (BH + GY)]));
   const W = layers.length * (BW + GX) + 40;
   const H = Math.max(...layers.map(l => cols[l].length)) * (BH + GY) + 40;
-  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;min-width:${Math.min(W, 900)}px">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;min-width:${Math.min(W, 900)}px;--graph-w:${W}px">`;
   svg += '<defs><marker id="graph-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>';
   for (const id of seen) for (const dn of byId[id].links?.downstream || []) if (seen.has(dn)) {
     const [x1, y1] = pos[id], [x2, y2] = pos[dn];
@@ -713,23 +1420,65 @@ function highlightGraph() {
 
 function markActive() {
   const id = decodeURIComponent(location.hash.slice(1));
-  document.querySelectorAll("#menu a").forEach(a => a.classList.toggle("active", a.dataset.id === id));
+  // A definition link (#_registry/params/auth.lock_minutes) still
+  // marks its registry's menu entry.
+  const menuId = id.startsWith("_registry/")
+    ? `_registry/${id.slice("_registry/".length).split("/")[0]}`
+    : id.split("/")[0];
+  document.querySelectorAll("#menu a").forEach(a => a.classList.toggle("active", a.dataset.id === menuId));
+}
+
+// The sideways-scroll hint (#582) shows only while its table
+// actually overflows: a comparison table that fits the width
+// must not claim to scroll, and one that starts overflowing
+// after a resize or a menu toggle must start saying so.
+function enhanceTables() {
+  document.querySelectorAll(".table-wrap").forEach(wrap => {
+    const hint = wrap.previousElementSibling;
+    if (hint && hint.classList && hint.classList.contains("table-scroll-hint"))
+      hint.classList.toggle("show", wrap.scrollWidth > wrap.clientWidth + 1);
+  });
 }
 
 function route() {
-  const id = decodeURIComponent(location.hash.slice(1));
+  const rawId = location.hash.slice(1);
+  const id = decodeURIComponent(rawId);
   const back = id ? `<p style="margin:0 0 14px"><a href="#" style="color:var(--ink);text-decoration:none;font-weight:700">← トップへ戻る</a></p>` : "";
+  // #_registry/<registry> is the registry page; with a key after
+  // it (#_registry/params/auth.lock_minutes) the page opens at
+  // that definition (#580), and a further segment names the
+  // ordinal among rows with that key (#_registry/calendars/
+  // jp-business/2) for a calendar id with several versions.
+  // Segments are decoded one by one, so a key containing "/" or
+  // "@" (encoded in its segment) cannot be mistaken for a
+  // separator or an ordinal.
+  const regParts = rawId.startsWith("_registry/")
+    ? rawId.slice("_registry/".length).split("/") : null;
+  const regName = regParts === null ? null : regParts[0];
+  const regEntry = regParts !== null && regParts.length > 1
+    ? decodeURIComponent(regParts[1]) : undefined;
+  const regOrdinal = regParts !== null && regParts.length > 2
+    ? Number(regParts[2]) : undefined;
+  // #<item id>/<field> opens the item page at that section
+  // (#581): the target of the page contents list, the section
+  // links and the search results. Segments are decoded one by
+  // one, as with the registry routes above.
+  const itemParts = regParts === null && rawId.includes("/") ? rawId.split("/") : null;
+  const itemId = itemParts === null ? id : decodeURIComponent(itemParts[0]);
+  const sectionKey = itemParts !== null && itemParts.length > 1
+    ? decodeURIComponent(itemParts[1]) : undefined;
   document.getElementById("main").innerHTML = back + (
     id === "_digest" ? digestPage()
     : id === "_matrix" ? matrixPage()
     : id === "_project" ? projectPage()
-    : id.startsWith("_registry/") ? registryPage(id.slice("_registry/".length))
-    : byId[id] ? itemPage(byId[id]) : homePage());
+    : regParts !== null ? registryPage(regName, regEntry, regOrdinal)
+    : byId[itemId] ? itemPage(byId[itemId], sectionKey) : homePage());
   const gapOnly = document.getElementById("gap-only");
   if (gapOnly) gapOnly.addEventListener("change", () => {
     document.querySelectorAll("tr[data-gap]").forEach(tr => {
       tr.style.display = gapOnly.checked && !tr.dataset.gap ? "none" : "";
     });
+    enhanceTables();
   });
   const graphReq = document.getElementById("graph-req");
   if (graphReq) {
@@ -743,7 +1492,19 @@ function route() {
       highlightGraph();
     });
   }
-  window.scrollTo(0, 0);
+  enhanceTables();
+  const targetRow = document.querySelector("tr.reg-target");
+  const targetSection = sectionKey === undefined ? null
+    : [...document.querySelectorAll("section[data-section]")]
+        .find(el => el.dataset.section === sectionKey);
+  if (targetSection) {
+    // Landing on 基本情報 opens its collapsed block, so the
+    // matched content is visible, not just its heading.
+    targetSection.querySelectorAll("details").forEach(d => d.open = true);
+    if (targetSection.scrollIntoView) targetSection.scrollIntoView({block: "start"});
+  }
+  else if (targetRow && targetRow.scrollIntoView) targetRow.scrollIntoView({block: "center"});
+  else window.scrollTo(0, 0);
   markActive();
 }
 
@@ -760,11 +1521,52 @@ document.getElementById("menu-toggle").addEventListener("click", () => {
   nav.classList.remove("open");
   nav.classList.toggle("closed");
   try { localStorage.setItem("tora-menu", nav.classList.contains("closed") ? "closed" : "open"); } catch (e) {}
+  enhanceTables();
 });
+addEventListener("resize", enhanceTables);
+// Opening a collapsed cell (the matrix's other-downstream list)
+// can make its table overflow, or stop overflowing (#582).
+addEventListener("toggle", enhanceTables, true);
 nav.addEventListener("click", e => {
   if (e.target.closest("a")) nav.classList.remove("open");
 });
 window.addEventListener("hashchange", route);
+// Clicking a link to the hash already shown (a search result
+// for the section you scrolled away from) fires no hashchange,
+// so scroll back to that section explicitly. Only an item or
+// section link on a plain click: other pages keep their state
+// (a matrix filter, say), and a modified click opens a new tab
+// without touching this page. No re-render, so nothing resets.
+addEventListener("click", e => {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  // Enlarge a diagram or figure in place (#582): the block
+  // scrolls sideways at a readable width, and the button
+  // toggles back. No re-render, so the page keeps its place.
+  const zoom = e.target.closest && e.target.closest(".diagram-zoom");
+  if (zoom && zoom.classList && zoom.classList.contains("diagram-zoom")) {
+    const block = zoom.closest(".figure-block");
+    if (!block) return;
+    const expanded = block.classList.toggle("expanded");
+    zoom.textContent = expanded ? "元の大きさに戻す" : "拡大して見る";
+    zoom.setAttribute("aria-expanded", expanded ? "true" : "false");
+    return;
+  }
+  const a = e.target.closest && e.target.closest('a[href^="#"]');
+  if (!a || a.getAttribute("href") !== location.hash) return;
+  let parts;
+  try { parts = location.hash.slice(1).split("/").map(decodeURIComponent); }
+  catch { return; }
+  if (!byId[parts[0]]) return;
+  if (parts.length < 2) { window.scrollTo(0, 0); return; }
+  const el = [...document.querySelectorAll("section[data-section]")]
+    .find(x => x.dataset.section === parts[1]);
+  if (!el) return;
+  document.querySelectorAll("section.section-target")
+    .forEach(x => x.classList.remove("section-target"));
+  el.classList.add("section-target");
+  el.querySelectorAll("details").forEach(d => d.open = true);
+  if (el.scrollIntoView) el.scrollIntoView({block: "start"});
+});
 renderMenu();
 route();
 </script>
@@ -804,6 +1606,21 @@ def _approval_hash(data):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def _normalize_keys(v, key=None):
+    """YAML reads the screen-transition key `on` as boolean True;
+    rename it back in transition rows so headings and diagram
+    labels find it (#579). Other boolean keys keep their value,
+    so a literal "on" key elsewhere cannot collide. Display
+    only: the approval hash is computed before this."""
+    if isinstance(v, dict):
+        return {(("on" if k is True and key == "transitions" else k)):
+                _normalize_keys(x, k if isinstance(k, str) else key)
+                for k, x in v.items()}
+    if isinstance(v, list):
+        return [_normalize_keys(x, key) for x in v]
+    return v
+
+
 def collect(source):
     items = []
     for path in sorted(source.rglob("*.yaml")):
@@ -815,11 +1632,38 @@ def collect(source):
             if data.get("status") == "approved" and recorded is not None \
                     and recorded != _approval_hash(data):
                 data["_approval_changed"] = True
-            items.append(data)
+            # A numeric version keeps its written form for
+            # display (#585): JSON numbers lose the trailing
+            # ".0" in JavaScript (1.0 becomes 1), so the item
+            # page would disagree with the generated Markdown.
+            # The approval hash above already excluded version.
+            if isinstance(data.get("version"), (int, float)) \
+                    and not isinstance(data.get("version"), bool):
+                data["version"] = str(data["version"])
+            items.append(_normalize_keys(data))
     project_path = source / "_project" / "project.yaml"
     project = load_yaml(project_path) if project_path.is_file() else {}
     if not isinstance(project, dict):
         project = {}
+    # reading_start (#583): the same checks as validate.py and
+    # build.py, so a standalone HTML build also stops on a dead
+    # entrance instead of rendering one.
+    rs = project.get("reading_start")
+    if rs is not None:
+        if not isinstance(rs, list) or len(rs) > 5:
+            raise ValueError("project.yaml reading_start must be a list of at most 5 {label, target} entries")
+        known = {i["id"] for i in items}
+        seen = []
+        for n, entry in enumerate(rs):
+            label = entry.get("label") if isinstance(entry, dict) else None
+            target = entry.get("target") if isinstance(entry, dict) else None
+            if not isinstance(label, str) or not label.strip() or not isinstance(target, str) or not target.strip():
+                raise ValueError(f"project.yaml reading_start[{n}] must have a non-empty label and target")
+            if target not in known:
+                raise ValueError(f"project.yaml reading_start[{n}] target {target!r} does not exist")
+            if target in seen:
+                raise ValueError(f"project.yaml reading_start has a duplicate entry for {target}")
+            seen.append(target)
     registries = {}
     for name in REGISTRIES:
         path = source / "_project" / f"{name}.yaml"

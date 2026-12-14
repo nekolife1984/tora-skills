@@ -7,7 +7,8 @@ applicability decisions recorded in project.yaml compared with reality
 draft/review items not updated for a long time, items with open questions, approved items
 with no downstream, downstream items not updated after an upstream change
 (suspect, judged by updated dates), approved items whose meaning changed after approval (approved_hash mismatch; unrecorded hashes counted only), approved implementation items (of the
-types validation does not gate) that cannot reach a test item, registry entries nothing references, the latest test execution
+types validation does not gate) whose downstream test coverage is not an
+approved TEST (classified as draft-only, deprecated-only or unconnected), registry entries nothing references, the latest test execution
 record per approved TEST item, expired or soon-expiring change proposals, and deprecated
 items. When source
 maps (_plans/*.source-map.yaml) exist, their per-status section counts and
@@ -300,10 +301,14 @@ req_gap_rows = [[k, d.get("title")]
                 if _status(d) == "approved" and d.get("type") == "requirement" and not _reaches_spec(k)]
 lines += _table_or_empty(["ID", "タイトル"], req_gap_rows)
 
-lines += ["## テストに届いていない項目", "",
-          "（承認済みの実装対象の項目のうち、下流にテスト仕様が辿れないもの。検証では警告に留まるため、テスト仕様の作成漏れをここで拾う。検証対象外の運用項目（verifiable が false）は、検証でも点検でも対象にしない）", ""]
+lines += ["## 承認済みテストに届いていない項目", "",
+          "（承認済みの実装対象の項目のうち、下流のテスト到達が「承認済みあり」ではないもの。到達区分は下流のテスト仕様の状態で分ける。下書き・レビュー中のテストしかないものは「下書きのみ」、廃止済みのテストしかないものは「廃止済みのみ」、テストがつながっていないものは「TEST未接続」と表示し、廃止済みのテストは到達として数えない。検証では警告に留まるため、テスト仕様の作成・承認漏れをここで拾う。検証対象外の運用項目（verifiable が false）は、検証でも点検でも対象にしない）", ""]
 TEST_GAP_TYPES = {"specification", "screen", "flow", "deployment", "operation", "interface", "data", "design", "permission", "state", "job"}
-def _reaches_test(start_id):
+def _test_coverage(start_id):
+    # The same four-way判定 as validate and the viewing HTML (#578):
+    # 承認済みあり / 下書きのみ (draft and review) / 廃止済みのみ /
+    # TEST未接続, from the statuses of the downstream TEST items.
+    statuses = set()
     seen = set()
     stack = [start_id]
     while stack:
@@ -315,16 +320,27 @@ def _reaches_test(start_id):
             seen.add(dn)
             stack.append(dn)
             if items[dn].get("type") == "test":
-                return True
-    return False
-gap_rows = [[k, _type_ja(d), d.get("title")]
-            for k, d in sorted(items.items())
-            if _status(d) == "approved" and d.get("type") in TEST_GAP_TYPES and not _reaches_test(k)
-            and not (d.get("type") == "operation" and d.get("verifiable", True) is False)]
-lines += _table_or_empty(["ID", "種類", "タイトル"], gap_rows)
+                if _status(items[dn]) == "approved":
+                    return "承認済みあり"
+                statuses.add(_status(items[dn]))
+    if statuses - {"deprecated"}:
+        return "下書きのみ"
+    if statuses:
+        return "廃止済みのみ"
+    return "TEST未接続"
+gap_rows = []
+for k, d in sorted(items.items()):
+    if _status(d) != "approved" or d.get("type") not in TEST_GAP_TYPES:
+        continue
+    if d.get("type") == "operation" and d.get("verifiable", True) is False:
+        continue
+    _coverage = _test_coverage(k)
+    if _coverage != "承認済みあり":
+        gap_rows.append([k, _type_ja(d), _coverage, d.get("title")])
+lines += _table_or_empty(["ID", "種類", "テスト到達区分", "タイトル"], gap_rows)
 
 lines += ["## 振る舞いの関係の網羅", "",
-          "（承認済みの機能仕様・業務フローごとに、下流に辿れる種別と、辿れない種別の一覧。欠けている種別がある項目のみ載せる。欠けている種別が必ず問題なのではない。状態を持たない仕様や、データを扱わない仕様もある。つなぎ忘れでないかの確認に使う）", ""]
+          "（承認済みの機能仕様・業務フローごとに、下流に辿れる種別と、辿れない種別の一覧。欠けている種別がある項目のみ載せる。廃止済みのテスト仕様は届いている種別に数えない。欠けている種別が必ず問題なのではない。状態を持たない仕様や、データを扱わない仕様もある。つなぎ忘れでないかの確認に使う）", ""]
 BEHAVIOR_TARGET_TYPES = ["data", "state", "screen", "interface", "permission", "test"]
 def _reachable_types(start_id):
     seen = set()
@@ -338,7 +354,10 @@ def _reachable_types(start_id):
                 continue
             seen.add(dn)
             stack.append(dn)
-            if items[dn].get("type"):
+            # A deprecated TEST is not reached coverage (#578), the
+            # same判定 as the test-coverage section above.
+            if items[dn].get("type") and not (items[dn].get("type") == "test"
+                                              and _status(items[dn]) == "deprecated"):
                 types.add(items[dn]["type"])
     return types
 cov_rows = []

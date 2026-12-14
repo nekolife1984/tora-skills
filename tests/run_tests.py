@@ -2,6 +2,8 @@
 """Tests for the yaml-spec skills. Run: python3 tests/run_tests.py"""
 import atexit
 import datetime
+import hashlib
+import json
 import os
 import pathlib
 import re
@@ -1338,7 +1340,7 @@ try:
     r = run(VAL / "validate.py", c / "specs")
     ok4 = r.returncode == 0 and "OPS-AUTH-002: approved operation has no downstream test" not in r.stdout
     rc76 = run(VAL / "checkup.py", c / "specs")
-    seg76 = rc76.stdout.split("## テストに届いていない項目", 1)[-1].split("## ", 1)[0] if "## テストに届いていない項目" in rc76.stdout else ""
+    seg76 = rc76.stdout.split("## 承認済みテストに届いていない項目", 1)[-1].split("## ", 1)[0] if "## 承認済みテストに届いていない項目" in rc76.stdout else ""
     ok4 = ok4 and "OPS-AUTH-002" not in seg76
     ops2.write_text(ops2.read_text(encoding="utf-8").replace("verifiable: false", "verifiable: true"), encoding="utf-8")
     r = run(VAL / "validate.py", c / "specs")
@@ -1690,7 +1692,7 @@ try:
     check("checkup source maps", ok1 and ok2 and ok3 and ok4 and ok5 and ok6)
     # 95. checkup test coverage: approved items that cannot reach a test are listed
     r = run(VAL / "checkup.py", EXAMPLE / "specs")
-    sec95 = r.stdout.split("## テストに届いていない項目")[1].split("## ")[0] if "## テストに届いていない項目" in r.stdout else ""
+    sec95 = r.stdout.split("## 承認済みテストに届いていない項目")[1].split("## ")[0] if "## 承認済みテストに届いていない項目" in r.stdout else ""
     ok1 = r.returncode == 0 and "（該当なし）" in sec95
     c = tmp / "checkup-testgap"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     (c / "specs/yaml/tests/auth/TEST-AUTH-006.yaml").unlink()
@@ -1702,7 +1704,7 @@ try:
                 f95.write_text(_yaml.safe_dump(d95, allow_unicode=True, sort_keys=False), encoding="utf-8")
                 return
     r = run(VAL / "checkup.py", c / "specs")
-    sec95 = r.stdout.split("## テストに届いていない項目")[1].split("## ")[0] if "## テストに届いていない項目" in r.stdout else ""
+    sec95 = r.stdout.split("## 承認済みテストに届いていない項目")[1].split("## ")[0] if "## 承認済みテストに届いていない項目" in r.stdout else ""
     ok2 = r.returncode == 0 and all(x in sec95 for x in ("JOB-AUTH-001", "JOB-AUTH-002", "PERM-AUTH-001", "STATE-AUTH-001")) \
         and "IF-AUTH-001" not in sec95 and "DATA-USER-001" not in sec95
     _link95("PERM-AUTH-001", ["TEST-AUTH-001"])
@@ -1711,7 +1713,7 @@ try:
     (c / "specs/yaml/state-auth-099.yaml").write_text(
         "id: STATE-AUTH-099\ntype: state\ndomain: auth\nstatus: draft\ntitle: 下書きの状態\nversion: 0.1\nlinks: {upstream: [], downstream: []}\n", encoding="utf-8")
     r = run(VAL / "checkup.py", c / "specs")
-    sec95 = r.stdout.split("## テストに届いていない項目")[1].split("## ")[0] if "## テストに届いていない項目" in r.stdout else ""
+    sec95 = r.stdout.split("## 承認済みテストに届いていない項目")[1].split("## ")[0] if "## 承認済みテストに届いていない項目" in r.stdout else ""
     ok3 = r.returncode == 0 and "PERM-AUTH-001" not in sec95 and "JOB-AUTH-001" in sec95 and "JOB-AUTH-002" in sec95 and "STATE-AUTH-099" not in sec95
     check("checkup test coverage", ok1 and ok2 and ok3)
     # 96. link cycles are validation errors (including self-links)
@@ -1859,7 +1861,7 @@ try:
     r = run(BLD / "build.py", c / "specs")
     design109p = c / "specs/markdown/_project/design.md"
     design109 = design109p.read_text(encoding="utf-8") if design109p.exists() else ""
-    ok2 = r.returncode == 0 and design109.startswith("# デザイントークン\n") and "| エラー表示色 | 色 | #B3261E |" in design109
+    ok2 = r.returncode == 0 and design109.startswith("# デザイントークン\n") and "| <a id=\"エラー表示色\"></a>エラー表示色 | 色 | #B3261E |" in design109
     dup = tmp / "tokensdup"; shutil.copytree(EXAMPLE, dup, ignore=shutil.ignore_patterns("__pycache__"))
     dy = dup / "specs" / "yaml" / "_project" / "design.yaml"
     dy.write_text(dy.read_text(encoding="utf-8") + "  - name: エラー表示色\n    kind: 色\n    value: '#000000'\n", encoding="utf-8")
@@ -2036,7 +2038,7 @@ try:
     b1 = "\n".join(p.read_text(encoding="utf-8") for p in sorted(gen118.rglob("*.md")))
     ok1 = "| 名前 | 種類 | 必須 | 規則 |" in b1 and "| email | string | はい | メール形式 |" in b1
     ok2 = "| 名前 | 種類 | 値 |" in b1 and "| コード | 条件 | メッセージ |" in b1
-    ok3 = "| 行うこと | 期待結果 |" in b1 and "| 案 | 却下理由 |" in b1 and "| 指標名 | しきい値 | 測定方法 |" in b1 and "| 行うこと | 確認すること |" in b1
+    ok3 = "| 番号 | 行うこと | 期待結果 |" in b1 and "| 案 | 却下理由 |" in b1 and "| 指標名 | しきい値 | 測定方法 |" in b1 and "| 番号 | 行うこと | 確認すること |" in b1
     ok4 = "| システム | ロール |" in b1
     ok5 = "| コード | 内容 |" in b1 and "| 名前 | ラベル | 呼び出し先 |" in b1 and "| 名前 | 列 | 一意 |" in b1 and "| 分類 | 名前 | 版 |" in b1 and "| 名前 | 進行・停止条件 | 説明 |" in b1
     ok6 = "### イベント駆動" in b1 and "### 異常対応" in b1 and "- ID: R1, 内容:" not in b1 and "- 名前: login" in b1 and "- 名前: login, args:" not in b1
@@ -2078,7 +2080,7 @@ try:
     r = run(VAL / "validate.py", c / "specs")
     ok1 = r.returncode == 0 and "DEP-AUTH-001: approved specification has no downstream test" in r.stdout
     rc125 = run(VAL / "checkup.py", c / "specs")
-    seg125 = rc125.stdout.split("## テストに届いていない項目", 1)[-1].split("## ", 1)[0] if "## テストに届いていない項目" in rc125.stdout else ""
+    seg125 = rc125.stdout.split("## 承認済みテストに届いていない項目", 1)[-1].split("## ", 1)[0] if "## 承認済みテストに届いていない項目" in rc125.stdout else ""
     ok2 = "DEP-AUTH-001" in seg125
     sc125 = (SKILLS / "tora-implement" / "references" / "semantic-check.md").read_text(encoding="utf-8")
     ok3 = "テスト仕様（TEST）が無い項目については" in sc125 and "充足とは判定しない" in sc125
@@ -2181,7 +2183,7 @@ try:
     err132 = (pdir / "errors.md").read_text(encoding="utf-8") if (pdir / "errors.md").exists() else ""
     log132 = (pdir / "logs.md").read_text(encoding="utf-8") if (pdir / "logs.md").exists() else ""
     ok2 = proj132.startswith("# プロジェクト設定\n") and "- タイトル: サンプル認証システム" in proj132 and "`<TYPE>-<DOMAIN>-<NNN>`" in proj132
-    ok3 = err132.startswith("# エラーコード一覧\n") and "| E-AUTH-001 |" in err132 and "共通項目（全イベントに記録する）" in log132
+    ok3 = err132.startswith("# エラーコード一覧\n") and "| <a id=\"e-auth-001\"></a>E-AUTH-001 |" in err132 and "共通項目（全イベントに記録する）" in log132
     for _yf in (c / "specs" / "yaml").rglob("*.yaml"):
         if "_project" in _yf.parts or "tools" in _yf.parts or "_plans" in _yf.parts:
             continue
@@ -2245,7 +2247,7 @@ try:
     ok3 = "| 名前 | 責務 | 配置場所 |" in ddes134 and "| 名前 | 責務 | 依存先 |" in des134 and "| 名前 | 責務 | 配置場所 |" in des134
     ok4 = "### イベント駆動" in spec134 and "### 異常対応" in spec134 and "- **E1**:" in spec134 and "| E1 |" not in spec134
     ok5 = "- 対象範囲: 前月分のアカウントロック記録" in job2_134 and "対象範囲: 前月分のアカウントロック記録, 締め境界:" not in job2_134 and "- 再開単位:" in job2_134
-    ok6 = "| [E-AUTH-001](../../../_project/errors.md) | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません | 401 |" in spec134 and "- ログインに成功したとき、セッションが開始されていること" in spec134 and "| [auth.max_login_attempts](../../_project/params.md) | 5 | 回 |" in flow134
+    ok6 = "| [E-AUTH-001](../../../_project/errors.md#e-auth-001) | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません | 401 |" in spec134 and "- ログインに成功したとき、セッションが開始されていること" in spec134 and "| [auth.max_login_attempts](../../_project/params.md#auth-max_login_attempts) | 5 | 回 |" in flow134
     ok7 = "- 名前: login" in ddes134 and "  - 引数:" in ddes134 and "  - 手順:" in ddes134 and "- 名前: login, args:" not in ddes134
     ok8 = "| 前提 | 操作 | 結果 |" in spec2_134 and "| 失敗回数=4 | 再度失敗 |" in spec2_134 and "- 前提: 失敗回数=4" not in spec2_134
     c = tmp / "render333"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
@@ -2527,7 +2529,7 @@ try:
     d = _yaml.safe_load(dc135.read_text(encoding="utf-8")); d["alternatives"][0]["note"] = "メモ"
     dc135.write_text(_yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
     r = run(VAL / "validate.py", c135 / "specs")
-    ok9 = "TEST-AUTH-001: steps: row(s) without expected or confirm fall outside the table shape (action, expected, confirm)" in r.stdout
+    ok9 = "TEST-AUTH-001: steps: row(s) without expected or confirm" not in r.stdout  # #584: steps table numbered even without expected/confirm
     ok10 = "DEC-0001: alternatives: key(s) note fall outside the table shape (option, rejected_reason)" in r.stdout
     # shape mirror pin: validate's _TABLE_SHAPES against build.py's
     # _table_for key sets (allowed sets must match build's literals,
@@ -2790,7 +2792,7 @@ if True:
     check("generated readability 366: relation subsections with titled links", ok1, sp149[-400:])
     rq2149 = (gen149 / "requirements/auth/REQ-AUTH-002.md").read_text(encoding="utf-8")
     jb2149 = (gen149 / "jobs/auth/JOB-AUTH-002.md").read_text(encoding="utf-8")
-    ok2 = rq2149.count("[ロック](") == 1 and "[ロック](../../_project/glossary.md)" in rq2149 \
+    ok2 = rq2149.count("[ロック](") == 1 and "[ロック](../../_project/glossary.md#アカウントロック)" in rq2149 \
         and "- ロック中も管理者による解除は可能であること" in rq2149 \
         and "[アカウントロック](" in jb2149
     check("generated readability 366: glossary terms linked in prose at first occurrence only", ok2, rq2149[:200])
@@ -2813,10 +2815,10 @@ if True:
     check("generated readability 366: automatic toc only for long files", ok5, sp149[:400])
     job149 = (gen149 / "jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
     if149 = (gen149 / "interfaces/IF-AUTH-001.md").read_text(encoding="utf-8")
-    ok6 = "[auth.lock_minutes](../../_project/params.md)" in job149 \
-        and "[auth.lock_released](../../_project/logs.md)" in job149 \
-        and "[auth.lock_screen_viewed](../_project/metrics.md)" in if149 \
-        and "[E-AUTH-001](../../../_project/errors.md)" in sp149
+    ok6 = "[auth.lock_minutes](../../_project/params.md#auth-lock_minutes)" in job149 \
+        and "[auth.lock_released](../../_project/logs.md#auth-lock_released)" in job149 \
+        and "[auth.lock_screen_viewed](../_project/metrics.md#auth-lock_screen_viewed)" in if149 \
+        and "[E-AUTH-001](../../../_project/errors.md#e-auth-001)" in sp149
     check("generated readability 366: registry reference links", ok6, job149[:300])
     c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-149-"))
     try:
@@ -2920,7 +2922,7 @@ if True:
 if True:
     sp151 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
     ok1 = sp151.index("メールアドレスとパスワードを受け取り") < sp151.index("**理由**:") < sp151.index("## 事前条件") \
-        and sp151.index("## 事前条件") < sp151.index("## 入力") < sp151.index("## 業務ルール") < sp151.index("## 例外処理") < sp151.index("## 例\n") < sp151.index("## エラーコード") \
+        and sp151.index("## 事前条件") < sp151.index("## 入力") < sp151.index("## 業務ルール") < sp151.index("## 例外処理") < sp151.index("## 判断表（具体例）\n") < sp151.index("## エラーコード") \
         and sp151.index("## エラーコード") < sp151.index("## ログイベント") < sp151.index("## 計測イベント") < sp151.index("## 関係")
     jb151 = (EXAMPLE / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
     sp151b = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
@@ -3036,7 +3038,7 @@ if True:
         and not (c / "ex/specs/markdown/_project/data-relations.md").exists()
     shutil.rmtree(c, ignore_errors=True)
     heads154 = [_l for _l in idx154.splitlines() if _l.startswith("## ")]
-    ok5 = heads154 == ["## プロジェクト共通", "## 要件", "## 業務フロー", "## 機能仕様", "## 画面仕様", "## インターフェース", "## データ", "## 状態遷移", "## 非機能要件", "## 権限マトリクス", "## 設計", "## バッチ・ジョブ", "## デプロイ・環境仕様", "## 運用仕様", "## 決定記録", "## 方針", "## テスト仕様"]
+    ok5 = heads154 == ["## 読み始め", "## プロジェクト共通", "## 要件", "## 業務フロー", "## 機能仕様", "## 画面仕様", "## インターフェース", "## データ", "## 状態遷移", "## 非機能要件", "## 権限マトリクス", "## 設計", "## バッチ・ジョブ", "## デプロイ・環境仕様", "## 運用仕様", "## 決定記録", "## 方針", "## テスト仕様"]
     check("index chapter order 380: state after data, design before job, data-relations linked from the project chapter", ok1 and ok2 and ok4 and ok5, f"{ok1} {ok2} {ok4} {ok5}")
 
 # 155. generated sufficiency 382: item pages carry the registry
@@ -3046,11 +3048,11 @@ if True:
 # in reading order.
 if True:
     sp155 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
-    ok1 = "| [E-AUTH-001](../../../_project/errors.md) | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません | 401 | 警告 |" in sp155 \
-        and "| [auth.login_failure](../../../_project/logs.md) | ログインが失敗したときに記録する | 警告 |" in sp155 \
-        and "| [auth.login_succeeded](../../../_project/metrics.md) | ログインが成功したこと |" in sp155
+    ok1 = "| [E-AUTH-001](../../../_project/errors.md#e-auth-001) | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません | 401 | 警告 |" in sp155 \
+        and "| [auth.login_failure](../../../_project/logs.md#auth-login_failure) | ログインが失敗したときに記録する | 警告 |" in sp155 \
+        and "| [auth.login_succeeded](../../../_project/metrics.md#auth-login_succeeded) | ログインが成功したこと |" in sp155
     jb155 = (EXAMPLE / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
-    ok1 = ok1 and "| [auth.lock_minutes](../../_project/params.md) | 30 | 分 |" in jb155
+    ok1 = ok1 and "| [auth.lock_minutes](../../_project/params.md#auth-lock_minutes) | 30 | 分 |" in jb155
     rq155 = (EXAMPLE / "specs/markdown/requirements/auth/REQ-AUTH-001.md").read_text(encoding="utf-8")
     dep155 = (EXAMPLE / "specs/markdown/deployments/auth/DEP-AUTH-001.md").read_text(encoding="utf-8")
     pol155 = (EXAMPLE / "specs/markdown/policies/POL-0001.md").read_text(encoding="utf-8")
@@ -3297,14 +3299,14 @@ if True:
     er160 = (gp160 / "errors.md").read_text(encoding="utf-8")
     lg160 = (gp160 / "logs.md").read_text(encoding="utf-8")
     mt160 = (gp160 / "metrics.md").read_text(encoding="utf-8")
-    row160p = [ln for ln in pm160.splitlines() if ln.startswith("| auth.max_login_attempts |")][0]
+    row160p = [ln for ln in pm160.splitlines() if ln.startswith("| <a id=\"auth-max_login_attempts\"></a>auth.max_login_attempts |")][0]
     ok1 = "| 使っている項目 |" in pm160 and "[アカウントロック対応フロー（FLOW-AUTH-001）](../flows/auth/FLOW-AUTH-001.md)" in row160p \
         and "[アカウントロックの振る舞い（SPEC-AUTH-002）](../specifications/common/auth/SPEC-AUTH-002.md)" in row160p \
         and "[アカウントの状態遷移（STATE-AUTH-001）](../states/auth/STATE-AUTH-001.md)" in row160p \
         and row160p.index("FLOW-AUTH-001") < row160p.index("SPEC-AUTH-002") < row160p.index("STATE-AUTH-001")
-    row160e = [ln for ln in er160.splitlines() if ln.startswith("| E-AUTH-003 |")][0]
-    row160l = [ln for ln in lg160.splitlines() if ln.startswith("| auth.lock_released |")][0]
-    row160m = [ln for ln in mt160.splitlines() if ln.startswith("| auth.lock_screen_viewed |")][0]
+    row160e = [ln for ln in er160.splitlines() if ln.startswith("| <a id=\"e-auth-003\"></a>E-AUTH-003 |")][0]
+    row160l = [ln for ln in lg160.splitlines() if ln.startswith("| <a id=\"auth-lock_released\"></a>auth.lock_released |")][0]
+    row160m = [ln for ln in mt160.splitlines() if ln.startswith("| <a id=\"auth-lock_screen_viewed\"></a>auth.lock_screen_viewed |")][0]
     ok2 = "[アカウントロックの振る舞い（SPEC-AUTH-002）](../specifications/common/auth/SPEC-AUTH-002.md)" in row160e \
         and "[アカウントロックの振る舞い（SPEC-AUTH-002）](../specifications/common/auth/SPEC-AUTH-002.md)" in row160l \
         and "[期限切れロックの自動解除ジョブ（JOB-AUTH-001）](../jobs/auth/JOB-AUTH-001.md)" in row160l \
@@ -3318,7 +3320,7 @@ if True:
     shutil.rmtree(c / "ex/specs/markdown")
     r = run(BLD / "build.py", c / "ex/specs")
     pm160b = (c / "ex/specs/markdown/_project/params.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
-    row160u = [ln for ln in pm160b.splitlines() if ln.startswith("| auth.unused_probe |")]
+    row160u = [ln for ln in pm160b.splitlines() if ln.startswith("| <a id=\"auth-unused_probe\"></a>auth.unused_probe |")]
     ok4 = r.returncode == 0 and len(row160u) == 1 and row160u[0].rstrip().endswith("| なし |")
     shutil.rmtree(c, ignore_errors=True)
     c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-160b-")); shutil.copytree(EXAMPLE, c / "ex")
@@ -3329,7 +3331,7 @@ if True:
     shutil.rmtree(c / "ex/specs/markdown")
     r = run(BLD / "build.py", c / "ex/specs")
     er160b = (c / "ex/specs/markdown/_project/errors.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
-    row160d = [ln for ln in er160b.splitlines() if ln.startswith("| E-AUTH-001 |")]
+    row160d = [ln for ln in er160b.splitlines() if ln.startswith("| <a id=\"e-auth-001\"></a>E-AUTH-001 |")]
     ok5 = r.returncode == 0 and len(row160d) == 1 and row160d[0].count("[ログイン処理の振る舞い（SPEC-AUTH-001）](") == 1
     shutil.rmtree(c, ignore_errors=True)
     check("registry reverse references 391: users column on the four registry pages", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
@@ -3989,8 +3991,8 @@ if True:
 if True:
     _sy181 = (EXAMPLE / "specs/markdown/_project/systems.md").read_text(encoding="utf-8")
     ok1 = "| 関係するインターフェース |" in _sy181 \
-        and "| auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |" in _sy181 \
-        and "| auth-api | 認証API（バックエンド） | ログインの判定とアカウントロックを扱う | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |" in _sy181
+        and "| <a id=\"auth-web\"></a>auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |" in _sy181 \
+        and "| <a id=\"auth-api\"></a>auth-api | 認証API（バックエンド） | ログインの判定とアカウントロックを扱う | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |" in _sy181
     c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-181-")); shutil.copytree(EXAMPLE, c / "ex")
     _syf181 = c / "ex/specs/yaml/_project/systems.yaml"
     _d181 = _yaml.safe_load(_syf181.read_text(encoding="utf-8"))
@@ -3998,7 +4000,7 @@ if True:
     _syf181.write_text(_yaml.safe_dump(_d181, allow_unicode=True, sort_keys=False), encoding="utf-8")
     r = run(BLD / "build.py", c / "ex/specs")
     _syp181 = (c / "ex/specs/markdown/_project/systems.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
-    ok2 = r.returncode == 0 and "| lonely-sys | 無関係システム |  | 自社 |  |  | 利用中 |  | なし |" in _syp181
+    ok2 = r.returncode == 0 and "| <a id=\"lonely-sys\"></a>lonely-sys | 無関係システム |  | 自社 |  |  | 利用中 |  | なし |" in _syp181
     shutil.rmtree(c, ignore_errors=True)
     c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-181b-")); shutil.copytree(EXAMPLE, c / "ex")
     _if1 = c / "ex/specs/yaml/interfaces/IF-AUTH-001.yaml"
@@ -4196,11 +4198,11 @@ if True:
     _log188 = (EXAMPLE / "specs/markdown/_project/logs.md").read_text(encoding="utf-8")
     _sys188 = (EXAMPLE / "specs/markdown/_project/systems.md").read_text(encoding="utf-8")
     ok1 = "| コード | 説明 | メッセージ | HTTP状態 | 重要度 | 対応 | 使っている項目 |" in _err188 \
-        and "| E-AUTH-001 | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません |" in _err188
+        and "| <a id=\"e-auth-001\"></a>E-AUTH-001 | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません |" in _err188
     ok2 = "| イベント | 説明 | レベル | 記録項目 | 保持期間 | 監査 | 使っている項目 |" in _log188 \
-        and "| auth.login_success | ログインが成功したときに記録する | 情報 |" in _log188
+        and "| <a id=\"auth-login_success\"></a>auth.login_success | ログインが成功したときに記録する | 情報 |" in _log188
     ok3 = "| システムID | 名称 | 説明 | 提供組織 |" in _sys188 \
-        and "| auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 |" in _sys188
+        and "| <a id=\"auth-web\"></a>auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 |" in _sys188
     _wo188 = (SKILLS / "tora-author/references/writing-others.md").read_text(encoding="utf-8")
     ok4 = "どんなときに発生するエラー" in _wo188 and "何が起きたときに記録するイベントか" in _wo188 and "何のシステムかを1行で書く" in _wo188
     c = tmp / "regdesc188"; shutil.copytree(EXAMPLE, c)
@@ -4212,8 +4214,8 @@ if True:
     r = run(BLD / "build.py", c / "specs")
     _err188b = (c / "specs/markdown/_project/errors.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
     _log188b = (c / "specs/markdown/_project/logs.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
-    ok5 = r.returncode == 0 and "| E-AUTH-002 |  | アカウントがロックされています |" in _err188b \
-        and "| auth.login_failure |  | 警告 |" in _log188b
+    ok5 = r.returncode == 0 and "| <a id=\"e-auth-002\"></a>E-AUTH-002 |  | アカウントがロックされています |" in _err188b \
+        and "| <a id=\"auth-login_failure\"></a>auth.login_failure |  | 警告 |" in _log188b
     check("registry descriptions 469: description columns on registry pages and item tables", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
 
 
@@ -4842,7 +4844,8 @@ if True:
 if True:
     _h216 = (SKILLS / "tora-build" / "scripts" / "build_html.py").read_text(encoding="utf-8")
     ok216 = all(x in _h216 for x in ("function matrixPage()", "downstreamClosure",
-                                     "gap-only", "TESTなし", "下流なし", "#_matrix"))
+                                     "gap-only", "承認済みあり", "下書きのみ",
+                                     "廃止済みのみ", "TEST未接続", "#_matrix"))
     results.append(("216 traceability matrix", ok216, ""))
 
 # 217. The viewing HTML menu can be hidden on wide screens too
@@ -4931,7 +4934,7 @@ if True:
     ok1 = all(x in _h222 for x in (".table-wrap { overflow-x:auto; }",
                                      ".kv{grid-template-columns:1fr; gap:2px 0}",
                                      ".table-wrap { overflow-x:visible; }",
-                                     '<div class="table-wrap"><table><thead><tr>',
+                                     '<div class="table-wrap"><table',
                                      'content_type:"コンテンツタイプ"',
                                      'required:"必須"', 'physical_type:"物理型"',
                                      'lifecycle:"ライフサイクル"'))
@@ -5610,6 +5613,1686 @@ if True:
           "常時適用型" in _g574 and "異常対応型" in _g574
           and "上記5パターンに該当しない規則は、その他（plain）" in _g574
           and "望ましくない場合" not in _g574)
+
+# 251. Issue #576: registry impact traces references and shortest downstream paths.
+impact576 = VAL / "impact.py"
+example_specs576 = EXAMPLE / "specs"
+example_impact576 = example_specs576 / "yaml/tools/impact.py"
+r576 = run(impact576, example_specs576, "--registry", "params", "auth.max_login_attempts")
+direct576, _, downstream576 = r576.stdout.partition("downstream (transitive):\n")
+check("576 params direct references and downstream shortest paths",
+      r576.returncode == 0
+      and direct576.splitlines()[:2] == ["registry: params auth.max_login_attempts",
+                                         "direct references (via uses_params):"]
+      and re.findall(r"^  (\S+) .+ \(via uses_params\)$", direct576, re.M)
+      == ["FLOW-AUTH-001", "SPEC-AUTH-002", "STATE-AUTH-001"]
+      and re.search(r"^  TEST-AUTH-002 .+ \(via FLOW-AUTH-001 links\.downstream, 1 hops\)$", downstream576, re.M)
+      and re.search(r"^  DDES-AUTH-001 .+ \(via SPEC-AUTH-002 -> DES-AUTH-001 links\.downstream, 2 hops\)$",
+                    downstream576, re.M)
+      and re.search(r"^  TEST-AUTH-001 .+ \(via SPEC-AUTH-002 -> IF-AUTH-001 links\.downstream, 2 hops\)$",
+                    downstream576, re.M)
+      and not re.search(r"^  (FLOW-AUTH-001|SPEC-AUTH-002|STATE-AUTH-001) ", downstream576, re.M)
+      and "SPEC-AUTH-001" not in r576.stdout and "REQ-AUTH-001" not in r576.stdout,
+      r576.stderr)
+
+for registry576, key576, field576, expected576 in (
+    ("errors", "E-AUTH-001", "error_codes", ["SPEC-AUTH-001"]),
+    ("logs", "auth.lock_released", "log_events", ["JOB-AUTH-001", "SPEC-AUTH-002"]),
+    ("metrics", "auth.lock_screen_viewed", "metric_events", ["IF-AUTH-001"]),
+):
+    r576 = run(example_impact576, "--registry", registry576, key576)
+    direct576 = r576.stdout.partition("downstream (transitive):\n")[0]
+    check(f"576 {registry576} direct references using the default specs folder",
+          r576.returncode == 0
+          and direct576.startswith(f"registry: {registry576} {key576}\ndirect references (via {field576}):\n")
+          and re.findall(rf"^  (\S+) .+ \(via {field576}\)$", direct576, re.M) == expected576,
+          r576.stderr)
+
+for registry576, key576, message576 in (
+    ("glossary", "anything", "supported: params, errors, logs, metrics"),
+    ("params", "auth.missing", "registry key 'auth.missing' not found"),
+):
+    r576 = run(impact576, example_specs576, "--registry", registry576, key576)
+    check(f"576 unknown {registry576} input is an error",
+          r576.returncode == 1 and r576.stdout.startswith("ERROR:") and message576 in r576.stdout,
+          r576.stdout.strip() + r576.stderr)
+
+for args576 in (
+    (),
+    ("--registry",),
+    ("--registry", "params"),
+    (example_specs576, "--registry", "params"),
+    ("--registry", "params", "auth.max_login_attempts", "extra"),
+    (example_specs576, "--registry", "params", "auth.max_login_attempts", "extra"),
+):
+    r576 = run(impact576, *args576)
+    check(f"576 usage for {tuple(map(str, args576))}",
+          r576.returncode == 2 and r576.stdout.startswith("usage:") and "--registry" in r576.stdout,
+          r576.stderr)
+
+with tempfile.TemporaryDirectory(prefix="tora-registry-impact-") as work576:
+    specs576 = pathlib.Path(work576) / "specs"
+    shutil.copytree(example_specs576 / "yaml", specs576 / "yaml", ignore=shutil.ignore_patterns("__pycache__"))
+    registry_named_specs576 = pathlib.Path(work576) / "--registry"
+    shutil.copytree(specs576 / "yaml", registry_named_specs576 / "yaml")
+    expected_item576 = run(impact576, example_specs576, "REQ-AUTH-002")
+    r576 = subprocess.run([sys.executable, str(impact576), "--registry", "REQ-AUTH-002"],
+                          cwd=work576, capture_output=True, text=True)
+    check("576 item impact accepts a specs folder named --registry",
+          r576.returncode == expected_item576.returncode == 0
+          and r576.stdout == expected_item576.stdout,
+          r576.stdout.strip() + r576.stderr)
+
+    project576 = specs576 / "yaml/_project"
+    params576 = project576 / "params.yaml"
+    with params576.open("a", encoding="utf-8") as file576:
+        file576.write("\n  - { name: auth.unused, value: 0 }\n")
+    errors576 = project576 / "errors.yaml"
+    with errors576.open("a", encoding="utf-8") as file576:
+        file576.write('\n  - { code: 401 }\n  - { code: "True" }\n  - { code: "None" }\n')
+
+    # A small graph exercises numeric keys, malformed lists and targets, and a cycle.
+    for id576, fields576 in (
+        ("ROOT-576", "error_codes: [401]\nlinks: {downstream: [MID-576, MISSING-576, [bad]]}\n"),
+        ("MID-576", "error_codes: '401'\nlinks: {downstream: [END-576, ROOT-576]}\n"),
+        ("END-576", "links: {downstream: TEST-AUTH-001}\n"),
+        ("INVALID-REFS-576", "error_codes: [true, null]\n"),
+    ):
+        (specs576 / "yaml" / f"{id576}.yaml").write_text(f"id: {id576}\ntitle: {id576}\n{fields576}",
+                                                         encoding="utf-8")
+
+    def yaml_bytes576():
+        return {path.relative_to(specs576): path.read_bytes()
+                for path in specs576.rglob("*") if path.suffix in {".yaml", ".yml"} and path.is_file()}
+
+    before576 = yaml_bytes576()
+    r576 = run(impact576, specs576, "--registry", "params", "auth.unused")
+    check("576 unreferenced key returns two empty sections",
+          r576.returncode == 0 and r576.stdout.splitlines() == [
+              "registry: params auth.unused", "direct references (via uses_params):", "  (none)",
+              "downstream (transitive):", "  (none)"], r576.stdout.strip() + r576.stderr)
+    r576 = run(impact576, specs576, "--registry", "errors", "401")
+    check("576 numeric key and downstream traversal with irregular links",
+          r576.returncode == 0 and r576.stdout.splitlines() == [
+              "registry: errors 401", "direct references (via error_codes):",
+              "  ROOT-576 ROOT-576 (via error_codes)", "downstream (transitive):",
+              "  MID-576 MID-576 (via ROOT-576 links.downstream, 1 hops)",
+              "  END-576 END-576 (via ROOT-576 -> MID-576 links.downstream, 2 hops)"],
+          r576.stdout.strip() + r576.stderr)
+    for key576 in ("True", "None"):
+        r576 = run(impact576, specs576, "--registry", "errors", key576)
+        check(f"576 invalid reference does not match the string key {key576}",
+              r576.returncode == 0 and r576.stdout.splitlines() == [
+                  f"registry: errors {key576}", "direct references (via error_codes):", "  (none)",
+                  "downstream (transitive):", "  (none)"], r576.stdout.strip() + r576.stderr)
+    check("576 registry impact leaves all YAML bytes unchanged", before576 == yaml_bytes576())
+
+    for row576, message576 in (
+        ("{message: no code}", "missing 'code'"),
+        ("{code: null}", "'code' must be a non-empty string or a number"),
+        ("{code: true}", "'code' must be a non-empty string or a number"),
+        ("{code: [401]}", "'code' must be a non-empty string or a number"),
+        ("{code: {nested: 401}}", "'code' must be a non-empty string or a number"),
+        ("{code: ''}", "'code' must be a non-empty string or a number"),
+        ("401", "must be a mapping"),
+    ):
+        errors576.write_text(f"errors:\n  - {{code: 401}}\n  - {row576}\n", encoding="utf-8")
+        r576 = run(impact576, specs576, "--registry", "errors", "401")
+        check(f"576 malformed errors row {row576} is reported",
+              r576.returncode == 1 and r576.stdout.startswith("ERROR:")
+              and f"'errors' row 2: {message576}" in r576.stdout,
+              r576.stdout.strip() + r576.stderr)
+
+    for data576, message576 in (
+        (b"parameters: [", "cannot read registry"),
+        (b"parameters: [{name: !!int ''}]\n", "cannot read registry"),
+        (b"parameters: {}\n", "'parameters' must be a list"),
+        (b"parameters: []\nparameters: []\n", "duplicate key"),
+        (b"parameters: [{name: duplicate}, {name: duplicate}]\n", "duplicate registry key"),
+    ):
+        params576.write_bytes(data576)
+        r576 = run(impact576, specs576, "--registry", "params", "auth.unused")
+        check(f"576 broken registry: {message576}",
+              r576.returncode == 1 and r576.stdout.startswith("ERROR:") and message576 in r576.stdout,
+              r576.stdout.strip() + r576.stderr)
+    params576.unlink()
+    r576 = run(impact576, specs576, "--registry", "params", "auth.unused")
+    check("576 missing registry file is an error",
+          r576.returncode == 1 and r576.stdout.startswith("ERROR:") and "registry file not found" in r576.stdout,
+          r576.stdout.strip() + r576.stderr)
+
+r576 = run(example_impact576, "REQ-AUTH-002")
+check("576 item impact keeps the existing output format",
+      r576.returncode == 0 and len(r576.stdout.splitlines()) == 3
+      and r576.stdout.startswith("target: REQ-AUTH-002 ")
+      and r576.stdout.splitlines()[1].startswith("upstream (transitive): ")
+      and r576.stdout.splitlines()[2].startswith("downstream (transitive): ")
+      and "SPEC-AUTH-002" in r576.stdout and "TEST-AUTH-002" in r576.stdout,
+      r576.stderr)
+scaffold_impact576 = SKILLS / "tora-project-init/assets/scaffold/specs/yaml/tools/impact.py"
+check("576 impact.py copies are byte-identical",
+      impact576.read_bytes() == scaffold_impact576.read_bytes() == example_impact576.read_bytes())
+
+# 252. Issue #577: record and safely update the distributed project files.
+skill577 = SKILLS / "tora-project-init"
+assets577 = skill577 / "assets"
+scaffold_rel577 = "assets/scaffold/specs/yaml"
+scaffold577 = skill577 / scaffold_rel577
+manifest_rel577 = "tools/tora-distribution.json"
+update577 = skill577 / "scripts/update_tools.py"
+
+def digest577(path):
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+def snapshot577(root):
+    return {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+def section577(output, heading):
+    return re.findall(r"^  - (.+)$", output.partition(f"\n{heading}\n")[2].split("\n\n", 1)[0], re.M)
+
+project577 = tmp / "distribution"
+yaml577 = project577 / "specs/yaml"
+manifest577 = yaml577 / manifest_rel577
+r = run(INIT, project577)
+original577 = json.loads(manifest577.read_bytes()) if manifest577.is_file() else {}
+expected577 = {path.relative_to(scaffold577).as_posix(): digest577(path)
+               for pattern in ("_schemas/*.json", "_templates/*.yaml", "tools/*.py", "tools/requirements.txt")
+               for path in scaffold577.glob(pattern) if path.is_file()}
+version577 = (assets577 / "VERSION").read_text(encoding="utf-8").strip() if (assets577 / "VERSION").is_file() else None
+check("577 init records exactly the distribution files and their hashes",
+      r.returncode == 0 and "specs/yaml/tools/tora-distribution.json" in r.stdout
+      and version577 is not None and "tools/requirements.txt" in expected577
+      and original577 == {"format": 1, "version": version577, "files": expected577, "unrecorded": []}
+      and manifest577.read_bytes()
+      == (json.dumps(original577, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"),
+      r.stderr)
+r = run(yaml577 / "tools/validate.py", project577 / "specs")
+check("577 initialized project validates", r.returncode == 0, r.stderr)
+r = run(update577, project577)
+check("577 all distribution files up to date", r.returncode == 0 and f"最新: {len(expected577)}件" in r.stdout,
+      r.stdout + r.stderr if r.returncode else "")
+
+new_skill577 = tmp / "tora-project-init-next"
+shutil.copytree(skill577, new_skill577, ignore=shutil.ignore_patterns("__pycache__"))
+new_scaffold577 = new_skill577 / scaffold_rel577
+new_update577 = new_skill577 / "scripts/update_tools.py"
+(new_skill577 / "assets/VERSION").write_text("2.7.0\n", encoding="utf-8")
+updated577 = "tools/validate.py"
+added577 = "tools/new_tool.py"
+edited577 = "tools/build.py"
+restored577 = "_templates/requirement.yaml"
+retired577 = "tools/impact.py"
+with (new_scaffold577 / updated577).open("ab") as file577:
+    file577.write(b"\n# New upstream version\n")
+(new_scaffold577 / added577).write_bytes(b"# New upstream tool\n")
+(new_scaffold577 / retired577).unlink()
+with (yaml577 / edited577).open("ab") as file577:
+    file577.write(b"\n# Local change\n")
+(yaml577 / restored577).unlink()
+item577 = yaml577 / "requirements/auth/REQ-AUTH-001.yaml"
+item577.parent.mkdir(parents=True)
+shutil.copyfile(EXAMPLE / "specs/yaml/requirements/auth/REQ-AUTH-001.yaml", item577)
+protected577 = (item577, yaml577 / "_project/glossary.yaml", yaml577 / "_project/project.yaml")
+for path577 in protected577:
+    with path577.open("ab") as file577:
+        file577.write(b"\n# Preserve this project data\n")
+before577 = snapshot577(project577)
+r = run(new_update577, project577)
+check("577 dry run reports updates, local changes, additions, missing and retired files",
+      r.returncode == 1 and f"記録されている版: {version577}" in r.stdout and "現在の版: 2.7.0" in r.stdout
+      and section577(r.stdout, "更新可能") == [updated577]
+      and section577(r.stdout, "利用先で変更済み") == [edited577]
+      and section577(r.stdout, "新規追加") == [added577]
+      and section577(r.stdout, "欠落（利用先で削除済み）") == [restored577]
+      and section577(r.stdout, "配布終了") == [retired577], r.stdout + r.stderr if r.stderr else "")
+check("577 dry run leaves all project files unchanged", snapshot577(project577) == before577)
+
+r = run(new_update577, project577, "--apply")
+copied577 = (updated577, added577, restored577)
+check("577 apply updates, adds and restores the reported files",
+      r.returncode == 1 and set(section577(r.stdout, "適用したファイル")) == set(copied577)
+      and all((yaml577 / rel).is_file() and (yaml577 / rel).read_bytes() == (new_scaffold577 / rel).read_bytes()
+              for rel in copied577), r.stderr)
+check("577 apply leaves the local edit, retired tool and project data unchanged",
+      all(path.read_bytes() == before577[path.relative_to(project577)]
+          for path in (*protected577, yaml577 / edited577, yaml577 / retired577)))
+after577 = json.loads(manifest577.read_bytes()) if manifest577.is_file() else {}
+new_expected577 = expected577.copy()
+new_expected577.pop(retired577)
+new_expected577.update({rel: digest577(new_scaffold577 / rel) for rel in copied577})
+check("577 apply updates manifest version and hashes while retaining the local edit's recorded hash",
+      after577 == {"format": 1, "version": "2.7.0", "files": new_expected577, "unrecorded": []})
+r = run(new_update577, project577)
+check("577 only the local edit remains after updating",
+      r.returncode == 1 and section577(r.stdout, "利用先で変更済み") == [edited577]
+      and not any(heading in r.stdout for heading in ("更新可能", "新規追加", "欠落", "配布終了")), r.stderr)
+(yaml577 / edited577).write_bytes((new_scaffold577 / edited577).read_bytes())
+r = run(new_update577, project577, "--apply")
+check("577 apply exits successfully when no local edit remains", r.returncode == 0, r.stderr)
+
+manifest577.unlink(missing_ok=True)
+(yaml577 / updated577).write_bytes(b"# Old upstream version\n")
+(yaml577 / restored577).unlink(missing_ok=True)
+legacy577 = snapshot577(project577)
+for args577 in ((), ("--apply",)):
+    r = run(new_update577, project577, *args577)
+    check(f"577 legacy project only shows differences {args577}",
+          r.returncode == 1 and set(section577(r.stdout, "差分あり（配布時のハッシュ不明）"))
+          == {updated577, restored577} and "書き込み" in r.stdout
+          and snapshot577(project577) == legacy577 and not manifest577.exists(), r.stderr)
+for bad_manifest577 in (b"\xff", b'{"format":true,"version":"2.6.0","files":{}}',
+                        b'{"format":1,"version":"2.6.0","files":{"tools/validate.py":"invalid"}}'):
+    manifest577.write_bytes(bad_manifest577)
+    legacy577 = snapshot577(project577)
+    r = run(new_update577, project577, "--apply")
+    check(f"577 invalid manifest leaves the project unchanged {bad_manifest577!r}",
+          r.returncode == 1 and "差分あり（配布時のハッシュ不明）" in r.stdout
+          and snapshot577(project577) == legacy577, r.stderr)
+
+existing577 = tmp / "distribution-existing"
+existing_yaml577 = existing577 / "specs/yaml"
+existing_tool577 = existing_yaml577 / edited577
+existing_tool577.parent.mkdir(parents=True)
+existing_tool577.write_bytes(b"# Tool customized before init\n")
+shutil.copyfile(scaffold577 / updated577, existing_yaml577 / updated577)
+r = run(INIT, existing577)
+existing_manifest577 = existing_yaml577 / manifest_rel577
+partial577 = json.loads(existing_manifest577.read_bytes()) if existing_manifest577.is_file() else {}
+check("577 init omits a preexisting local edit from the manifest",
+      r.returncode == 0 and existing_tool577.read_bytes() == b"# Tool customized before init\n"
+      and partial577.get("files") == {rel: value for rel, value in expected577.items() if rel != edited577}
+      and partial577.get("unrecorded") == [edited577], r.stderr)
+if existing_manifest577.is_file():
+    before_manifest577 = existing_manifest577.read_bytes()
+    r = run(INIT, existing577)
+    check("577 repeated init skips an existing manifest",
+          r.returncode == 0 and existing_manifest577.read_bytes() == before_manifest577
+          and "tools/tora-distribution.json" in r.stdout.partition("skipped (already exists):")[2], r.stderr)
+    r = run(update577, existing577, "--apply")
+    check("577 apply never establishes a baseline for a local edit with no recorded hash",
+          r.returncode == 1 and section577(r.stdout, "利用先で変更済み") == [edited577]
+          and existing_tool577.read_bytes() == b"# Tool customized before init\n"
+          and existing_manifest577.read_bytes() == before_manifest577, r.stderr)
+if existing_manifest577.is_file():
+    existing_tool577.unlink()
+    r = run(update577, existing577)
+    check("577 deleted unrecorded file is not reported as an addition",
+          r.returncode == 1 and section577(r.stdout, "新規追加") == []
+          and section577(r.stdout, "記録なし（配布時の内容不明のため自動では触らない）") == [edited577],
+          r.stdout + r.stderr)
+    r = run(update577, existing577, "--apply")
+    check("577 apply does not restore a deleted unrecorded file",
+          r.returncode == 1 and not existing_tool577.exists()
+          and json.loads(existing_manifest577.read_bytes()).get("unrecorded") == [edited577], r.stderr)
+    retired_skill577 = tmp / "tora-project-init-retired"
+    shutil.copytree(skill577, retired_skill577, ignore=shutil.ignore_patterns("__pycache__"))
+    (retired_skill577 / scaffold_rel577 / edited577).unlink()
+    r = run(retired_skill577 / "scripts/update_tools.py", existing577, "--apply")
+    check("577 unrecorded record survives a version without the file",
+          r.returncode == 0
+          and json.loads(existing_manifest577.read_bytes()).get("unrecorded") == [edited577],
+          r.stdout + r.stderr)
+    r = run(update577, existing577, "--apply")
+    check("577 re-distributed unrecorded file is still not restored",
+          r.returncode == 1 and not existing_tool577.exists(), r.stdout + r.stderr)
+
+# A project recorded at a newer version must not be rolled back by an older skill.
+downgrade577 = tmp / "distribution-downgrade"
+r = run(INIT, downgrade577)
+down_yaml577 = downgrade577 / "specs/yaml"
+down_manifest577 = down_yaml577 / manifest_rel577
+down_record577 = json.loads(down_manifest577.read_bytes())
+down_record577["version"] = "99.0.0"
+old_tool577 = b"# Tool from the newer distribution\n"
+(down_yaml577 / updated577).write_bytes(old_tool577)
+down_record577["files"][updated577] = "sha256:" + hashlib.sha256(old_tool577).hexdigest()
+down_manifest577.write_text(json.dumps(down_record577, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+                            encoding="utf-8")
+down_before577 = snapshot577(downgrade577)
+r = run(update577, downgrade577)
+check("577 newer recorded version warns on check",
+      r.returncode == 1 and "記録されている版が現在の版より新しい" in r.stdout
+      and snapshot577(downgrade577) == down_before577, r.stdout + r.stderr)
+r = run(update577, downgrade577, "--apply")
+check("577 apply from an older skill does not roll back the distribution",
+      r.returncode == 1 and snapshot577(downgrade577) == down_before577, r.stdout + r.stderr)
+check("577 skill document explains exit codes",
+      "終了コード" in (skill577 / "SKILL.md").read_text(encoding="utf-8"))
+r = run(update577, tmp / "distribution-missing")
+check("577 missing project specs/yaml is an error", r.returncode == 2 and "specs/yaml" in r.stdout + r.stderr,
+      r.stderr if r.returncode != 2 else "")
+
+# 253. Issue #578: test coverage is classified by TEST status in
+# validate, checkup and the viewing HTML with the same four-way
+#判定 (承認済みあり / 下書きのみ / 廃止済みのみ / TEST未接続).
+# Review counts as draft, a deprecated TEST never counts as
+# reached, and the classification stays a warning/display so
+# draft-phase generation is not stopped.
+def _coverage578(name, mutate):
+    c = tmp / name
+    shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    mutate(c)
+    v = run(VAL / "validate.py", c / "specs")
+    cu = run(VAL / "checkup.py", c / "specs")
+    sec = cu.stdout.split("## 承認済みテストに届いていない項目", 1)[-1].split("## ", 1)[0] \
+        if "## 承認済みテストに届いていない項目" in cu.stdout else ""
+    return c, v, cu, sec
+
+def _set_test_status578(status):
+    def mutate(c):
+        for f in (c / "specs/yaml/tests").rglob("*.yaml"):
+            text = f.read_text(encoding="utf-8").replace("status: approved", f"status: {status}")
+            if status in ("draft", "review"):
+                text = re.sub(r"^approved_(by|at|hash):.*\n", "", text, flags=re.M)
+            f.write_text(text, encoding="utf-8")
+    return mutate
+
+for _status578, _label578 in (("approved", "承認済みあり"), ("draft", "下書きのみ"),
+                              ("review", "下書きのみ"), ("deprecated", "廃止済みのみ")):
+    _c578, _v578, _cu578, _sec578 = _coverage578(f"coverage578-{_status578}",
+                                                 _set_test_status578(_status578))
+    _spec_line578 = [line for line in _v578.stdout.splitlines()
+                     if "SPEC-AUTH-002:" in line and "test coverage" in line]
+    _spec_row578 = [line for line in _sec578.splitlines() if "SPEC-AUTH-002" in line]
+    if _label578 == "承認済みあり":
+        _ok578 = _v578.returncode == 0 and not _spec_line578 and not _spec_row578
+    else:
+        _ok578 = (_v578.returncode == 0 and len(_spec_line578) == 1
+                  and f"test coverage: {_label578}" in _spec_line578[0]
+                  and len(_spec_row578) == 1 and f"| {_label578} |" in _spec_row578[0])
+    check(f"578 validate/checkup agree on {_status578} TEST coverage ({_label578})",
+          _ok578, (_v578.stdout + _sec578)[-400:] if not _ok578 else "")
+
+# Mixed statuses: draft+deprecated is 下書きのみ, approved+deprecated
+# is 承認済みあり (the priority order shared by all three places).
+def _link_test001578(c):
+    spec = c / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    spec.write_text(spec.read_text(encoding="utf-8").replace(
+        "TEST-AUTH-002, PERM-AUTH-001", "TEST-AUTH-002, TEST-AUTH-001, PERM-AUTH-001"),
+        encoding="utf-8")
+
+def _mixed578(c):
+    _set_test_status578("draft")(c)
+    _link_test001578(c)
+    f = c / "specs/yaml/tests/auth/TEST-AUTH-002.yaml"
+    f.write_text(f.read_text(encoding="utf-8").replace("status: draft", "status: deprecated"),
+                 encoding="utf-8")
+_c578, _v578, _cu578, _sec578 = _coverage578("coverage578-mixed-draft", _mixed578)
+check("578 draft+deprecated TESTs are 下書きのみ",
+      _v578.returncode == 0
+      and "SPEC-AUTH-002: approved specification has only draft/review downstream test(s) (test coverage: 下書きのみ" in _v578.stdout
+      and any("SPEC-AUTH-002" in line and "| 下書きのみ |" in line for line in _sec578.splitlines()),
+      _v578.stdout[-400:])
+def _mixed_approved578(c):
+    _link_test001578(c)
+    f = c / "specs/yaml/tests/auth/TEST-AUTH-002.yaml"
+    f.write_text(f.read_text(encoding="utf-8").replace("status: approved", "status: deprecated"),
+                 encoding="utf-8")
+_c578, _v578, _cu578, _sec578 = _coverage578("coverage578-mixed-approved", _mixed_approved578)
+check("578 approved+deprecated TESTs are 承認済みあり",
+      _v578.returncode == 0
+      and not [line for line in _v578.stdout.splitlines()
+               if "SPEC-AUTH-002:" in line and "test coverage" in line]
+      and "SPEC-AUTH-002" not in _sec578,
+      _v578.stdout[-400:])
+
+# No TEST connected at all is TEST未接続 in validate and checkup.
+def _unconnected578(c):
+    dep = c / "specs/yaml/deployments/auth/DEP-AUTH-001.yaml"
+    dep.write_text(dep.read_text(encoding="utf-8").replace("downstream: [TEST-AUTH-004]",
+                                                           "downstream: []"), encoding="utf-8")
+    test = c / "specs/yaml/tests/auth/TEST-AUTH-004.yaml"
+    test.write_text(test.read_text(encoding="utf-8").replace("upstream: [DEP-AUTH-001]",
+                                                             "upstream: []"), encoding="utf-8")
+_c578, _v578, _cu578, _sec578 = _coverage578("coverage578-unconnected", _unconnected578)
+check("578 unconnected TEST is TEST未接続",
+      _v578.returncode == 0
+      and "DEP-AUTH-001: approved specification has no downstream test (test coverage: TEST未接続" in _v578.stdout
+      and any("DEP-AUTH-001" in line and "| TEST未接続 |" in line for line in _sec578.splitlines()),
+      _v578.stdout[-400:])
+
+# Deprecated-only also drops テスト仕様 from the behavior-coverage
+# reached types in checkup.
+_cu578 = run(VAL / "checkup.py", tmp / "coverage578-deprecated" / "specs")
+_beh578 = _cu578.stdout.split("## 振る舞いの関係の網羅", 1)[-1].split("## ", 1)[0]
+check("578 deprecated TEST is not a reached type in behavior coverage",
+      any("SPEC-AUTH-002" in line and line.rstrip().endswith("テスト仕様 |")
+          for line in _beh578.splitlines()),
+      _beh578[-400:])
+
+# The viewing HTML must agree on the same inputs: execute the
+# generated page's JavaScript (matrixPage and digestPage) under
+# node with a minimal DOM stub, and compare the rendered判定 for
+# each fixture above. Without node, fall back to checking the
+# classification function's priority order in the source.
+_h578 = (BLD / "build_html.py").read_text(encoding="utf-8")
+_fn578 = _h578.split("function testCoverage(tests) {", 1)[-1].split("\n}", 1)[0] \
+    if "function testCoverage(tests) {" in _h578 else ""
+_order578 = [_fn578.find(f'"{label}"') for label in
+             ("承認済みあり", "下書きのみ", "廃止済みのみ", "TEST未接続")]
+check("578 viewing HTML shares the four-way test coverage判定",
+      _order578 == sorted(_order578) and all(pos >= 0 for pos in _order578)
+      and 't.status === "approved"' in _fn578
+      and 't.status !== "deprecated"' in _fn578
+      and "const state = testCoverage(tests);" in _h578
+      and _h578.count("testCoverage(tests)[1]") == 2
+      and 'prefix(id) === "TEST" && byId[id].status !== "deprecated"' not in _h578
+      and "承認済みTESTが無い承認済み要件だけ表示" in _h578)
+
+_node578 = shutil.which("node")
+_harness578 = tmp / "coverage578-harness.js"
+_harness578.write_text(
+    'const fs = require("fs");\n'
+    'const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",\n'
+    '  dataset: {}, style: {},\n'
+    '  classList: {add() {}, remove() {}, toggle() {}, contains: () => false}});\n'
+    'const els = {};\n'
+    'global.document = {documentElement: {dataset: {}},\n'
+    '  getElementById: id => els[id] || (els[id] = el()), querySelectorAll: () => [], querySelector: () => null};\n'
+    'global.localStorage = {getItem: () => null, setItem() {}};\n'
+    'global.matchMedia = () => ({matches: false});\n'
+    'global.location = {hash: ""};\n'
+    'global.window = {addEventListener() {}, scrollTo() {}};\n'
+    'global.addEventListener = () => {};\n'
+    'const html = fs.readFileSync(process.argv[2], "utf-8");\n'
+    'const script = html.split("<script>")[1].split("</script>")[0];\n'
+    'console.log(eval(script + "\\n;JSON.stringify({matrix: matrixPage(), digest: digestPage()})"));\n',
+    encoding="utf-8")
+
+def _render578(specs_dir):
+    """(matrix_html, digest_html) rendered by the generated page's JS,
+    or None when node is unavailable or rendering fails."""
+    if not _node578:
+        return None
+    r = run(BLD / "build_html.py", specs_dir)
+    page = specs_dir / "html/index.html"
+    if r.returncode != 0 or not page.is_file():
+        return None
+    r = subprocess.run([_node578, str(_harness578), str(page)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  node render failed:", r.stderr[-300:])
+        return None
+    try:
+        rendered = json.loads(r.stdout)
+    except ValueError:
+        return None
+    return rendered["matrix"], rendered["digest"]
+
+def _row578(page_html, item_id):
+    # Only table-row chunks (the page header chunk also mentions IDs
+    # in lists, and must not be mistaken for the row).
+    for row in page_html.split("<tr"):
+        if (row.startswith(">") or row.startswith(" data-gap")) and item_id in row:
+            return row
+    return ""
+
+for _status578, _label578 in (("approved", "承認済みあり"), ("draft", "下書きのみ"),
+                              ("review", "下書きのみ"), ("deprecated", "廃止済みのみ")):
+    _rendered578 = _render578(tmp / f"coverage578-{_status578}" / "specs")
+    if _rendered578 is None:
+        check(f"578 matrix判定 for {_status578} TESTs (node unavailable, structural only)",
+              _node578 is None)
+        continue
+    _matrix_row578 = _row578(_rendered578[0], "REQ-AUTH-002")
+    check(f"578 matrix判定 agrees for {_status578} TESTs ({_label578})",
+          f">{_label578}</span>" in _matrix_row578, _matrix_row578[-300:])
+
+# Mixed statuses in the matrix: draft+deprecated is 下書きのみ and
+# approved+deprecated is 承認済みあり, as in validate/checkup above.
+for _name578, _label578 in (("coverage578-mixed-draft", "下書きのみ"),
+                            ("coverage578-mixed-approved", "承認済みあり")):
+    _rendered578 = _render578(tmp / _name578 / "specs")
+    if _rendered578 is None:
+        check(f"578 matrix判定 for {_name578} (node unavailable, structural only)",
+              _node578 is None)
+        continue
+    _matrix_row578 = _row578(_rendered578[0], "REQ-AUTH-002")
+    check(f"578 matrix判定 agrees for {_name578} ({_label578})",
+          f">{_label578}</span>" in _matrix_row578, _matrix_row578[-300:])
+
+# No TEST connected anywhere: validate, checkup and the matrix all
+# say TEST未接続 for the same input.
+def _all_unconnected578(c):
+    for f in (c / "specs/yaml").rglob("*.yaml"):
+        lines = []
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if "downstream:" in line:
+                line = re.sub(r"TEST-[A-Z]+-\d+,?\s*", "", line).replace(",]", "]")
+            lines.append(line)
+        f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+_c578, _v578, _cu578, _sec578 = _coverage578("coverage578-all-unconnected",
+                                             _all_unconnected578)
+_rendered578 = _render578(_c578 / "specs")
+_matrix_ok578 = (_node578 is None if _rendered578 is None
+                 else ">TEST未接続</span>" in _row578(_rendered578[0], "REQ-AUTH-002"))
+check("578 all-unconnected TESTs are TEST未接続 in validate/checkup/matrix",
+      _v578.returncode == 0
+      and "SPEC-AUTH-002: approved specification has no downstream test (test coverage: TEST未接続" in _v578.stdout
+      and any("SPEC-AUTH-002" in line and "| TEST未接続 |" in line
+              for line in _sec578.splitlines())
+      and _matrix_ok578,
+      _v578.stdout[-400:])
+
+# The confirmation digest shows the same判定 for a pending
+# specification, including a TEST reached only through design
+# (transitive, like validate/checkup).
+for _status578, _label578 in (("approved", "承認済みあり"), ("draft", "下書きのみ"),
+                              ("deprecated", "廃止済みのみ")):
+    _c578 = tmp / f"coverage578-digest-{_status578}"
+    shutil.copytree(tmp / f"coverage578-{_status578}", _c578,
+                    ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _spec578 = _c578 / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    _text578 = _spec578.read_text(encoding="utf-8").replace("status: approved", "status: draft")
+    _text578 = re.sub(r"^approved_(by|at|hash):.*\n", "", _text578, flags=re.M)
+    # Drop the direct TEST link: coverage must still be found
+    # through DES-AUTH-001, as validate/checkup would find it.
+    _text578 = _text578.replace("TEST-AUTH-002, PERM-AUTH-001", "PERM-AUTH-001")
+    _spec578.write_text(_text578, encoding="utf-8")
+    _rendered578 = _render578(_c578 / "specs")
+    if _rendered578 is None:
+        check(f"578 digest判定 for {_status578} TESTs (node unavailable, structural only)",
+              _node578 is None)
+        continue
+    _digest_row578 = _row578(_rendered578[1], "SPEC-AUTH-002")
+    if _label578 == "承認済みあり":
+        _ok578 = bool(_digest_row578) and "カバーの欠け" not in _digest_row578
+    else:
+        _ok578 = f"テスト到達は「{_label578}」です（カバーの欠け）" in _digest_row578
+    check(f"578 digest判定 agrees for {_status578} TESTs ({_label578})",
+          _ok578, _digest_row578[-300:])
+
+# A malformed TEST status is a schema error, not a crash (#578
+# review): validate must still print its result and exit 1.
+def _bad_status578(c):
+    f = c / "specs/yaml/tests/auth/TEST-AUTH-002.yaml"
+    f.write_text(f.read_text(encoding="utf-8").replace("status: approved",
+                                                       "status: [draft]"),
+                 encoding="utf-8")
+_c578, _v578, _cu578, _sec578 = _coverage578("coverage578-bad-status", _bad_status578)
+check("578 malformed TEST status is a schema error, not a crash",
+      _v578.returncode == 1 and "schema" in _v578.stdout
+      and "Traceback" not in _v578.stdout + _v578.stderr,
+      (_v578.stdout + _v578.stderr)[-400:])
+
+
+# 254. Issue #579: generated pages open with the summary and read
+# in a fixed per-type order. The Markdown contents list moves
+# after 概要 and only long pages (eight or more sections) get
+# one; the viewing HTML orders each item page by type instead of
+# YAML key order, puts the diagram with the field it draws, and
+# labels every heading in Japanese.
+_sp579 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+_ops579 = (EXAMPLE / "specs/markdown/operations/auth/OPS-AUTH-001.md").read_text(encoding="utf-8")
+_req579 = (EXAMPLE / "specs/markdown/requirements/auth/REQ-AUTH-002.md").read_text(encoding="utf-8")
+check("579 markdown toc after summary, omitted on short pages",
+      0 <= _sp579.index("## 概要") < _sp579.index("## 目次") < _sp579.index("## 基本情報")
+      and "## 目次" not in _ops579 and "## 目次" not in _req579,
+      _sp579[:300])
+
+_h579 = (BLD / "build_html.py").read_text(encoding="utf-8")
+_label_seg579 = _h579.split("const FIELD_LABEL = {", 1)[-1].split("};", 1)[0]
+_labels579 = dict(re.findall(r'(?:^|[,{\n])([a-z_0-9]+):"([^"]*)"', _label_seg579))
+_schema_keys579 = set()
+for _schema579 in (SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_schemas").glob("*.json"):
+    def _walk579(x):
+        if isinstance(x, dict):
+            if isinstance(x.get("properties"), dict):
+                _schema_keys579.update(x["properties"])
+            for _v in x.values():
+                _walk579(_v)
+        elif isinstance(x, list):
+            for _v in x:
+                _walk579(_v)
+    _walk579(json.loads(_schema579.read_text(encoding="utf-8")))
+import ast as _ast579
+_known579 = set()
+for _node579 in _ast579.parse((VAL / "validate.py").read_text(encoding="utf-8")).body:
+    if isinstance(_node579, _ast579.Assign) and getattr(_node579.targets[0], "id", "") in ("_COMMON_FIELDS", "_KNOWN_FIELDS"):
+        _val579 = _ast579.literal_eval(_node579.value)
+        _known579 |= _val579 if isinstance(_val579, set) else set().union(*_val579.values())
+check("579 html headings are Japanese for every schema field",
+      _labels579.get("targets") == "対象"
+      and _labels579.get("trigger_condition") == "開始・観測条件"
+      and _labels579.get("action") == "行うこと"
+      and _labels579.get("confirm") == "確認すること"
+      and _labels579.get("contract") == "契約"
+      and '"contract"' in _h579.split("IF:[", 1)[-1].split("]", 1)[0]
+      and _schema_keys579 <= set(_labels579)
+      and _known579 <= set(_labels579),
+      str(sorted((_schema_keys579 | _known579) - set(_labels579))))
+
+_node579 = shutil.which("node")
+_harness579 = tmp / "reading-order579-harness.js"
+_harness579.write_text(r'''
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() {}, contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()), querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({headings: Object.fromEntries(items.map(i =>"
+  + " [i.id, [...itemPage(i).matchAll(/<h3>([^<]+)<\\/h3>/g)].map(m => m[1])])),"
+  + " english: [...items.map(i => itemPage(i)).join(\"\")"
+  + ".matchAll(/<(?:h3|dt|th)>([a-z_]+)<\\/(?:h3|dt|th)>/g)].map(m => m[1]),"
+  + " pages: Object.fromEntries(['DDES-AUTH-001','SCR-AUTH-001','IF-AUTH-001']"
+  + ".map(id => [id, itemPage(byId[id])]))})"));
+''', encoding="utf-8")
+
+def _render579(specs_dir):
+    """({item id: [section headings]}, [untranslated headings])
+    rendered by the generated page's JS, or None without node."""
+    if not _node579:
+        return None
+    r = run(BLD / "build_html.py", specs_dir)
+    page = specs_dir / "html/index.html"
+    if r.returncode != 0 or not page.is_file():
+        return None
+    r = subprocess.run([_node579, str(_harness579), str(page)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  node render failed:", r.stderr[-300:])
+        return None
+    try:
+        rendered = json.loads(r.stdout)
+    except ValueError:
+        return None
+    return rendered["headings"], rendered["english"], rendered["pages"]
+
+def _subseq579(headings, wanted):
+    pos = [headings.index(w) if w in headings else -1 for w in wanted]
+    return all(p >= 0 for p in pos) and pos == sorted(pos)
+
+_c579 = tmp / "reading-order579"
+shutil.copytree(EXAMPLE, _c579, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_rendered579 = _render579(_c579 / "specs")
+if _rendered579 is None:
+    check("579 html reading order per type (node unavailable, structural only)",
+          _node579 is None and "const FIELD_ORDER = {" in _h579
+          and "DIAGRAM_FIELD" in _h579)
+else:
+    _heads579, _english579, _pages579 = _rendered579
+    check("579 html reading order per type",
+          _subseq579(_heads579["SPEC-AUTH-002"],
+                     ["概要", "事前条件", "入力", "出力", "業務ルール", "例外処理", "判断表（具体例）", "共通パラメータ"])
+          and _subseq579(_heads579["IF-AUTH-001"],
+                         ["概要", "メソッド", "パス", "認証", "リクエスト", "レスポンス",
+                          "図", "参加システム", "配送の保証", "ライフサイクル"])
+          and _subseq579(_heads579["OPS-AUTH-001"],
+                         ["概要", "対象", "開始・観測条件", "前提と必要権限", "手順",
+                          "完了判定", "エスカレーション"])
+          and _heads579["IF-AUTH-001"].index("図") > _heads579["IF-AUTH-001"].index("概要")
+          and "関数" in _heads579["DDES-AUTH-001"]
+          and _subseq579(re.findall(r"<th>([^<]+)</th>", _pages579["DDES-AUTH-001"]),
+                         ["名前", "引数", "戻り値", "例外処理", "手順"])
+          and _subseq579(re.findall(r"<th>([^<]+)</th>", _pages579["SCR-AUTH-001"]),
+                         ["きっかけ", "遷移先"])
+          and "<th>役割</th>" in _pages579["IF-AUTH-001"]
+          and not _english579,
+          str({k: _heads579[k] for k in ("SPEC-AUTH-002", "IF-AUTH-001", "OPS-AUTH-001")})
+          + str(_english579))
+
+    # Reversing the YAML key order must not change the page order.
+    import yaml as _yaml579
+    _c579b = tmp / "reading-order579-shuffled"
+    shutil.copytree(EXAMPLE, _c579b, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    for _rel579 in ("specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml",
+                    "specs/yaml/interfaces/IF-AUTH-001.yaml",
+                    "specs/yaml/operations/auth/OPS-AUTH-001.yaml"):
+        _f579 = _c579b / _rel579
+        _data579 = _yaml579.safe_load(_f579.read_text(encoding="utf-8"))
+        _reversed579 = {k: _data579[k] for k in reversed(list(_data579))}
+        _f579.write_text(_yaml579.safe_dump(_reversed579, allow_unicode=True,
+                                            sort_keys=False), encoding="utf-8")
+    _c579c = tmp / "reading-order579-toc"
+    shutil.copytree(EXAMPLE, _c579c, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _spec579 = _c579c / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+    _text579 = _spec579.read_text(encoding="utf-8")
+    _text579 = re.sub(r"^description:.*$", "description: |\n  概要の本文。\n\n  ## 補足\n\n  補足の本文。\n\n  #### 詳細\n\n  詳細の本文。\n\n  #### 目次\n\n  目次という見出しの本文。\n\n  ~~~\n  ## コード内の見出し\n  ~~~",
+                      _text579, count=1, flags=re.M)
+    _text579 = _text579.replace("status: approved", "status: draft")
+    _text579 = re.sub(r"^approved_(by|at|hash):.*\n", "", _text579, flags=re.M)
+    _spec579.write_text(_text579, encoding="utf-8")
+    _r579 = run(BLD / "build.py", _c579c / "specs")
+    _md579 = (_c579c / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8") \
+        if _r579.returncode == 0 else ""
+    check("579 markdown toc after a structured summary",
+          _r579.returncode == 0
+          and 0 <= _md579.index("## 補足") < _md579.index("詳細の本文") < _md579.index("## 目次") < _md579.index("## 基本情報")
+          and "- [コード内の見出し]" not in _md579
+          and "- [目次](#目次)" in _md579,
+          (_r579.stdout + _r579.stderr)[-300:] if _r579.returncode else _md579[:400])
+
+    _shuffled579 = _render579(_c579b / "specs")
+    check("579 html order does not depend on YAML key order",
+          _shuffled579 is not None
+          and all(_shuffled579[0][_id579] == _heads579[_id579]
+                  for _id579 in ("SPEC-AUTH-002", "IF-AUTH-001", "OPS-AUTH-001")),
+          str(_shuffled579[0].get("IF-AUTH-001") if _shuffled579 else None))
+
+# 255. Issue #580: registry definitions carry stable anchors and
+# references land on the definition itself; the viewing HTML
+# expands referenced registry content (parameter values, error
+# messages) from the registry, so changing a registry value and
+# regenerating changes the expansion with no item edit.
+_gen580 = EXAMPLE / "specs/markdown"
+_params580 = (_gen580 / "_project/params.md").read_text(encoding="utf-8")
+_gloss580 = (_gen580 / "_project/glossary.md").read_text(encoding="utf-8")
+_spec580 = (_gen580 / "specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+_job580 = (_gen580 / "jobs/auth/JOB-AUTH-002.md").read_text(encoding="utf-8")
+check("580 markdown registry anchors and definition links",
+      '<a id="auth-lock_minutes"></a>auth.lock_minutes' in _params580
+      and '<a id="アカウントロック"></a>アカウントロック' in _gloss580
+      and all('<a id="' in (_gen580 / f"_project/{_n}.md").read_text(encoding="utf-8")
+              for _n in ("glossary", "params", "errors", "logs", "systems",
+                         "metrics", "calendars", "design"))
+      and "| [auth.lock_minutes](../../../_project/params.md#auth-lock_minutes) | 30 | 分 | アカウントロックの継続時間 |" in _spec580
+      and "[ロック](../../../_project/glossary.md#アカウントロック)" in _spec580
+      and "[jp-business](../../_project/calendars.md#jp-business)（日本の営業日カレンダー（2026年））" in _job580,
+      _params580[:300])
+
+_node580 = shutil.which("node")
+_harness580 = tmp / "registry-anchor580-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness580.write_text(r'''
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() {}, contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({"
+  + "spec: itemPage(byId['SPEC-AUTH-002']),"
+  + "job: itemPage(byId['JOB-AUTH-002']),"
+  + "params: registryPage('params', 'auth.lock_minutes'),"
+  + "glossary: registryPage('glossary', 'アカウントロック'),"
+  + "gloss: glossHtml('UUIDを発行し、IDを保存する。件数 < 5。', new Set()),"
+  + "routed: (() => { location.hash = '#_registry/params/auth.lock_minutes';"
+  + " route(); return els.main.innerHTML; })()})"));
+''', encoding="utf-8")
+
+def _render580(specs_dir):
+    """Item and registry pages rendered by the generated page's
+    JS, or None without node."""
+    if not _node580:
+        return None
+    r = run(BLD / "build_html.py", specs_dir)
+    page = specs_dir / "html/index.html"
+    if r.returncode != 0 or not page.is_file():
+        return None
+    r = subprocess.run([_node580, str(_harness580), str(page)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  node render failed:", r.stderr[-300:])
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+_c580 = tmp / "registry-anchor580"
+shutil.copytree(EXAMPLE, _c580, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages580 = _render580(_c580 / "specs")
+if _pages580 is None:
+    _h580 = (BLD / "build_html.py").read_text(encoding="utf-8")
+    check("580 html expanded registry values (node unavailable, structural only)",
+          _node580 is None and "function regRefHtml" in _h580
+          and "registryHref" in _h580 and "reg-target" in _h580)
+else:
+    import urllib.parse as _url580
+    _gloss_href580 = "#_registry/glossary/" + _url580.quote("アカウントロック")
+    check("580 html expanded registry values and definition links",
+          'href="#_registry/params/auth.lock_minutes"' in _pages580["spec"]
+          and "<td data-label=\"値\">30</td><td data-label=\"単位\">分</td><td data-label=\"説明\">アカウントロックの継続時間</td>" in _pages580["spec"]
+          and 'href="#_registry/errors/E-AUTH-003"' in _pages580["spec"]
+          and "ロックを解除する権限がありません" in _pages580["spec"]
+          and 'href="#_registry/logs/auth.lock_released"' in _pages580["spec"]
+          and f'href="{_gloss_href580}"' in _pages580["spec"]
+          and 'href="#_registry/calendars/jp-business"' in _pages580["job"]
+          and "日本の営業日カレンダー（2026年）" in _pages580["job"]
+          and 'data-reg-entry="auth.lock_minutes" class="reg-target"' in _pages580["params"]
+          and 'data-reg-entry="アカウントロック" class="reg-target"' in _pages580["glossary"]
+          and 'data-reg-entry="auth.lock_minutes" class="reg-target"' in _pages580["routed"],
+          _pages580["spec"][-500:])
+
+    # Changing the registry value alone must change both the
+    # Markdown table and the HTML expansion on regeneration.
+    _p580 = _c580 / "specs/yaml/_project/params.yaml"
+    _p580.write_text(_p580.read_text(encoding="utf-8").replace("value: 30", "value: 45"),
+                     encoding="utf-8")
+    _r580 = run(BLD / "build.py", _c580 / "specs")
+    _md580 = (_c580 / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md") \
+        .read_text(encoding="utf-8") if _r580.returncode == 0 else ""
+    _pages580b = _render580(_c580 / "specs") if _r580.returncode == 0 else None
+    check("580 expanded value follows the registry",
+          _r580.returncode == 0
+          and "| [auth.lock_minutes](../../../_project/params.md#auth-lock_minutes) | 45 | 分 |" in _md580
+          and _pages580b is not None
+          and "<td data-label=\"値\">45</td><td data-label=\"単位\">分</td>" in _pages580b["spec"]
+          and "<td data-label=\"値\">30</td>" not in _pages580b["spec"],
+          (_r580.stdout + _r580.stderr)[-300:] if _r580.returncode else _md580[-400:])
+
+# Keys that fold to the same anchor are numbered, and a reference
+# to the second definition links to the numbered anchor.
+_c580c = tmp / "registry-anchor580-collision"
+shutil.copytree(EXAMPLE, _c580c, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_p580c = _c580c / "specs/yaml/_project/params.yaml"
+_p580c.write_text(_p580c.read_text(encoding="utf-8")
+                  + "  - { name: auth-lock_minutes, value: 99, unit: 分, description: アンカー衝突の確認用 }\n",
+                  encoding="utf-8")
+_j580c = _c580c / "specs/yaml/jobs/auth/JOB-AUTH-001.yaml"
+_jt580c = _j580c.read_text(encoding="utf-8").replace(
+    "uses_params: [auth.lock_minutes]",
+    "uses_params: [auth.lock_minutes, auth-lock_minutes]")
+_jt580c = _jt580c.replace("status: approved", "status: draft")
+_jt580c = re.sub(r"^approved_(by|at|hash):.*\n", "", _jt580c, flags=re.M)
+_j580c.write_text(_jt580c, encoding="utf-8")
+_r580c = run(BLD / "build.py", _c580c / "specs")
+_pm580c = (_c580c / "specs/markdown/_project/params.md").read_text(encoding="utf-8") \
+    if _r580c.returncode == 0 else ""
+_jm580c = (_c580c / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8") \
+    if _r580c.returncode == 0 else ""
+check("580 colliding anchors are numbered and linked",
+      _r580c.returncode == 0
+      and '<a id="auth-lock_minutes"></a>auth.lock_minutes' in _pm580c
+      and '<a id="auth-lock_minutes-2"></a>auth-lock_minutes' in _pm580c
+      and "[auth-lock_minutes](../../_project/params.md#auth-lock_minutes-2)" in _jm580c,
+      (_r580c.stdout + _r580c.stderr)[-300:] if _r580c.returncode else _pm580c[:300])
+
+# Review round 1: a boolean parameter value displays as a value
+# (not as the log audit column's 対象/empty), glossary terms do
+# not link inside a longer ASCII word or an HTML entity, and a
+# calendar id with several versions shows every version with its
+# period, each linked to its own definition.
+_c580d = tmp / "registry-anchor580-review1"
+shutil.copytree(EXAMPLE, _c580d, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_p580d = _c580d / "specs/yaml/_project/params.yaml"
+_p580d.write_text(_p580d.read_text(encoding="utf-8").replace("value: 30", "value: false"),
+                  encoding="utf-8")
+_g580d = _c580d / "specs/yaml/_project/glossary.yaml"
+_g580d.write_text(_g580d.read_text(encoding="utf-8")
+                  + "  - { term: ID, aliases: [], definition: 識別子。 }\n"
+                  + "  - { term: lt, aliases: [], definition: 比較演算子。 }\n",
+                  encoding="utf-8")
+_cal580d = _c580d / "specs/yaml/_project/calendars.yaml"
+_cal580d.write_text(_cal580d.read_text(encoding="utf-8")
+                    + '  - { calendar_id: jp-business, version: "2027", name: 日本の営業日カレンダー（2027年）, holidays: 土日と日本の祝日、年末年始（12月29日〜1月3日）, exceptions: なし, valid_from: 2027-01-01, valid_to: 2027-12-31 }\n',
+                    encoding="utf-8")
+_sp580d = _c580d / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+_st580d = _sp580d.read_text(encoding="utf-8").replace(
+    "ログイン失敗が5回連続したら30分間アカウントをロックし、ロック中は正しいパスワードでも拒否する。",
+    "UUIDを発行し、IDを保存する。")
+_st580d = _st580d.replace("status: approved", "status: draft")
+_st580d = re.sub(r"^approved_(by|at|hash):.*\n", "", _st580d, flags=re.M)
+_sp580d.write_text(_st580d, encoding="utf-8")
+_r580d = run(BLD / "build.py", _c580d / "specs")
+_md580d = (_c580d / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md") \
+    .read_text(encoding="utf-8") if _r580d.returncode == 0 else ""
+_jm580d = (_c580d / "specs/markdown/jobs/auth/JOB-AUTH-002.md") \
+    .read_text(encoding="utf-8") if _r580d.returncode == 0 else ""
+_pages580d = _render580(_c580d / "specs") if _r580d.returncode == 0 else None
+check("580 review1 boolean value, glossary word boundary, calendar versions",
+      _r580d.returncode == 0
+      and "UUIDを発行し、[ID](../../../_project/glossary.md#id)を保存する。" in _md580d
+      and "[日本の営業日カレンダー（2026年）](../../_project/calendars.md#jp-business)（2026-01-01〜2026-12-31）" in _jm580d
+      and "[日本の営業日カレンダー（2027年）](../../_project/calendars.md#jp-business-2)（2027-01-01〜2027-12-31）" in _jm580d
+      and ((_pages580d is None and _node580 is None)
+           or (_pages580d is not None
+               and "<td data-label=\"値\">いいえ</td><td data-label=\"単位\">分</td>" in _pages580d["spec"]
+               and _pages580d["gloss"].startswith("UUIDを発行し、")
+               and '<a href="#_registry/glossary/ID">ID</a>を保存する。件数 &lt; 5。' in _pages580d["gloss"]
+               and 'href="#_registry/calendars/jp-business/1"' in _pages580d["job"]
+               and 'href="#_registry/calendars/jp-business/2"' in _pages580d["job"])),
+      (_r580d.stdout + _r580d.stderr)[-300:] if _r580d.returncode
+      else str(_pages580d and _pages580d["gloss"]) + _jm580d[:300])
+
+
+# 256. Issue #581: land directly on the section you want. A long
+# viewing-HTML page (eight or more sections, the Markdown line)
+# gets a collapsible page contents list, every section carries a
+# direct link (#<item id>/<field>), search results name the
+# matched section with a highlighted excerpt and link to that
+# section, and every generated Markdown file except the index
+# itself links back to the table of contents.
+_gen581 = EXAMPLE / "specs/markdown"
+_back581 = []
+for _md581 in sorted(_gen581.rglob("*.md")):
+    if _md581 == _gen581 / "index.md":
+        continue
+    _m581 = re.search(r"\[← 仕様目次へ戻る\]\(([^)]+)\)",
+                      _md581.read_text(encoding="utf-8"))
+    _back581.append(bool(_m581)
+                    and (_md581.parent / _m581.group(1)).resolve()
+                    == (_gen581 / "index.md").resolve())
+check("581 markdown files link back to the table of contents",
+      len(_back581) >= 40 and all(_back581)
+      and "[← 仕様目次へ戻る](../../../index.md)" in
+          (_gen581 / "specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+      and "[← 仕様目次へ戻る](../index.md)" in
+          (_gen581 / "_project/params.md").read_text(encoding="utf-8")
+      and "[← 仕様目次へ戻る](../../index.md)" in
+          (_gen581 / "_project/changes/lock-policy-review.md").read_text(encoding="utf-8")
+      and "仕様目次へ戻る" not in (_gen581 / "index.md").read_text(encoding="utf-8"),
+      str(_back581))
+
+_node581 = shutil.which("node")
+_harness581 = tmp / "html-nav581-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness581.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() {}, contains: () => false}});
+const els = {};
+const fakeDetails = {open: false};
+let scrolled = false;
+const fakeSection = {dataset: {section: "rules"},
+  classList: {toggle() {}, add() {}, remove() {}},
+  querySelectorAll: () => [fakeDetails],
+  scrollIntoView() { scrolled = true; }};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: sel => sel.includes("data-section") ? [fakeSection] : [],
+  querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+const handlers = {};
+global.addEventListener = (name, fn) => { handlers[name] = fn; };
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({"
+  + "spec: itemPage(byId['SPEC-AUTH-002']),"
+  + "req: itemPage(byId['REQ-AUTH-002']),"
+  + "locked: searchMatches(byId['SPEC-AUTH-002'], 'locked_until'),"
+  + "exception: searchMatches(byId['SPEC-AUTH-002'], '例外'),"
+  + "errorMsg: searchMatches(byId['SPEC-AUTH-002'], 'ロックを解除する権限'),"
+  + "fieldName: searchMatches(byId['DATA-AUTH-001'], 'required'),"
+  + "columnName: searchMatches(byId['DATA-AUTH-001'], '必須'),"
+  + "summary: searchMatches(byId['SPEC-AUTH-002'], 'ロックの自動解除の振る舞い'),"
+  + "hidden: searchMatches(byId['SPEC-AUTH-002'], 'satisfies'),"
+  + "calendarDate: searchMatches(byId['JOB-AUTH-002'], '2026-12-31'),"
+  + "audit: searchMatches(byId['SPEC-AUTH-002'], '対象'),"
+  + "role: searchMatches(byId['IF-AUTH-001'], '役割'),"
+  + "roleWrong: searchMatches(byId['IF-AUTH-001'], 'ロール'),"
+  + "auditCol: searchMatches(byId['SPEC-AUTH-002'], '監査'),"
+  + "logFields: searchMatches(byId['SPEC-AUTH-002'], 'ユーザーID、日時'),"
+  + "httpCol: searchMatches(byId['SPEC-AUTH-002'], 'HTTP状態'),"
+  + "downstream: searchMatches(byId['SPEC-AUTH-002'], '下位'),"
+  + "downstreamWrong: searchMatches(byId['SPEC-AUTH-002'], '下流'),"
+  + "diagramLabel: searchMatches(byId['STATE-AUTH-001'], '通常（初期）'),"
+  + "layoutLabel: searchMatches(byId['SCR-AUTH-001'], 'パスワード'),"
+  + "layoutTspan: (() => { DATA.assets['tspan.svg'] ="
+  + " '<svg><text>パス<tspan>ワード</tspan></text></svg>';"
+  + " return searchMatches({id: 'SCR-X-001', title: 't', status: 'draft',"
+  + " layout: {file: 'tspan.svg'}}, 'パスワード'); })(),"
+  + "diagramEntity: searchMatches({id: 'STATE-X-001', title: 't',"
+  + " status: 'draft', initial_state: '通常', states: ['通常', 'ロック'],"
+  + " transitions: [{from: '通常', to: 'ロック',"
+  + " trigger: '失敗回数 >= 5'}]}, '失敗回数 >= 5'),"
+  + "calendarDisplay: searchMatches(byId['JOB-AUTH-002'],"
+  + " 'jp-business（日本の営業日カレンダー（2026年））'),"
+  + "menuLock: (() => { els.q.value = 'ロック'; renderMenu();"
+  + " return els.menu.innerHTML; })(),"
+  + "toc7: itemPage({id: 'SPEC-X-001', title: 't', status: 'draft',"
+  + " description: 'd', a1: '1', a2: '2', a3: '3', a4: '4', a5: '5', a6: '6'})"
+  + " .includes('page-toc'),"
+  + "toc8: itemPage({id: 'SPEC-X-002', title: 't', status: 'draft',"
+  + " description: 'd', a1: '1', a2: '2', a3: '3', a4: '4', a5: '5', a6: '6',"
+  + " a7: '7'}).includes('page-toc'),"
+  + "menu: (() => { els.q.value = 'locked_until'; renderMenu();"
+  + " return els.menu.innerHTML; })(),"
+  + "routed: (() => { location.hash = '#SPEC-AUTH-002/rules'; route();"
+  + " return els.main.innerHTML; })(),"
+  + "scrolledToSection: scrolled,"
+  + "reclick: (() => { scrolled = false;"
+  + " handlers.click({button: 0, target: {closest: () =>"
+  + " ({getAttribute: () => '#SPEC-AUTH-002/rules'})}});"
+  + " return scrolled; })(),"
+  + "basicOpened: (() => { fakeSection.dataset.section = '_basic';"
+  + " location.hash = '#SPEC-AUTH-002/_basic'; route();"
+  + " return fakeDetails.open; })(),"
+  + "ctrlClick: (() => { scrolled = false;"
+  + " location.hash = '#SPEC-AUTH-002/_basic';"
+  + " handlers.click({button: 0, ctrlKey: true, target: {closest: () =>"
+  + " ({getAttribute: () => '#SPEC-AUTH-002/_basic'})}});"
+  + " return scrolled; })(),"
+  + "matrixKept: (() => { els.main.innerHTML = 'keep';"
+  + " location.hash = '#_matrix';"
+  + " handlers.click({button: 0, target: {closest: () =>"
+  + " ({getAttribute: () => '#_matrix'})}});"
+  + " return els.main.innerHTML; })()})"));
+""", encoding="utf-8")
+
+def _render581(specs_dir):
+    """Pages, search matches and a routed section rendered by the
+    generated page's JS, or None without node."""
+    if not _node581:
+        return None
+    r = run(BLD / "build_html.py", specs_dir)
+    page = specs_dir / "html/index.html"
+    if r.returncode != 0 or not page.is_file():
+        return None
+    r = subprocess.run([_node581, str(_harness581), str(page)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  node render failed:", r.stderr[-300:])
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+_c581 = tmp / "html-nav581"
+shutil.copytree(EXAMPLE, _c581, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages581 = _render581(_c581 / "specs")
+if _pages581 is None:
+    _h581 = (BLD / "build_html.py").read_text(encoding="utf-8")
+    check("581 html page contents and section search (node unavailable, structural only)",
+          _node581 is None and "function itemSections" in _h581
+          and "function searchMatches" in _h581 and "page-toc" in _h581)
+else:
+    check("581 html page contents only on long pages, with section links",
+          '<details class="page-toc"><summary>このページの目次</summary>' in _pages581["spec"]
+          and '<a href="#SPEC-AUTH-002/rules">業務ルール</a>' in _pages581["spec"]
+          and '<a href="#SPEC-AUTH-002/exceptions">例外処理</a>' in _pages581["spec"]
+          and "page-toc" not in _pages581["req"]
+          and '<section data-section="rules">' in _pages581["spec"]
+          and 'class="section-anchor" href="#SPEC-AUTH-002/rules"' in _pages581["spec"]
+          and '<section data-section="rules" class="section-target">' in _pages581["routed"]
+          and _pages581["scrolledToSection"] and _pages581["reclick"]
+          and _pages581["basicOpened"] and not _pages581["ctrlClick"]
+          and _pages581["matrixKept"] == "keep"
+          and '<p class="summary-lead">失敗回数によるアカウントロックと、ロックの自動解除の振る舞い。</p>' in _pages581["spec"]
+          and not _pages581["toc7"] and _pages581["toc8"],
+          _pages581["spec"][:400])
+    check("581 html search names the matched section with an excerpt",
+          [m["key"] for m in _pages581["locked"]] == ["rules"]
+          and _pages581["locked"][0]["label"] == "業務ルール"
+          and "<mark>locked_until</mark>" in _pages581["locked"][0]["excerpt"]
+          and [m["key"] for m in _pages581["exception"]] == ["exceptions"]
+          and _pages581["exception"][0]["label"] == "例外処理"
+          and _pages581["exception"][0]["labelHtml"] == "<mark>例外</mark>処理"
+          and [m["key"] for m in _pages581["errorMsg"]] == ["error_codes"]
+          and 'class="search-hit" href="#SPEC-AUTH-002/rules"' in _pages581["menu"]
+          and '<span class="hit-section">業務ルール</span>' in _pages581["menu"]
+          and "<mark>locked_until</mark>" in _pages581["menu"]
+          and "fields" in [m["key"] for m in _pages581["fieldName"]]
+          and "fields" in [m["key"] for m in _pages581["columnName"]]
+          and [(m["key"], m["label"]) for m in _pages581["summary"]] == [("", "要約")]
+          and [(m["key"], m["label"]) for m in _pages581["hidden"]] == [("", "項目全体")]
+          and "calendar_ref" not in [m["key"] for m in _pages581["calendarDate"]]
+          and any(m["key"] == "log_events" and "<mark>対象</mark>" in m["excerpt"]
+                  for m in _pages581["audit"])
+          and "participants" in [m["key"] for m in _pages581["role"]]
+          and "participants" not in [m["key"] for m in _pages581["roleWrong"]]
+          and any("<mark>必須</mark>：" in m["excerpt"]
+                  for m in _pages581["columnName"])
+          and "log_events" in [m["key"] for m in _pages581["auditCol"]]
+          and any(m["key"] == "log_events"
+                  and "<mark>ユーザーID、日時</mark>" in m["excerpt"]
+                  for m in _pages581["logFields"])
+          and "error_codes" in [m["key"] for m in _pages581["httpCol"]]
+          and "_relations" in [m["key"] for m in _pages581["downstream"]]
+          and "_relations" not in [m["key"] for m in _pages581["downstreamWrong"]]
+          and "_diagram" in [m["key"] for m in _pages581["diagramLabel"]]
+          and "calendar_ref" in [m["key"] for m in _pages581["calendarDisplay"]]
+          and "_diagram" in [m["key"] for m in _pages581["diagramEntity"]]
+          and "layout" in [m["key"] for m in _pages581["layoutLabel"]]
+          and "layout" in [m["key"] for m in _pages581["layoutTspan"]]
+          and '<details class="hit-more"><summary>ほか' in _pages581["menuLock"]
+          and 'href="#SPEC-AUTH-002/rules"' in _pages581["menuLock"],
+          str(_pages581["locked"]) + str(_pages581["exception"])
+          + str(_pages581["fieldName"]) + str(_pages581["summary"]))
+
+
+# 257. Issue #582: on a phone width the viewing HTML reads
+# instead of merely scrolling. The card padding shrinks,
+# explanation-heavy tables (log/metric events, errors, steps)
+# stack one row at a time with the column name above each cell,
+# comparison tables (permission matrix, data definitions,
+# traceability) stay tables and show a sideways-scroll hint
+# only while they actually overflow, and diagrams and figures
+# carry an enlarge control that keeps a readable width.
+_h582 = (BLD / "build_html.py").read_text(encoding="utf-8")
+check("582 mobile card padding and stacked-table CSS",
+      ".card{padding:16px 14px}" in _h582
+      and "main{padding:12px 8px 40px; width:100%}" in _h582
+      and "table.table-stack > tbody > tr > td::before{content:attr(data-label)" in _h582
+      and "table.table-stack > thead{display:none}" in _h582
+      and ".table-scroll-hint.show{display:block}" in _h582
+      and ".diagram-zoom { display:none;" in _h582
+      and ".diagram-zoom{display:block}" in _h582
+      and "min-width:max(760px, var(--diagram-w, 0px))" in _h582
+      and "min-width:max(900px, var(--graph-w, 900px)) !important" in _h582
+      and "--graph-w:${W}px" in _h582
+      and "overflow-wrap:anywhere" in _h582
+      and 'addEventListener("toggle", enhanceTables, true)' in _h582
+      and "table.table-stack { display:table; }" in _h582
+      and ".diagram-zoom, .table-scroll-hint { display:none !important; }" in _h582)
+
+_node582 = shutil.which("node")
+_harness582 = tmp / "html-mobile582-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness582.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+const hint = () => ({shown: null,
+  classList: {contains: c => c === "table-scroll-hint",
+    toggle(c, force) { this.owner.shown = force; return force; }}});
+const hint1 = hint(), hint2 = hint();
+hint1.classList.owner = hint1; hint2.classList.owner = hint2;
+const wraps = [
+  {scrollWidth: 600, clientWidth: 320, previousElementSibling: hint1},
+  {scrollWidth: 300, clientWidth: 320, previousElementSibling: hint2},
+  {scrollWidth: 600, clientWidth: 320, previousElementSibling: null}];
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: sel => sel.includes("table-wrap") ? wraps : [],
+  querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+const handlers = {};
+global.addEventListener = (name, fn) => { handlers[name] = fn; };
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({"
+  + "spec: itemPage(byId['SPEC-AUTH-002']),"
+  + "perm: itemPage(byId['PERM-AUTH-001']),"
+  + "data: itemPage(byId['DATA-AUTH-001']),"
+  + "state: itemPage(byId['STATE-AUTH-001']),"
+  + "logs: registryPage('logs'),"
+  + "params: registryPage('params'),"
+  + "matrix: matrixPage(),"
+  + "kinds: [tableKind('matrix', ['target','role','effect','conditions']),"
+  + " tableKind('fields', ['name','description']),"
+  + " tableKind('exceptions', ['code','message']),"
+  + " tableKind('steps', ['action','expected']),"
+  + " tableKind('tech_stack', ['category','name','version']),"
+  + " tableKind('transitions', ['from','to','trigger']),"
+  + " tableKind('channels', ['name','platform','recovery'])],"
+  + "searchZoom: searchMatches(byId['STATE-AUTH-001'], '拡大して見る'),"
+  + "hints: (() => { const first = [hint1.shown, hint2.shown];"
+  + " wraps[0].scrollWidth = 320; wraps[1].scrollWidth = 640;"
+  + " enhanceTables(); return [first, [hint1.shown, hint2.shown]]; })(),"
+  + "zoom: (() => { const block = {expanded: false,"
+  + "   classList: {toggle() { block.expanded = !block.expanded;"
+  + "     return block.expanded; }}};"
+  + " const button = {textContent: '拡大して見る', attrs: {},"
+  + "   classList: {contains: c => c === 'diagram-zoom'},"
+  + "   setAttribute(k, v) { this.attrs[k] = v; },"
+  + "   closest: sel => sel.includes('diagram-zoom') ? button : block};"
+  + " const target = {closest: sel =>"
+  + "   sel.includes('diagram-zoom') ? button : null};"
+  + " handlers.click({button: 0, target});"
+  + " const on = [block.expanded, button.textContent,"
+  + "   button.attrs['aria-expanded']];"
+  + " handlers.click({button: 0, target});"
+  + " return [on, [block.expanded, button.textContent,"
+  + "   button.attrs['aria-expanded']]]; })()})"));
+""", encoding="utf-8")
+
+def _render582(specs_dir):
+    if not _node582:
+        return None
+    r = run(BLD / "build_html.py", specs_dir)
+    page = specs_dir / "html/index.html"
+    if r.returncode != 0 or not page.is_file():
+        return None
+    r = subprocess.run([_node582, str(_harness582), str(page)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  node render failed:", r.stderr[-300:])
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+_c582 = tmp / "html-mobile582"
+shutil.copytree(EXAMPLE, _c582, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages582 = _render582(_c582 / "specs")
+if _pages582 is None:
+    check("582 mobile tables and diagram zoom (node unavailable, structural only)",
+          _node582 is None and "function tableKind" in _h582
+          and "function enhanceTables" in _h582
+          and "拡大して見る" in _h582)
+else:
+    _log582 = re.search(r'<section data-section="log_events">.*?</section>',
+                        _pages582["spec"], re.S)
+    _log582 = _log582.group(0) if _log582 else ""
+    check("582 explanation tables stack, comparison tables scroll with a hint",
+          '<table class="table-stack">' in _log582
+          and '<td data-label="説明">' in _log582
+          and "table-scroll-hint" not in _log582
+          and '<p class="table-scroll-hint">横にスクロールできます →</p>'
+              '<div class="table-wrap"><table class="table-compare">'
+              in _pages582["perm"]
+          and '<td data-label="ロール">' in _pages582["perm"]
+          and "table-stack" not in _pages582["perm"]
+          and '<table class="table-compare">' in _pages582["data"]
+          and "table-stack" not in _pages582["data"]
+          and '<table class="table-stack">' in _pages582["logs"]
+          and '<table class="table-compare">' in _pages582["params"]
+          and '<table class="table-compare">' in _pages582["matrix"]
+          and _pages582["kinds"] == ["table-compare", "table-compare",
+                                     "table-stack", "table-stack",
+                                     "", "table-compare", "table-stack"],
+          _log582[:300] + str(_pages582["kinds"]))
+    check("582 diagrams enlarge in place and the hint follows overflow",
+          '<div class="figure-block"><button type="button" '
+          'class="diagram-zoom" aria-expanded="false">拡大して見る</button>'
+          '<div class="diagram">' in _pages582["state"]
+          and 'class="diagram-zoom"' in _pages582["matrix"]
+          and _pages582["searchZoom"] == []
+          and _pages582["hints"] == [[True, False], [False, True]]
+          and _pages582["zoom"] == [[True, "元の大きさに戻す", "true"],
+                                    [False, "拡大して見る", "false"]],
+          str(_pages582["hints"]) + str(_pages582["zoom"]))
+
+
+# 258. Issue #583: purpose-based reading starts. A project may
+# list up to five {label, target} entrances in project.yaml; they
+# appear at the top of the generated index and the browsing HTML
+# home, linking to existing items. Without the setting nothing
+# changes, and a target that does not exist (or a duplicate, an
+# empty label, more than five) fails validation and generation
+# instead of leaving a dead link at the entrance.
+_idx583 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+check("583 reading starts in the example index",
+      "## 読み始め" in _idx583
+      and "| ログインの振る舞いを知る | [ログイン処理の振る舞い（SPEC-AUTH-001）](specifications/common/auth/SPEC-AUTH-001.md) |" in _idx583
+      and "| APIを接続する | [ログインAPI（IF-AUTH-001）](interfaces/IF-AUTH-001.md) |" in _idx583
+      and "| 障害時の対応を確認する | [認証DBのポイントインタイム復元（OPS-AUTH-001）](operations/auth/OPS-AUTH-001.md) |" in _idx583
+      and _idx583.index("## 読み始め") < _idx583.index("## プロジェクト共通"))
+
+def _proj583(root, transform):
+    p = root / "specs/yaml/_project/project.yaml"
+    p.write_text(transform(p.read_text(encoding="utf-8")), encoding="utf-8")
+
+_rs583 = """reading_start:
+  - { label: ログインの振る舞いを知る, target: SPEC-AUTH-001 }
+  - { label: APIを接続する, target: IF-AUTH-001 }
+  - { label: 障害時の対応を確認する, target: OPS-AUTH-001 }
+"""
+_c583 = tmp / "reading583"
+shutil.copytree(EXAMPLE, _c583, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_proj583(_c583, lambda t: t.replace(_rs583, ""))
+_r583 = run(BLD / "build.py", _c583 / "specs")
+check("583 no reading_start keeps the old index",
+      _r583.returncode == 0
+      and "読み始め" not in (_c583 / "specs/markdown/index.md").read_text(encoding="utf-8"),
+      _r583.stdout[-200:] + _r583.stderr[-200:])
+
+_node583 = shutil.which("node")
+_harness583 = tmp / "html-home583-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness583.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({home: homePage()})"));
+""", encoding="utf-8")
+
+def _home583(specs_dir):
+    if not _node583:
+        return None
+    r = run(BLD / "build_html.py", specs_dir)
+    page = specs_dir / "html/index.html"
+    if r.returncode != 0 or not page.is_file():
+        return None
+    r = subprocess.run([_node583, str(_harness583), str(page)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  node render failed:", r.stderr[-300:])
+        return None
+    try:
+        return json.loads(r.stdout)["home"]
+    except ValueError:
+        return None
+
+_h583 = _home583(_c583 / "specs")
+_e583 = tmp / "reading583-example"
+shutil.copytree(EXAMPLE, _e583, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_he583 = _home583(_e583 / "specs")
+if _h583 is None or _he583 is None:
+    check("583 reading starts on the HTML home (node unavailable, structural only)",
+          _node583 is None
+          and "読み始め" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+else:
+    check("583 reading starts on the HTML home only when set",
+          "読み始め" not in _h583
+          and ">読み始め</h3>" in _he583
+          and '<a class="tile" href="#SPEC-AUTH-001"><div class="t">ログインの振る舞いを知る</div>' in _he583
+          and '<a class="tile" href="#IF-AUTH-001"><div class="t">APIを接続する</div>' in _he583
+          and '<a class="tile" href="#OPS-AUTH-001"><div class="t">障害時の対応を確認する</div>' in _he583
+          and _he583.index("読み始め") < _he583.index("要件（"),
+          _he583[:300])
+
+_b583 = tmp / "reading583-broken"
+shutil.copytree(EXAMPLE, _b583, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_proj583(_b583, lambda t: t.replace("target: OPS-AUTH-001", "target: OPS-AUTH-999"))
+_rv583 = run(VAL / "validate.py", _b583 / "specs")
+_rb583 = run(BLD / "build.py", _b583 / "specs")
+_rh583 = run(BLD / "build_html.py", _b583 / "specs")
+check("583 missing target fails validate, build and build_html",
+      _rv583.returncode == 1 and "reading_start[2] target 'OPS-AUTH-999' does not exist" in _rv583.stdout
+      and _rb583.returncode == 1 and "OPS-AUTH-999" in _rb583.stdout + _rb583.stderr
+      and _rh583.returncode == 1 and "OPS-AUTH-999" in _rh583.stdout + _rh583.stderr,
+      (_rv583.stdout + _rb583.stdout + _rh583.stdout)[-300:])
+
+def _validate583(name, transform, needle):
+    c = tmp / name
+    shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _proj583(c, transform)
+    r = run(VAL / "validate.py", c / "specs")
+    return r.returncode == 1 and needle in r.stdout, r.stdout[-200:]
+
+_ok583, _d583 = _validate583(
+    "reading583-dup",
+    lambda t: t.replace("target: IF-AUTH-001", "target: SPEC-AUTH-001"),
+    "reading_start has a duplicate entry for SPEC-AUTH-001")
+_ok583b, _d583b = _validate583(
+    "reading583-many",
+    lambda t: t.replace(
+        "  - { label: 障害時の対応を確認する, target: OPS-AUTH-001 }\n",
+        "  - { label: 障害時の対応を確認する, target: OPS-AUTH-001 }\n"
+        "  - { label: 要件を読む, target: REQ-AUTH-001 }\n"
+        "  - { label: 状態を見る, target: STATE-AUTH-001 }\n"
+        "  - { label: 設計を見る, target: DES-AUTH-001 }\n"),
+    "reading_start has 6 entries")
+_ok583c, _d583c = _validate583(
+    "reading583-label",
+    lambda t: t.replace("label: APIを接続する", "label: ''"),
+    "reading_start[1] label must be a non-empty string")
+check("583 duplicate, over-five and empty-label entries fail validation",
+      _ok583 and _ok583b and _ok583c, _d583 + _d583b + _d583c)
+
+# 259. Issue #584: procedures are numbered and conditional
+# behaviour reads as a decision table. Steps tables (operation
+# restore procedures, test steps) lead with a 番号 column in both
+# the generated Markdown and the viewing HTML, so a step can be
+# followed and named ("手順3") while it runs; on a phone the
+# stacked HTML table reads 番号 -> 行うこと -> 確認すること.
+# A specification's examples are headed 判断表（具体例） with the
+# given/when/then rows lining conditions up against results,
+# boundary rows included; the generator never invents rows, so
+# the sample's missing boundary (lock expiry) was added to the
+# source, derived from its own rules.
+_ops584 = (EXAMPLE / "specs/markdown/operations/auth/OPS-AUTH-001.md").read_text(encoding="utf-8")
+_test584 = (EXAMPLE / "specs/markdown/tests/auth/TEST-AUTH-001.md").read_text(encoding="utf-8")
+_spec584 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+_spec584b = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+check("584 steps are numbered in the generated Markdown",
+      "| 番号 | 行うこと | 確認すること |" in _ops584
+      and "| 1 | 復元点を選択する |" in _ops584
+      and "| 4 | 本番の向き先を復元したDBへ切り替える |" in _ops584
+      and "| 番号 | 行うこと | 期待結果 |" in _test584
+      and "| 1 | 正しいパスワードでログイン | result=ok |" in _test584
+      and "| 2 | 誤ったパスワードでログイン |" in _test584)
+check("584 specification examples are a decision table with boundaries",
+      "## 判断表（具体例）\n| 前提 | 操作 | 結果 |" in _spec584
+      and "| 失敗回数=4 | 再度失敗 | 失敗回数=5 となりロック開始 |" in _spec584
+      and "| ロック中 | 正しいパスワードでログイン | AUTH_LOCKED |" in _spec584
+      and "| ロック期限到達 | 自動解除が実行される | 失敗回数が0に戻る |" in _spec584
+      and "## 判断表（具体例）" in _spec584b
+      and "\n## 例\n" not in _spec584 and "\n## 例\n" not in _spec584b)
+
+_c584 = tmp / "steps584-action-only"
+shutil.copytree(EXAMPLE, _c584, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_ops584y = _c584 / "specs/yaml/operations/auth/OPS-AUTH-001.yaml"
+_ops584y.write_text(re.sub(r", confirm: [^}]+ \}", " }",
+                           _ops584y.read_text(encoding="utf-8")),
+                    encoding="utf-8")
+_r584 = run(BLD / "build.py", _c584 / "specs", "--no-html")
+_ops584m = (_c584 / "specs/markdown/operations/auth/OPS-AUTH-001.md").read_text(encoding="utf-8") \
+    if _r584.returncode == 0 else ""
+check("584 action-only steps still table with numbers",
+      _r584.returncode == 0
+      and "| 番号 | 行うこと |" in _ops584m
+      and "| 1 | 復元点を選択する |" in _ops584m
+      and "確認すること" not in _ops584m,
+      (_r584.stdout + _r584.stderr)[-300:])
+
+# mixed rows (some with, some without expected/confirm) table too,
+# so validate must not warn that they fall back to bullets
+_m584 = tmp / "steps584-mixed"
+shutil.copytree(EXAMPLE, _m584, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_t584y = _m584 / "specs/yaml/tests/auth/TEST-AUTH-001.yaml"
+_t584y.write_text(_t584y.read_text(encoding="utf-8").replace(
+    "- { action: 誤ったパスワードでログイン, expected: AUTH_FAILED、失敗回数が1増える }",
+    "- { action: 誤ったパスワードでログイン }"), encoding="utf-8")
+_rv584 = run(VAL / "validate.py", _m584 / "specs")
+_rb584 = run(BLD / "build.py", _m584 / "specs", "--no-html")
+_t584m = (_m584 / "specs/markdown/tests/auth/TEST-AUTH-001.md").read_text(encoding="utf-8") \
+    if _rb584.returncode == 0 else ""
+check("584 mixed steps table numbered without a validate warning",
+      "row(s) without expected or confirm" not in _rv584.stdout
+      and _rb584.returncode == 0
+      and "| 2 | 誤ったパスワードでログイン |  |" in _t584m,
+      (_rv584.stdout + _rb584.stdout)[-300:])
+
+_node584 = shutil.which("node")
+_harness584 = tmp / "html-steps584-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness584.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({"
+  + "ops: itemPage(byId['OPS-AUTH-001']),"
+  + "test: itemPage(byId['TEST-AUTH-001']),"
+  + "spec: itemPage(byId['SPEC-AUTH-002']),"
+  + "searchNumber: searchMatches(byId['OPS-AUTH-001'], '番号').map(x => x.key),"
+  + "searchDecision: searchMatches(byId['SPEC-AUTH-002'], '判断表').map(x => x.key)})"));
+""", encoding="utf-8")
+
+def _render584(specs_dir):
+    if not _node584:
+        return None
+    r = run(BLD / "build_html.py", specs_dir)
+    page = specs_dir / "html/index.html"
+    if r.returncode != 0 or not page.is_file():
+        return None
+    r = subprocess.run([_node584, str(_harness584), str(page)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  node render failed:", r.stderr[-300:])
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+_e584 = tmp / "steps584-example"
+shutil.copytree(EXAMPLE, _e584, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages584 = _render584(_e584 / "specs")
+if _pages584 is None:
+    check("584 numbered steps and decision table in HTML (node unavailable, structural only)",
+          _node584 is None
+          and 'data-label="番号"' in (BLD / "build_html.py").read_text(encoding="utf-8")
+          and "判断表（具体例）" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+else:
+    check("584 numbered steps and decision table in the viewing HTML",
+          "<th>番号</th>" in _pages584["ops"]
+          and '<td data-label="番号">1</td>' in _pages584["ops"]
+          and '<td data-label="番号">4</td>' in _pages584["ops"]
+          and '<td data-label="番号">2</td>' in _pages584["test"]
+          and "判断表（具体例）" in _pages584["spec"]
+          and "ロック期限到達" in _pages584["spec"]
+          and "失敗回数が0に戻る" in _pages584["spec"]
+          and _pages584["searchNumber"] == ["steps"]
+          and _pages584["searchDecision"] == ["examples"],
+          _pages584["ops"][:300] + str(_pages584["searchNumber"]))
+
+_ws584 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+_bk584 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
+check("584 author and build guidance cover numbering and decision tables",
+      "判断表（具体例）" in _ws584 and "判断の境界" in _ws584
+      and "推測で埋めず" in _ws584
+      and "番号列" in _bk584 and "判断表（具体例）" in _bk584
+      and "推測して行を埋めることはしない" in _bk584)
+
+
+# 260. Issue #585: a printed or copied item identifies itself.
+# Each generated Markdown item file and each viewing-HTML item
+# page opens with an identification line (project name, item
+# ID, version, updated date, status) in the body, not only in
+# the frontmatter or the collapsed basic information, and says
+# that it carries the current item only, not the whole spec
+# (in the HTML that scope note is print-only).
+_spec585 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+_gen585 = EXAMPLE / "specs/markdown"
+_items585 = [f for f in sorted(_gen585.rglob("*.md"))
+             if f != _gen585 / "index.md" and "_project" not in f.parts]
+check("585 identification line and scope note in generated Markdown",
+      "> 識別: サンプル認証システム｜ID: SPEC-AUTH-001｜版: 1.1｜更新日: 2026-11-21｜状態: 承認済み（approved）" in _spec585
+      and _spec585.index("> 識別:") < _spec585.index("[← 仕様目次へ戻る]")
+      and "\n>\n> 生成物につき編集禁止" in _spec585
+      and len(_items585) == 28
+      and all("> 識別: サンプル認証システム｜ID: " in f.read_text(encoding="utf-8")
+              and "> このファイルは現在の項目のみを載せており、全仕様ではない。" in f.read_text(encoding="utf-8")
+              for f in _items585)
+      and "> 識別:" not in (_gen585 / "index.md").read_text(encoding="utf-8")
+      and "> 識別:" not in (_gen585 / "_project/project.md").read_text(encoding="utf-8"))
+
+_c585 = tmp / "ident585-missing"
+shutil.copytree(EXAMPLE, _c585, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_p585 = _c585 / "specs/yaml/_project/project.yaml"
+_p585.write_text(_p585.read_text(encoding="utf-8").replace(
+    "title: サンプル認証システム", 'title: "検証|用 [A]"'), encoding="utf-8")
+_y585 = _c585 / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+_y585.write_text(re.sub(r"^(version|updated):.*\n", "",
+                        _y585.read_text(encoding="utf-8"), flags=re.M),
+                 encoding="utf-8")
+_r585 = run(BLD / "build.py", _c585 / "specs", "--no-validate", "--no-html")
+_m585 = (_c585 / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8") \
+    if _r585.returncode == 0 else ""
+_line585 = next((ln for ln in _m585.splitlines() if ln.startswith("> 識別:")), "")
+check("585 missing version and date are omitted, project name is escaped",
+      _r585.returncode == 0
+      and _line585 == r"> 識別: 検証\|用 \[A\]｜ID: SPEC-AUTH-001｜状態: 承認済み（approved）",
+      _line585 + (_r585.stdout + _r585.stderr)[-200:])
+
+_node585 = shutil.which("node")
+_harness585 = tmp / "html-ident585-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness585.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({"
+  + "spec: itemPage(byId['SPEC-AUTH-001']),"
+  + "req: itemPage(byId['REQ-AUTH-001']),"
+  + "top: homePage()})"));
+""", encoding="utf-8")
+
+_e585 = tmp / "ident585-example"
+shutil.copytree(EXAMPLE, _e585, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages585 = None
+_html585 = ""
+if _node585:
+    _rh585 = run(BLD / "build_html.py", _e585 / "specs")
+    _page585 = _e585 / "specs/html/index.html"
+    if _rh585.returncode == 0 and _page585.is_file():
+        _html585 = _page585.read_text(encoding="utf-8")
+        _rn585 = subprocess.run([_node585, str(_harness585), str(_page585)],
+                                capture_output=True, text=True)
+        if _rn585.returncode == 0:
+            try:
+                _pages585 = json.loads(_rn585.stdout)
+            except ValueError:
+                _pages585 = None
+        else:
+            print("  node render failed:", _rn585.stderr[-300:])
+if _pages585 is None:
+    check("585 identification line in HTML (node unavailable, structural only)",
+          _node585 is None
+          and "item-ident" in (BLD / "build_html.py").read_text(encoding="utf-8")
+          and "print-scope" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+else:
+    check("585 identification line and print-only scope note in the viewing HTML",
+          '<p class="item-ident">識別: サンプル認証システム｜ID: SPEC-AUTH-001｜版: 1.1｜更新日: 2026-11-21｜状態: 承認済み（approved）</p>' in _pages585["spec"]
+          and '<p class="item-ident">識別: サンプル認証システム｜ID: REQ-AUTH-001｜版: 1.0｜更新日: 2026-11-20｜状態: 承認済み（approved）</p>' in _pages585["req"]
+          and '<p class="print-scope">印刷対象は現在の項目のみで、全仕様ではありません。</p>' in _pages585["spec"]
+          and "item-ident" not in _pages585["top"]
+          and ".print-scope { display:none; }" in _html585
+          and ".print-scope { display:block;" in _html585,
+          _pages585["spec"][:400])
+
+_bk585 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
+_bc585 = (SKILLS / "tora-build/references/book-composition.md").read_text(encoding="utf-8")
+check("585 build guidance covers the identification line and print scope",
+      "識別行" in _bk585 and "印刷対象は現在の項目のみ" in _bk585
+      and "識別行" in _bc585 and "現在の項目のみ" in _bc585)
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

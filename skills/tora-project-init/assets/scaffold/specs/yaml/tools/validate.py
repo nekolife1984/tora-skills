@@ -136,6 +136,43 @@ if proj_file.exists():
                 if "reason" in entry and not isinstance(entry["reason"], str):
                     errors.append(f"project.yaml: applicability[{i}] reason must be a string")
 
+# reading_start: the optional purpose-based entry links shown at the
+# top of the generated index and the browsing HTML home (#583). The
+# project picks a few by hand; a target that does not exist would
+# strand the first reader, so it is an error here, not a dead link.
+READING_START_MAX = 5
+if proj_file.exists():
+    try:
+        proj = load_yaml(proj_file) or {}
+    except Exception:
+        proj = {}
+    if isinstance(proj, dict) and proj.get("reading_start") is not None:
+        rs = proj.get("reading_start")
+        if not isinstance(rs, list):
+            errors.append("project.yaml: reading_start must be a list of {label, target} entries")
+        else:
+            if len(rs) > READING_START_MAX:
+                errors.append(f"project.yaml: reading_start has {len(rs)} entries; keep it to at most {READING_START_MAX} so the entrance stays a short list")
+            seen_targets = []
+            for i, entry in enumerate(rs):
+                if not isinstance(entry, dict):
+                    errors.append(f"project.yaml: reading_start[{i}] must be a mapping with label and target")
+                    continue
+                label = entry.get("label")
+                if not isinstance(label, str) or not label.strip():
+                    errors.append(f"project.yaml: reading_start[{i}] label must be a non-empty string")
+                target = entry.get("target")
+                if not isinstance(target, str) or not target.strip():
+                    errors.append(f"project.yaml: reading_start[{i}] target must be an item id")
+                elif target not in items:
+                    errors.append(f"project.yaml: reading_start[{i}] target {target!r} does not exist")
+                elif target in seen_targets:
+                    errors.append(f"project.yaml: reading_start has a duplicate entry for {target}")
+                else:
+                    seen_targets.append(target)
+                    if items[target]["data"].get("status") == "deprecated":
+                        warnings.append(f"project.yaml: reading_start[{i}] target {target} is deprecated")
+
 # schema check (types with a dedicated schema file). Registry and
 # project schemas live in the same folder but are not item types:
 # their file names carry a registry- prefix (design would collide
@@ -821,6 +858,37 @@ for iid, it in items.items():
                 warnings.append(f"{iid}: matrix has no row for target {_target} and role {_role}; the permission is undefined")
 
 # coverage for approved items (Lv2 rule)
+# Test coverage is classified by the statuses of the downstream TEST
+# items, the same four-way判定 as checkup and the viewing HTML
+# (#578): an approved TEST exists (承認済みあり), only draft/review
+# TESTs exist (下書きのみ; review counts as draft here), only
+# deprecated TESTs exist (廃止済みのみ), or no TEST is connected at
+# all (TEST未接続). A deprecated TEST never counts as reached, and a
+# draft-only link is not presented as covered. These stay warnings,
+# so generation in the draft phase is not stopped.
+def test_coverage(iid):
+    statuses = set()
+    seen, stack = set(), [iid]
+    while stack:
+        cur = stack.pop()
+        for d in _link_list(items.get(cur, {}).get("data") or {}, "downstream"):
+            if not isinstance(d, str): continue
+            if d in seen: continue
+            seen.add(d); stack.append(d)
+            data = items.get(d, {}).get("data", {})
+            if data.get("type") == "test":
+                if data.get("status") == "approved":
+                    return "承認済みあり"
+                # A non-string status is a schema error reported
+                # elsewhere; count it as unapproved here instead of
+                # crashing on an unhashable value.
+                statuses.add(data.get("status") if isinstance(data.get("status"), str) else "draft")
+    if statuses - {"deprecated"}:
+        return "下書きのみ"
+    if statuses:
+        return "廃止済みのみ"
+    return "TEST未接続"
+
 def has_downstream_of_type(iid, t):
     seen, stack = set(), [iid]
     while stack:
@@ -848,10 +916,19 @@ for iid, it in items.items():
             warnings.append(f"{iid}: approved item depends on unapproved {_ref} (status: {items[_ref]['data'].get('status')}) via {_via}")
     if d.get("type") == "requirement" and not has_downstream_of_type(iid, "specification") and not has_downstream_of_type(iid, "screen"):
         warnings.append(f"{iid}: approved requirement has no downstream specification")
-    if d.get("type") in ("specification", "screen", "flow", "deployment") and not has_downstream_of_type(iid, "test"):
-        warnings.append(f"{iid}: approved specification has no downstream test (traceability gap)")
-    if d.get("type") == "operation" and d.get("verifiable", True) is not False and not has_downstream_of_type(iid, "test"):
-        warnings.append(f"{iid}: approved operation has no downstream test (traceability gap)")
+    _test_kind = None
+    if d.get("type") in ("specification", "screen", "flow", "deployment"):
+        _test_kind = "specification"
+    elif d.get("type") == "operation" and d.get("verifiable", True) is not False:
+        _test_kind = "operation"
+    if _test_kind is not None:
+        _coverage = test_coverage(iid)
+        if _coverage == "TEST未接続":
+            warnings.append(f"{iid}: approved {_test_kind} has no downstream test (test coverage: TEST未接続; traceability gap)")
+        elif _coverage == "廃止済みのみ":
+            warnings.append(f"{iid}: approved {_test_kind} has only deprecated downstream test(s) (test coverage: 廃止済みのみ; traceability gap)")
+        elif _coverage == "下書きのみ":
+            warnings.append(f"{iid}: approved {_test_kind} has only draft/review downstream test(s) (test coverage: 下書きのみ; traceability gap)")
 
 # source maps: a recorded decision for an intentional divergence must exist and be approved
 # shape drift and unknown fields: the schemas deliberately leave body
@@ -865,8 +942,10 @@ for iid, it in items.items():
 # schemas and the example project.
 _TABLE_FIELD_KEYS = {"name", "label", "type", "control", "required", "unique", "description", "default", "example", "format", "pattern", "length", "min_length", "max_length", "min", "max", "constraint", "validations", "rule", "values", "ref"}
 # (required keys, allowed keys, extra condition) — extra condition is
-# "" (none), "steps" (some row carries expected or confirm) or
-# "fields" (some row carries type or control), mirroring build.py.
+# "" (none), "steps" (procedure steps table numbered even without
+# expected/confirm, #584; action rows under any other field need
+# expected or confirm on every row) or "fields" (some row carries
+# type or control), mirroring build.py.
 _TABLE_SHAPES = [
     ({"target", "role", "effect"}, {"target", "role", "effect", "conditions"}, ""),
     ({"from", "to"}, {"from", "to", "trigger", "conditions", "actions"}, ""),
@@ -935,8 +1014,12 @@ for iid, it in items.items():
         keysets = [_row_keyset(r) for r in rows]
         def _full(req, allowed, extra):
             if extra == "steps":
-                # build.py requires expected or confirm on EVERY step
-                # row; a single row without either breaks the table.
+                # build.py tables the steps field numbered even when
+                # a row carries neither expected nor confirm (#584);
+                # action rows under any other field still need one
+                # of them on EVERY row to table.
+                if field == "steps":
+                    return all(req <= ks <= allowed for ks in keysets)
                 return all(req <= ks <= allowed and ("expected" in ks or "confirm" in ks) for ks in keysets)
             return _shape_extra_ok(extra, keysets) and all(req <= ks <= allowed for ks in keysets)
         if any(_full(req, allowed, extra) for req, allowed, extra in _TABLE_SHAPES):
@@ -949,7 +1032,7 @@ for iid, it in items.items():
                     offending = set().union(*(ks - allowed for ks in keysets))
                     if offending and (best is None or len(offending) < len(best[0])):
                         best = (offending, req)
-                    elif any("expected" not in ks and "confirm" not in ks for ks in keysets):
+                    elif field != "steps" and any("expected" not in ks and "confirm" not in ks for ks in keysets):
                         steps_gap = True
                 continue
             if not _shape_extra_ok(extra, keysets):

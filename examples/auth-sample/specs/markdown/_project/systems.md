@@ -2,6 +2,8 @@
 
 > 生成物につき編集禁止。正本は specs/yaml/_project/systems.yaml である。
 
+[← 仕様目次へ戻る](../index.md)
+
 ```mermaid
 flowchart TD
     n1["ログイン画面（フロントエンド）（auth-web）"]
@@ -12,5 +14,5 @@ flowchart TD
 
 | システムID | 名称 | 説明 | 提供組織 | 責任部署 | 窓口 | 利用状態 | 契約・SLA参照 | 関係するインターフェース |
 |---|---|---|---|---|---|---|---|---|
-| auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |
-| auth-api | 認証API（バックエンド） | ログインの判定とアカウントロックを扱う | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |
+| <a id="auth-web"></a>auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |
+| <a id="auth-api"></a>auth-api | 認証API（バックエンド） | ログインの判定とアカウントロックを扱う | 自社 | 開発チーム | 開発チームの問い合わせ窓口 | 利用中 |  | [ログインAPI（IF-AUTH-001）](../interfaces/IF-AUTH-001.md) |

@@ -2,6 +2,8 @@
 
 > 生成物につき編集禁止。正本は specs/yaml の画面仕様（SCR）である。
 
+[← 仕様目次へ戻る](../index.md)
+
 ```mermaid
 flowchart TD
     n1["ログイン画面（SCR-AUTH-001）"]

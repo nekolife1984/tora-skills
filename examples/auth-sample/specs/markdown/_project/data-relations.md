@@ -2,6 +2,8 @@
 
 > 生成物につき編集禁止。正本は specs/yaml のデータ項目（DATA）である。
 
+[← 仕様目次へ戻る](../index.md)
+
 ```mermaid
 flowchart TD
     n1["ログイン試行（論理）（DATA-AUTH-001）"]

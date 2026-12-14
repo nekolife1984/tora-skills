@@ -13,6 +13,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -63,6 +64,11 @@ applicability:
   - { type: DEC, decision: apply }
   - { type: TEST, decision: apply }
   - { type: POL, decision: apply }
+# reading_start: 目的別の読み始め（任意、最大5件）。生成目次と閲覧HTMLの
+# トップに、目的（label）から項目（target のID）への入口リンクとして出る。
+# 初めて読む人が入口で迷わないよう、必要なプロジェクトだけ指定する。
+# reading_start:
+#   - { label: <目的、例: ログインの振る舞いを知る>, target: <項目ID> }
 # implementation (optional, used by tora-implement)
 # code_dir: .
 # test_command: ""
@@ -95,7 +101,7 @@ def main() -> None:
     root = pathlib.Path(args.project)
     name = args.name or root.name
     skill_dir = pathlib.Path(__file__).resolve().parents[1]
-    scaffold = skill_dir / "assets" / "scaffold"
+    scaffold = skill_dir / "assets" / "scaffold" / "specs" / "yaml"
 
     # starter policy selection is fully validated and transformed before
     # anything is placed, so a bad argument leaves no partial project behind
@@ -122,7 +128,6 @@ def main() -> None:
             raise SystemExit("--approved-by must be a plain name (no newline, no ': ', no trailing ':')")
         import base64
         import datetime
-        import hashlib
         import yaml
         today = datetime.date.today().isoformat()
         # Approval hash (#560): starter policies are deployed as
@@ -206,10 +211,42 @@ def main() -> None:
     for filename, content in REGISTRY_FILES.items():
         place(project / filename, content=content)
 
-    for folder, pattern in (("_schemas", "*.json"), ("_templates", "*.yaml"), ("tools", "*.py")):
-        for template in sorted((scaffold / "specs" / "yaml" / folder).glob(pattern)):
-            place(source / folder / template.name, src=template)
-    place(source / "tools" / "requirements.txt", content="PyYAML>=6.0\njsonschema>=4.0\n")
+    distribution = [path.relative_to(scaffold)
+                    for pattern in ("_schemas/*.json", "_templates/*.yaml", "tools/*.py", "tools/requirements.txt")
+                    for path in sorted(scaffold.glob(pattern)) if path.is_file()]
+    for rel in distribution:
+        place(source / rel, src=scaffold / rel)
+
+    manifest = source / "tools" / "tora-distribution.json"
+    manifest_label = str(manifest.relative_to(root))
+    if manifest.exists() or manifest.is_symlink():
+        skipped.append(manifest_label)
+    else:
+        files = {}
+        unrecorded = []
+        for rel in distribution:
+            content = (scaffold / rel).read_bytes()
+            deployed = source / rel
+            try:
+                matches = deployed.is_file() and deployed.read_bytes() == content
+            except OSError:
+                # 読めない既存ファイルは配布元との一致を確認できない。
+                matches = False
+            if matches:
+                files[rel.as_posix()] = "sha256:" + hashlib.sha256(content).hexdigest()
+            else:
+                # 配布対象であることだけを記録し、配布時の内容が不明な
+                # ファイルとして更新対象から外す（削除されても復元しない）。
+                unrecorded.append(rel.as_posix())
+        version = (skill_dir / "assets" / "VERSION").read_text(encoding="utf-8").strip()
+        record = {"format": 1, "version": version, "files": files, "unrecorded": sorted(unrecorded)}
+        try:
+            with manifest.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+        except FileExistsError:
+            skipped.append(manifest_label)
+        else:
+            created.append(manifest_label)
 
     for pid, text in starter_texts.items():
         place(source / "policies" / available[pid].name, content=text)
