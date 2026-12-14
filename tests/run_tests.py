@@ -2580,7 +2580,7 @@ try:
 
     # 141. requirement-stage direction check (issue 349): creating specs
     # pauses after the REQ items, validates and generates, and asks the
-    # user to confirm the direction with the generated Markdown. The
+    # user to confirm the direction with the generated material. The
     # check is not an approval: REQ stays draft and the single approval
     # at the end is unchanged.
     ask141 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
@@ -2589,8 +2589,8 @@ try:
     ok2 = "この確認は承認ではない" in sec141 and "draft のまま" in sec141 and "承認の記録は付けない" in sec141
     ok3 = "### 8. 承認を依頼する（必須）" in ask141 and "### 9. 報告する" in ask141
     cf141 = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
-    ok4 = "方向性の確認" in section(cf141, "## 新規作成") and "機械生成された Markdown" in section(cf141, "## 新規作成") and "この確認は承認ではなく" in section(cf141, "## 新規作成")
-    ok5 = "方向性の確認" in section(cf141, "## 機能追加") and "機械生成された Markdown" in section(cf141, "## 機能追加") and "この確認は承認ではなく" in section(cf141, "## 機能追加")
+    ok4 = "方向性の確認" in section(cf141, "## 新規作成") and "閲覧HTMLの要件項目を基本として案内し" in section(cf141, "## 新規作成") and "この確認は承認ではなく" in section(cf141, "## 新規作成")
+    ok5 = "方向性の確認" in section(cf141, "## 機能追加") and "閲覧HTMLの要件項目を基本として案内し" in section(cf141, "## 機能追加") and "この確認は承認ではなく" in section(cf141, "## 機能追加")
     hb141 = (SKILLS / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
     ok6 = "要件の方向性確認を求める場合は、承認依頼とは分けて案内する" in hb141 and "確認は承認ではなく" in hb141
     cl141 = (SKILLS / "tora-author" / "references" / "clarify.md").read_text(encoding="utf-8")
@@ -2692,7 +2692,7 @@ try:
     ok5 = "プロジェクト概要ポスター" in sec146 and "下流の項目の内容は使わない" in sec146 and "overview_image" in sec146
     cf146 = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
     ok6 = "プロジェクト概要ポスター" in section(cf146, "## 新規作成") and "プロジェクト概要ポスター" in section(cf146, "## 機能追加") \
-        and "材料は要件とプロジェクト概要だけとする" in section(cf146, "## 機能追加")
+        and "材料は要件とプロジェクト概要（修正案がある場合はその内容）だけとする" in section(cf146, "## 機能追加")
     check("overview poster asset 360", ok1 and ok2 and ok3 and ok4 and ok5 and ok6)
 
     # 147. project description refresh at the direction check (issue 362):
@@ -4356,33 +4356,34 @@ if True:
     ok3 = _bld194.count('"PYTHONUTF8": "1"') == 3 and _fin194.count('"PYTHONUTF8": "1"') == 1
     check("utf-8 explicit 475: stdio and child processes are UTF-8", ok1 and ok2 and ok3, f"{ok1} {ok2} {ok3}")
 
-# 195. confirmations present the generated Markdown 493: every
+# 195. confirmations present the generated material 493: every
 # user confirmation about the specifications (the direction
 # check after drafting requirements, the approval request, and
 # the handback guidance) guides the user to the generated
-# Markdown version; the YAML source itself and a chat summary
+# generated version (HTML item page or Markdown, #610); the
+# YAML source itself and a chat summary
 # alone never serve as the confirmation material.
 if True:
     ask195 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
     sec195 = section(ask195, "### 4. 要件の方向性を確認する")
-    ok1 = "項目ファイルをユーザーへ案内して、方向性の確認を求める" in sec195 \
+    ok1 = "生成された要件の項目をユーザーへ案内して、方向性の確認を求める" in sec195 \
         and "YAML 正本そのものや要約だけで済ませない" in sec195
     sec195b = section(ask195, "### 8. 承認を依頼する")
     ok2 = "該当部分を案内して伝える" in sec195b
     cf195 = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
-    ok3 = "Markdown を案内して、ユーザーへ方向性の確認を求める" in section(cf195, "## 新規作成") \
-        and "Markdown を案内して、ユーザーへ方向性の確認を求める" in section(cf195, "## 機能追加")
+    ok3 = "閲覧HTMLの要件項目を基本として案内し" in section(cf195, "## 新規作成") \
+        and "閲覧HTMLの要件項目を基本として案内し" in section(cf195, "## 機能追加")
     hb195 = (SKILLS / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
-    ok4 = "該当部分を案内して示す" in hb195 and "生成された Markdown の要件ページを案内する" in hb195
+    ok4 = "該当部分を案内して示す" in hb195 and "閲覧HTMLの要件項目を基本として案内し" in hb195
     # review M1/P1/P2: change proposals and open-question
     # resolution are confirmation surfaces too, and the poster is
-    # auxiliary to the Markdown confirmation.
+    # auxiliary to the generated-material confirmation.
     cp195 = (SKILLS / "tora-router" / "references" / "change-proposal.md").read_text(encoding="utf-8")
     ok5 = "変更提案のページ" in cp195 and "案内し、要約だけで承認を求めない" in cp195
     roq195 = (SKILLS / "tora-author" / "references" / "resolve-open-questions.md").read_text(encoding="utf-8")
     ok6 = "未決事項の一覧（`_project/open-questions.md`）を案内する" in roq195
-    ok7 = "確認そのものは生成された Markdown で行う" in sec195
-    check("confirmations present the generated Markdown 493", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
+    ok7 = "確認そのものは閲覧HTMLの該当項目か生成された Markdown で行う" in sec195
+    check("confirmations present the generated material 493", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7}")
 
 # 196. all-plain rules warning 496: the writing guide makes the
 # author try the five EARS patterns first (plain is the fallback
@@ -5254,7 +5255,7 @@ def windows_asset_path563(path, *args):
     return pathlib.PureWindowsPath(*relative.parts) if path == asset563 else relative
 
 with patch.object(pathlib.Path, "relative_to", windows_asset_path563):
-    _, _, _, assets563 = collect563(source563)
+    _, _, _, assets563, _, _ = collect563(source563)
 check("563 HTML assets use slash keys on Windows", assets563 == {"assets/figure.svg": svg563})
 
 r = run(VAL / "suspect.py", specs563, "clear", "SPEC-A-001", "--from", "REQ-A-001")
@@ -7293,6 +7294,1098 @@ _bc585 = (SKILLS / "tora-build/references/book-composition.md").read_text(encodi
 check("585 build guidance covers the identification line and print scope",
       "識別行" in _bk585 and "印刷対象は現在の項目のみ" in _bk585
       and "識別行" in _bc585 and "現在の項目のみ" in _bc585)
+
+# 261. Issue #596: parallel edges in the viewing-HTML diagrams
+# do not overlap. Edges between the same pair of nodes (either
+# direction, e.g. STATE-AUTH-001's 通常->ロック中 and its two
+# ロック中->通常 transitions) spread their bends and endpoints,
+# and repeated self loops stack at different sizes, so arrows
+# and labels stay readable.
+_node596 = shutil.which("node")
+_harness596 = tmp / "html-parallel596-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness596.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({"
+  + "state: itemPage(byId['STATE-AUTH-001']),"
+  + "parallel: graphSvg(['A', 'B'], ["
+  + "  {from: 0, to: 1, label: 'one'}, {from: 0, to: 1, label: 'two'},"
+  + "  {from: 1, to: 0, label: 'back'}]),"
+  + "loops: graphSvg(['A', 'B'], ["
+  + "  {from: 0, to: 0, label: 'loop1'}, {from: 0, to: 0, label: 'loop2'}]),"
+  + "loops4: graphSvg(['A', 'B', 'C', 'D'], ["
+  + "  {from: 0, to: 0, label: 'top1'}, {from: 0, to: 0, label: 'top2'}]),"
+  + "four: graphSvg(['A', 'B'], ["
+  + "  {from: 0, to: 1, label: 'a'}, {from: 1, to: 0, label: 'b'},"
+  + "  {from: 0, to: 1, label: 'c'}, {from: 1, to: 0, label: 'd'}]),"
+  + "diag: graphSvg(['A', 'B', 'C', 'D'], ["
+  + "  {from: 0, to: 1, label: 'a'}, {from: 1, to: 0, label: 'b'},"
+  + "  {from: 0, to: 1, label: 'c'}, {from: 1, to: 0, label: 'd'}]),"
+  + "vert: graphSvg(['A', 'B', 'C', 'D'], ["
+  + "  {from: 0, to: 2, label: 'アクセス成功'},"
+  + "  {from: 0, to: 2, label: '処理要求受信'}])"
+  + "})"));
+""", encoding="utf-8")
+
+_e596 = tmp / "parallel596-example"
+shutil.copytree(EXAMPLE, _e596, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages596 = None
+if _node596:
+    _rh596 = run(BLD / "build_html.py", _e596 / "specs")
+    _page596 = _e596 / "specs/html/index.html"
+    if _rh596.returncode == 0 and _page596.is_file():
+        _rn596 = subprocess.run([_node596, str(_harness596), str(_page596)],
+                                capture_output=True, text=True)
+        if _rn596.returncode == 0:
+            try:
+                _pages596 = json.loads(_rn596.stdout)
+            except ValueError:
+                _pages596 = None
+        else:
+            print("  node render failed:", _rn596.stderr[-300:])
+if _pages596 is None:
+    check("596 parallel edges separated (node unavailable, structural only)",
+          _node596 is None
+          and "pairCount" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+else:
+    def _paths596(page):
+        return re.findall(r'<path d="([^"]+)" fill="none" stroke="#e8762d"', page)
+    def _label_ys596(page, labels):
+        return [re.search(r'<text x="[\d.-]+" y="([\d.-]+)"[^>]*>' + re.escape(t) + r'</text>', page)
+                for t in labels]
+    _state_paths = _paths596(_pages596["state"])
+    _state_labels = _label_ys596(_pages596["state"],
+                                 ["ログイン失敗が上限に達した", "ロック時間が経過した",
+                                  "管理者がロックを解除した"])
+    _par_paths = _paths596(_pages596["parallel"])
+    _loop_paths = _paths596(_pages596["loops"])
+    _loop_labels = _label_ys596(_pages596["loops"], ["loop1", "loop2"])
+    _loop4_paths = _paths596(_pages596["loops4"])
+    _loop4_labels = _label_ys596(_pages596["loops4"], ["top1", "top2"])
+    _four_paths = _paths596(_pages596["four"])
+    _diag_paths = _paths596(_pages596["diag"])
+    _vert_labels = _label_ys596(_pages596["vert"],
+                                ["アクセス成功", "処理要求受信"])
+    def _endpoints596(paths):
+        pts = []
+        for p in paths:
+            nums = [float(v) for v in re.findall(r"-?[\d.]+", p)]
+            pts.append((nums[0], nums[1]))
+            pts.append((nums[-2], nums[-1]))
+        return pts
+    check("596 parallel and reverse edges and self loops do not overlap",
+          len(_state_paths) == 3 and len(set(_state_paths)) == 3
+          and all(m for m in _state_labels)
+          and len({m.group(1) for m in _state_labels}) == 3
+          # no label baseline within text height of the centre
+          # line y=95, so no arrow crosses its text
+          and all(abs(float(m.group(1)) - 95) > 7 for m in _state_labels)
+          # neighbouring labels keep a text height apart, so a
+          # parallel curve between them crosses neither
+          and min(abs(float(a.group(1)) - float(b.group(1)))
+                  for i, a in enumerate(_state_labels)
+                  for b in _state_labels[i + 1:]) > 20
+          and len(_par_paths) == 3 and len(set(_par_paths)) == 3
+          and len(_loop_paths) == 2 and len(set(_loop_paths)) == 2
+          and all(m for m in _loop_labels)
+          and _loop_labels[0].group(1) != _loop_labels[1].group(1)
+          # endpoints inside the viewBox (control points may
+          # legitimately sit outside it)
+          and all(x >= 0 and y >= 0
+                  for x, y in _endpoints596(_loop_paths + _loop4_paths))
+          and all(m and float(m.group(1)) >= 12 for m in _loop4_labels)
+          # four parallel edges: endpoints stay on the node boxes
+          # (centres y=95, half height 23)
+          and len(_four_paths) == 4 and len(set(_four_paths)) == 4
+          and all(72 <= y <= 118 for _, y in _endpoints596(_four_paths))
+          # diagonal parallel edges land on the node frames too
+          # (A centre (380,55), B centre (655,170), box 150x46)
+          and len(_diag_paths) == 4 and len(set(_diag_paths)) == 4
+          and all((304 <= x <= 456 and 31 <= y <= 79)
+                  or (579 <= x <= 731 and 146 <= y <= 194)
+                  for x, y in _endpoints596(_diag_paths))
+          # parallel vertical edges stagger their labels along
+          # the edge so long labels do not hide each other
+          and all(m for m in _vert_labels)
+          and abs(float(_vert_labels[0].group(1))
+                  - float(_vert_labels[1].group(1))) >= 18,
+          str(_state_paths) + str(_par_paths) + str(_loop_paths)
+          + str(_loop4_paths) + str(_four_paths) + str(_diag_paths))
+
+# 262. Issue #598: change proposals have pages in the viewing
+# HTML. The menu lists them with a count, the list page mirrors
+# the generated Markdown index, and each proposal's page shows
+# reason, reason kind, status, expiry, changes, what stays
+# unchanged and impact candidates, linking target items by
+# display name. No proposals means no menu entry; a proposal
+# file that does not parse is named, not fatal.
+_node598 = shutil.which("node")
+_harness598 = tmp / "html-changes598-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness598.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({"
+  + "menu: commonMenu(), list: changesPage(),"
+  + "detail: changePage(process.argv[3] || 'lock-policy-review'),"
+  + "missing: changePage('no-such-proposal'),"
+  + "routed: (() => { location.hash = '#_changes/lock-policy-review'; route();"
+  + " return els.main.innerHTML; })()})"));
+""", encoding="utf-8")
+
+def _render598(example_dir, stem=None):
+    if not _node598:
+        return None
+    _r = run(BLD / "build_html.py", example_dir / "specs")
+    _page = example_dir / "specs/html/index.html"
+    if _r.returncode != 0 or not _page.is_file():
+        return None
+    _rn = subprocess.run([_node598, str(_harness598), str(_page)]
+                         + ([stem] if stem else []),
+                         capture_output=True, text=True)
+    if _rn.returncode != 0:
+        print("  node render failed:", _rn.stderr[-300:])
+        return None
+    try:
+        return json.loads(_rn.stdout)
+    except ValueError:
+        return None
+
+_e598 = tmp / "changes598-example"
+shutil.copytree(EXAMPLE, _e598, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages598 = _render598(_e598)
+_e598b = tmp / "changes598-none"
+shutil.copytree(EXAMPLE, _e598b, ignore=shutil.ignore_patterns("__pycache__", "html"))
+for _p598 in (_e598b / "specs/yaml/_plans").glob("*.change.yaml"):
+    _p598.unlink()
+_pages598b = _render598(_e598b)
+_e598c = tmp / "changes598-broken"
+shutil.copytree(EXAMPLE, _e598c, ignore=shutil.ignore_patterns("__pycache__", "html"))
+(_e598c / "specs/yaml/_plans" / "broken.change.yaml").write_text(
+    "change: [unclosed\n", encoding="utf-8")
+(_e598c / "specs/yaml/_plans" / "waiver.change.yaml").write_text(
+    "change:\n  name: waiver\n  title: '期限付き<b>例外</b> & 提案'\n  status: approved\n"
+    "  created: 2026-12-01\n  reason: 例外を認める。\n"
+    "  reason_kind: environment_change\n  expires_at: 2027-03-31\n"
+    "changes:\n  - item: new:spec\n    kind: add\n    summary: |\n"
+    "      新規項目を追加する。\n      2行目の説明。\n"
+    "unchanged: [SPEC-AUTH-001, 文字列だけの説明, constructor]\n",
+    encoding="utf-8")
+(_e598c / "specs/yaml/_plans" / "datekey.change.yaml").write_text(
+    "change:\n  name: datekey\n  title: 日付キーの提案\n  status: proposed\n"
+    "  2026-01-01: 日付をキーにした行\n", encoding="utf-8")
+_pages598c = _render598(_e598c, "waiver")
+if _pages598 is None or _pages598b is None or _pages598c is None:
+    check("598 change proposal pages (node unavailable, structural only)",
+          _node598 is None
+          and "changesPage" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+else:
+    _d598 = _pages598["detail"]
+    check("598 change proposals listed and readable in the viewing HTML",
+          "変更提案（2件）" in _pages598["menu"]
+          and 'href="#_changes/lock-policy-review"' in _pages598["list"]
+          and "アカウントロックの閾値と時間の見直し" in _pages598["list"]
+          and "反映済み" in _pages598["list"]
+          and "運用で得た知見" in _d598
+          and "理由の種別" in _d598 and "<h3>理由</h3>" in _d598
+          and "変更内容" in _d598 and "変えないもの" in _d598
+          and "影響候補" in _d598 and "影響なし" in _d598 and "下流" in _d598
+          and 'href="#SPEC-AUTH-002"' in _d598
+          and "アカウントロックの振る舞い（SPEC-AUTH-002）" in _d598
+          and "変更提案の一覧へ戻る" in _d598
+          # an unknown stem falls back to the list, not a blank page
+          and "生成時点の変更提案は 2件" in _pages598["missing"]
+          # no proposals: no menu entry, and the list page still renders
+          and "変更提案（" not in _pages598b["menu"]
+          and "生成時点の変更提案は 0件" in _pages598b["list"]
+          # a broken proposal file is named; the rest still render,
+          # and expiry / reason kind / a new-item target show as text
+          and "読み込めなかった提案ファイル" in _pages598c["list"]
+          and "broken.change.yaml" in _pages598c["list"]
+          and "datekey.change.yaml" in _pages598c["list"]
+          and "期限付き&lt;b&gt;例外&lt;/b&gt; &amp; 提案" in _pages598c["list"]
+          and "<b>例外</b>" not in _pages598c["list"]
+          # the router itself lands on the proposal page
+          and "アカウントロックの閾値と時間の見直し" in _pages598["routed"]
+          and "変更提案の一覧へ戻る" in _pages598["routed"]
+          and "変更提案（3件）" in _pages598c["menu"],
+          _pages598["menu"][-200:] + _d598[:200])
+    _w598 = _pages598c["detail"]
+    check("598 expiry and new-item target render on the proposal page",
+          "期限" in _w598 and "2027-03-31" in _w598
+          and "環境変化" in _w598 and "承認済み" in _w598
+          and "new:spec" in _w598 and "追加" in _w598
+          and "2行目の説明。" in _w598 and "change-table" in _w598
+          and 'href="#SPEC-AUTH-001"' in _w598
+          and "文字列だけの説明" in _w598
+          and "<li>constructor</li>" in _w598,
+          _w598[:300])
+
+
+# 263. Issue #600: display labels and values read in Japanese
+# in both outputs. The project overview's applicability table
+# says 項目の種類 / 作るかどうか with 要件（REQ） / 作る instead
+# of 型 / 決定内容 / apply, the generated Markdown project page
+# carries the same table, and the viewing HTML shows status,
+# component, priority, category, kind, auth, effect and
+# automation values in Japanese, mirroring the Markdown labels.
+# IDs, registry keys and user-written values stay as written.
+_node600 = shutil.which("node")
+_harness600 = tmp / "html-japanese600-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness600.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;JSON.stringify({"
+  + "project: projectPage(), home: homePage(), matrix: matrixPage(),"
+  + "req: itemPage(byId['REQ-AUTH-001']),"
+  + "iface: itemPage(byId['IF-AUTH-001']),"
+  + "perm: itemPage(byId['PERM-AUTH-001']),"
+  + "test: itemPage(byId['TEST-AUTH-001']),"
+  + "dec: itemPage(byId['DEC-0001']),"
+  + "data: itemPage(byId['DATA-USER-001']),"
+  + "searchJa: searchMatches(byId['REQ-AUTH-001'], '承認済み').length,"
+  + "searchJa2: searchMatches(byId['REQ-AUTH-001'], '共通基盤').length,"
+  + "searchRaw: searchMatches(byId['REQ-AUTH-001'], 'approved').length})"));
+""", encoding="utf-8")
+
+_e600 = tmp / "japanese600-example"
+shutil.copytree(EXAMPLE, _e600, ignore=shutil.ignore_patterns("__pycache__", "html"))
+# Scoping cases (#600 review): skip/undecided with a reason, a
+# project-defined component name, a DEC whose decision prose is
+# exactly "apply", and a data field whose type is DATA.
+_proj600p = _e600 / "specs/yaml/_project/project.yaml"
+_proj600t = _proj600p.read_text(encoding="utf-8")
+_proj600t = _proj600t.replace(
+    "  - { type: SPEC, decision: apply }",
+    "  - { type: SPEC, decision: skip, reason: 画面仕様に集約する }")
+_proj600t = _proj600t.replace(
+    "  - { type: FLOW, decision: apply }",
+    "  - { type: FLOW, decision: undecided }")
+_proj600t = _proj600t.replace(
+    "components: [common, frontend, backend]",
+    "components: [{id: common, label: 旧共通名}, frontend, backend]")
+_proj600t += "\ncomponent_labels: {common: 共通基盤}\n"
+_proj600p.write_text(_proj600t, encoding="utf-8")
+_dec600p = _e600 / "specs/yaml/decisions/DEC-0001.yaml"
+_dec600p.write_text(_dec600p.read_text(encoding="utf-8").replace(
+    "decision: bcrypt を採用する", "decision: apply"), encoding="utf-8")
+_data600p = _e600 / "specs/yaml/data/logical/DATA-USER-001.yaml"
+_data600p.write_text(_data600p.read_text(encoding="utf-8").replace(
+    "type: string, required: true, unique: true",
+    "type: DATA, required: true, unique: true", 1).replace(
+    "type: integer", "type: state", 1), encoding="utf-8")
+_pages600 = None
+_md600 = ""
+_rb600 = run(BLD / "build.py", _e600 / "specs")
+_proj600 = _e600 / "specs/markdown/_project/project.md"
+if _proj600.is_file():
+    _md600 = _proj600.read_text(encoding="utf-8")
+if _node600:
+    _page600 = _e600 / "specs/html/index.html"
+    if _rb600.returncode == 0 and _page600.is_file():
+        _rn600 = subprocess.run([_node600, str(_harness600), str(_page600)],
+                                capture_output=True, text=True)
+        if _rn600.returncode == 0:
+            try:
+                _pages600 = json.loads(_rn600.stdout)
+            except ValueError:
+                _pages600 = None
+        else:
+            print("  node render failed:", _rn600.stderr[-300:])
+if _pages600 is None:
+    check("600 Japanese display labels (node unavailable, structural only)",
+          _node600 is None
+          and "VALUE_LABEL_JA" in (BLD / "build_html.py").read_text(encoding="utf-8")
+          and "| 要件（REQ） | 作る |" in _md600)
+else:
+    _p600 = _pages600["project"]
+    check("600 applicability and values read in Japanese in both outputs",
+          # viewing HTML project overview
+          "項目の種類" in _p600 and "作るかどうか" in _p600
+          and "要件（REQ）" in _p600 and ">作る<" in _p600
+          and "apply" not in _p600 and "決定内容" not in _p600
+          and "Web構成（web）" in _p600 and "再利用しない" in _p600
+          and "下書き" in _p600 and "共通基盤（common）" in _p600
+          and "旧共通名" not in _p600
+          # generated Markdown project page carries the same table
+          and "## 適用方針" in _md600
+          and "| 項目の種類 | 作るかどうか | 理由 |" in _md600
+          and "| 要件（REQ） | 作る |" in _md600
+          and "Web構成（web）" in _md600
+          and "下書き、レビュー中、承認済み、廃止" in _md600
+          and "- 共通基盤（common）" in _md600
+          and "- IDの再利用: 再利用しない" in _md600
+          # item pages, home tiles and the matrix: status and
+          # enum values in Japanese, codes kept where they are ids
+          and ">承認済み</span>" in _pages600["home"]
+          and ">approved</span>" not in _pages600["home"]
+          and ">承認済み</span>" in _pages600["matrix"]
+          and "優先度</dt><dd>必須</dd>" in _pages600["req"]
+          and "分類</dt><dd>機能</dd>" in _pages600["req"]
+          and "検証方法</dt><dd>テスト</dd>" in _pages600["req"]
+          and "認証なし" in _pages600["iface"]
+          and ">許可<" in _pages600["perm"] and ">禁止<" in _pages600["perm"]
+          and "allow" not in _pages600["perm"]
+          and "受け入れ" in _pages600["test"]
+          and "not_yet" not in _pages600["test"]
+          # scoping: skip/undecided with reason in both outputs,
+          # DEC prose and data types untouched, project component
+          # name honoured, Japanese display values searchable
+          and "| 機能仕様（SPEC） | 作らない | 画面仕様に集約する |" in _md600
+          and "| 業務フロー（FLOW） | 未定 |" in _md600
+          and "作らない" in _p600 and "未定" in _p600
+          and "画面仕様に集約する" in _p600
+          and "共通基盤（common）" in _p600
+          and "担当区分</dt><dd>共通基盤</dd>" in _pages600["req"]
+          and ">apply<" in _pages600["dec"]
+          and ">作る<" not in _pages600["dec"]
+          and ">DATA<" in _pages600["data"]
+          and "データ（論理）（DATA）" not in _pages600["data"]
+          and ">state<" in _pages600["data"]
+          and ">状態遷移<" not in _pages600["data"]
+          and _pages600["searchJa"] > 0 and _pages600["searchJa2"] > 0
+          and _pages600["searchRaw"] > 0,
+          _p600[:300] + _md600[:200])
+
+# 264. Issue #602: the semantic check judges at a finer grain.
+# A compound condition is decomposed and every part must hold,
+# a value is traced to its final use or output, failure
+# handling itself can fail and is checked part by part, a
+# related spec from another plan stays in scope, skipping
+# tests or builds does not skip the static check or the
+# independent review, and code review looks for captured
+# exceptions and held information that is never used.
+_sc602 = (SKILLS / "tora-implement/references/semantic-check.md").read_text(
+    encoding="utf-8")
+_si602 = (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8")
+_cr602 = (SKILLS / "tora-review/references/code-review.md").read_text(
+    encoding="utf-8")
+check("602 semantic-check criteria are concrete",
+      "それぞれを独立した判定条件に分解して列挙する" in _sc602
+      and "すべてを満たして初めて元の条件を充足とする" in _sc602
+      and "取得・生成・保持の有無だけで充足としない" in _sc602
+      and "最終的な利用・出力・副作用" in _sc602
+      and "異常処理そのものの失敗まで確認する" in _sc602
+      and "回復処理の失敗、後続処理の継続・中断" in _sc602
+      and "別の計画に属する仕様を実現している場合は、その仕様の影響条件も判定対象に含める" in _sc602
+      and "テスト・ビルドの省略は、実行による確認の省略であり、読み比べによる確認の省略ではない" in _sc602
+      and "手順7の意味的チェックと手順9のコードレビューは省略しない" in _si602
+      and "捕捉した例外や、保持した診断情報が、使われないまま捨てられていないか" in _cr602
+      and "二次的な失敗が、元の失敗と区別できる形で残るか" in _cr602
+      and "すべてを満たすことを求めるのは、同時に要求される条件に限る" in _sc602
+      and "両方を必須としてはならない" in _sc602
+      and "影響する仕様IDと最終利用箇所を判定材料に追加する" in _sc602
+      and "省略の指示は、収束ループとコードレビュー修正後の再チェックにも引き継ぐ" in _sc602
+      and "実装チェックと意味的チェックと再レビューは省略しない" in _si602
+      and "実行証拠だけが不足して不明が残る場合は、追補実装を繰り返しても証拠は得られない" in _sc602
+      and "追補計画の対象項目の note へ `plan.py mark --note` で転記する" in _sc602
+      and "計画の作成直後に、対象項目の note へ `plan.py mark --note` で省略する工程を記録する" in _si602)
+
+# 265. Issue #604: the three confirmations carry distinct roles
+# (understanding of the request, scope in/out, final approval as
+# the implementation baseline) and the presentation says which
+# one it is. Small, clear requests may merge the first two into
+# one round trip under stated conditions, the project-description
+# revision rides along with the direction check instead of its
+# own round trip, and already-requested scope continues without
+# stopping at every step: stops are approval, undecided judgments
+# only the user can make, and scope changes. Unrequested next
+# actions still wait for a reply, and final approval is never
+# merged or skipped.
+_hb604 = (SKILLS / "tora-router/references/handback-guide.md").read_text(
+    encoding="utf-8")
+_as604 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+_hr604 = (SKILLS / "tora-author/references/hearing.md").read_text(
+    encoding="utf-8")
+_cf604 = (SKILLS / "tora-router/references/change-flows.md").read_text(
+    encoding="utf-8")
+_rt604 = (SKILLS / "tora-router/SKILL.md").read_text(encoding="utf-8")
+_sec2_604 = section(_as604, "### 2. ヒアリングする")
+_sec4_604 = section(_as604, "### 4. 要件の方向性を確認する")
+_sec8_604 = section(_as604, "### 8. 承認を依頼する")
+check("604 confirmation roles and fewer duplicate confirmations",
+      "## 3つの確認の役割" in _hb604
+      and "依頼内容の理解が合っているかを確認する" in _hb604
+      and "作る範囲と作らない範囲が合っているかを確認する" in _hb604
+      and "この内容を実装の基準として確定してよいかを確認する" in _hb604
+      and "まず理解の確認です" in _hb604
+      and "次に範囲の確認です" in _hb604
+      and "最後に承認のお願いです" in _hb604
+      and "最終承認だけが承認であり、省略も前二つとの合体もしない" in _hb604
+      and "依頼済みの範囲は、工程ごとに止まらずに継続する" in _hb604
+      and "止まるのは、承認を求めるときと、ユーザーでなければ決められない未決の判断があるときと、依頼の範囲が変わるときだけである" in _hb604
+      and "案内しただけの次のアクション（まだ依頼を受けていないもの）は、ユーザーの返事なしに実行しない" in _hb604
+      and "プロジェクト説明の修正確認は、独立した往復にせず、方向性確認に同梱する" in _hb604
+      and "依頼内容の理解が合っているかの確認であることを示す" in _sec2_604
+      and "この確認と手順4の方向性確認を1回にまとめてよい" in _sec2_604
+      and "対象が単一の機能に収まり、要件が少数で、既存の仕組みの範囲内で実現できる" in _sec2_604
+      and "作る範囲と作らない範囲が、依頼の文面とヒアリング結果から一意に読める" in _sec2_604
+      and "未決定・不足が残っておらず" in _sec2_604
+      and "まとめずに通常の2回の確認に戻す" in _sec2_604
+      and "条件を満たすか迷う場合は、まとめない" in _sec2_604
+      and "作る範囲と作らない範囲が合っているかの確認であることを示す" in _sec4_604
+      and "方向性の確認に同梱して、要件の確認とあわせて1回で示す" in _sec4_604
+      and "プロジェクト説明の修正だけのために、別の確認の往復を増やさない" in _sec4_604
+      and "ポスター案を現行のポスターとは別ファイルで作って方向性の確認に示し" in _sec4_604
+      and "確認が取れるまで現行のポスターと project.yaml の `overview_image` は変えない" in _sec4_604
+      and "要件の方向性とプロジェクト説明の修正案への回答を分けて求める" in _sec4_604
+      and "ポスター案がある場合はその採用も揃えて反映し" in _sec4_604
+      and "ポスターを作る・更新する場合に限ってポスターにも反映し" in _sec4_604
+      and "既存の仕組みへ単一機能を追加する依頼でも、条件を満たせばまとめられる" in _sec2_604
+      and "新規作成と機能追加でヒアリングを省略した場合は、この提示も省略し、方向性確認へ進む" in _hr604
+      and "既存項目の改訂だけの場合は、方向性確認は行わず、改訂の手順へ進む" in _hr604
+      and "ポスター案がある場合はそれも更新し" in _sec4_604
+      and "更新前の説明案への回答は、更新後の案への同意として流用しない" in _sec4_604
+      and "下流へ進む条件は、方向性が確認済みで、下流に影響する未決の判断がないことである" in _sec4_604
+      and "説明案だけが差し戻し・未回答の場合は、現行の説明を維持し、ポスター案があるときは採用せずに残りの項目へ進み" in _sec4_604
+      and "説明案への未回答は採用の同意として扱わず" in _sec4_604
+      and "更新前の説明案への回答は流用しない" in section(_cf604, "## 新規作成")
+      and "更新前の説明案への回答は流用しない" in section(_cf604, "## 機能追加")
+      and "説明案だけが差し戻し・未回答の場合は、現行の説明を維持し、ポスター案があるときは採用せずに進む" in section(_cf604, "## 新規作成")
+      and "説明案だけが差し戻し・未回答の場合は、現行の説明を維持し、ポスター案があるときは採用せずに進む" in section(_cf604, "## 機能追加")
+      and "要件への指摘があれば" in section(_cf604, "## 新規作成")
+      and "要件への指摘があれば" in section(_cf604, "## 機能追加")
+      and "方向性が確認済みで、下流に影響する未決の判断がなければ、残りの項目へ進む" in section(_cf604, "## 新規作成")
+      and "方向性が確認済みで、下流に影響する未決の判断がなければ、残りの項目へ進む" in section(_cf604, "## 機能追加")
+      and _cf604.count("ヒアリングを省略した場合は、この確認も省略して方向性確認へ進む") == 2
+      and _cf604.count("確認が取れてから説明の更新と揃えて採用する") == 2
+      and "理解の確認と範囲の確認の両方であることを冒頭で示す" in _sec4_604
+      and "この内容を実装の基準として確定してよいかの確認であることを示す" in _sec8_604
+      and "最終承認は省略しない" in _sec8_604
+      and "依頼内容の理解が合っているかの確認であることを示す" in _hr604
+      and "この確認を要件の方向性確認と1回にまとめられる" in _hr604
+      and _cf604.count("修正案を方向性の確認に同梱して示し") == 2
+      and _cf604.count("ヒアリング結果の確認と要件の方向性確認を1回にまとめてよい") == 1
+      and "最終承認。ヒアリング結果の確認と方向性確認をまとめた場合も、省略も合体もしない" in _cf604
+      and "依頼済みの範囲は工程ごとに止まらずに継続し" in _cf604
+      and "依頼済みの範囲は、段階ごとに返事を待って止まらずに継続する" in _rt604
+      and "止まるのは、承認と、ユーザーでなければ決められない未決の判断と、依頼の範囲の変更のときだけである" in _rt604)
+
+# 266. Issue #605: proposal approval is both permission to change
+# and confirmation of the post-change spec for the presented diff.
+# Reflecting within the approved scope needs no second approval
+# (recording approver/date/hash is part of that reflection); only
+# a change of content or scope needs re-approval. Every approval
+# request shows the target, the behavior that changes, and the
+# work that proceeds after approval, and a bare "approved" covers
+# both confirming the spec and the presented follow-up work, but
+# not work that was not presented.
+_cp605 = (SKILLS / "tora-router/references/change-proposal.md").read_text(
+    encoding="utf-8")
+_hb605 = (SKILLS / "tora-router/references/handback-guide.md").read_text(
+    encoding="utf-8")
+_cf605 = (SKILLS / "tora-router/references/change-flows.md").read_text(
+    encoding="utf-8")
+_as605 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+_va605 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+_dg605 = (SKILLS / "tora-router/references/delegation-guide.md").read_text(
+    encoding="utf-8")
+_pa605 = (SKILLS / "tora-author/references/policy-application.md").read_text(
+    encoding="utf-8")
+_ap605 = (SKILLS / "tora-author/templates/author-spec.prompt.md").read_text(
+    encoding="utf-8")
+_sec8_605 = section(_as605, "### 8. 承認を依頼する")
+check("605 proposal approval and re-approval are unified",
+      "## 提案承認と再承認の関係" in _cp605
+      and "提案の承認は、変更する許可であると同時に、提示した差分のとおりに変更後の仕様を確定する承認である" in _cp605
+      and "承認後にその範囲どおりに正本へ反映した場合は、反映後の仕様について重ねて承認を求めない" in _cp605
+      and "提案承認に基づく反映であり、新たな承認ではない" in _cp605
+      and "内容や範囲が変わった場合だけ、再承認を求める" in _cp605
+      and "下流の改訂で意味の変更が提案の範囲を超える場合" in _cp605
+      and "範囲内かどうか判断に迷う場合は、再承認を求める側に倒す" in _cp605
+      and "再承認が済むまでは、範囲を超えた分について approved_hash を記録し直さない" in _cp605
+      and "承認依頼では、「今回の対象」「変わる振る舞い」「承認後に進む作業」を一緒に示す" in _cp605
+      and "提示していない作業は、その一言には含まれない" in _cp605
+      and "この事後の記録は承認の代わりにはならず" in _cp605
+      and "- 今回の対象:" in _hb605
+      and "- 変わる振る舞い:" in _hb605
+      and "- 承認後に進む作業:" in _hb605
+      and "「承認します」という一言は、提示した対象と変わる振る舞いについて仕様を確定することと、提示した承認後に進む作業へ進むことの、両方を許可した扱いとする" in _hb605
+      and "承認だけで実装を始めず" in _hb605
+      and "改めて実装開始の許可を求めない" in _hb605
+      and "範囲どおりに反映した場合は反映後に重ねて承認を求めない" in _hb605
+      and "反映後の再承認は求めず、提案承認に基づいて記録と再生成まで済ませたことを報告する" in _hb605
+      and "変更提案の承認がこの最終承認を兼ねる" in _cf605
+      and "手順6で反映後の仕様レビューにより範囲内と確認してから行う" in _cf605
+      and "この記録は新たな承認ではなく、ユーザーへ重ねて承認を求めない" in _cf605
+      and "提案の内容や範囲を超えて意味欄が変わっている項目が見つかった場合は、勝手に記録し直さず、変更提案を更新する（まだ何も反映していないか、反映した分を戻した場合に限る）か、追加の差分は別の変更提案として承認を得るか、超過分を取り消す" in _cf605
+      and "緊急修正の追いつかせで変わった項目は、事後承認を得てから承認者と承認日を更新し、記録し直す" in _cf605
+      and "下流の改訂で意味の変更が提案の範囲を超える場合は、その分は反映せず、提案を更新して再承認を得てから反映する" in _cf605
+      and "承認依頼で「承認後に進む作業」に実装開始を示していた場合は、改めて実装開始の許可を求めずに進める" in _cf605
+      and "追いつかせた改訂項目は反映後に再承認を求め" in _cf605
+      and "変更提案の承認に基づいて範囲どおりに反映した改訂項目は、この流れで重ねて承認を求めない" in _cf605
+      and "承認依頼では、「今回の対象」「変わる振る舞い」「承認後に進む作業」を一緒に示す" in _sec8_605
+      and "両方を許可した扱いとする" in _sec8_605
+      and "提案承認が最終承認を兼ねる承認済み項目で、承認済みの変更提案の範囲どおりに反映した改訂項目だけを、承認の候補から除く" in _sec8_605
+      and "提案に沿って追随改訂した下書きやレビュー中の項目は、候補から除かずに最終承認の対象として残す" in _sec8_605
+      and "候補から除いた結果、承認対象が0件の場合にだけ" in _sec8_605
+      and "単に状態が承認済み（approved）であることだけでは、候補から除かない" in _sec8_605
+      and "これは最終承認の省略ではなく、変更提案の承認が最終承認を兼ねているためである" in _sec8_605
+      and "仕様レビューの必須の指摘への対応で内容や範囲が提案を超えて変わる場合は、反映する前に変更提案を更新し、その差分について再承認を依頼する" in _sec8_605
+      and "範囲どおりであれば再承認は求めず、反映後の仕様レビューで範囲内と確認してから、承認の流れで記録し直す" in _va605
+      and "承認された差分の範囲どおりに反映した場合は、重ねて承認を求めない" in _dg605
+      and "「今回の対象」（方針）と「変わる振る舞い」" in _pa605
+      and "提案承認と再承認の関係は、tora-router の `references/change-proposal.md` の定義に従う" in _pa605
+      and "「今回の対象」「変わる振る舞い」「承認後に進む作業」を一緒に示す" in _ap605
+      and "対象がすでに承認済みの項目だけの場合は、この手順を省略し" not in _as605
+      and "改訂した項目は、再承認のときに" not in _cf605)
+
+# 605 follow-up from the independent review: the omission is
+# per item (new items in the same round still need approval),
+# out-of-scope review fixes are re-approved before they touch the
+# canon, emergency catch-up is an approval target and part of its
+# completion condition, a policy-adoption OK covers only the
+# presented work, and tool messages for a hash mismatch ask to
+# check against the approved diff instead of demanding re-approval.
+_appr605 = (SKILLS / "tora-validate/scripts/approval.py").read_text(
+    encoding="utf-8")
+_val605 = (SKILLS / "tora-validate/scripts/validate.py").read_text(
+    encoding="utf-8")
+_chk605 = (SKILLS / "tora-validate/scripts/checkup.py").read_text(
+    encoding="utf-8")
+_bh605 = (SKILLS / "tora-build/scripts/build_html.py").read_text(
+    encoding="utf-8")
+_rv605 = (SKILLS / "tora-review/SKILL.md").read_text(encoding="utf-8")
+_rq605 = (SKILLS
+          / "tora-author/references/resolve-open-questions.md").read_text(
+              encoding="utf-8")
+_qr605 = (SKILLS / "tora-author/references/quality-review.md").read_text(
+    encoding="utf-8")
+check("605 mixed proposal keeps new-item approval",
+      "新規項目が残っている場合は、それらについて承認を依頼する" in _sec8_605
+      and "提案の内容や範囲を超えて変わった項目が残っている場合は、変更提案の更新と再承認へ戻す" in _sec8_605
+      and "`add` で含めた新規項目は、提案承認では確定せず、作成と仕様レビューの後に最終承認を求める" in _cp605
+      and "提案承認で確定する項目と、反映後の最終承認が必要な項目（新規項目と、下書き・レビュー中の追随項目）がある場合、`add` の有無にかかわらず分けて示す" in _hb605
+      and "提案承認で確定する項目と、反映後の最終承認が必要な項目（新規項目と、下書き・レビュー中の追随項目）がある場合は、`add` の有無にかかわらず分けて示す" in _cp605
+      and "それらに依存する実装はその最終承認後に進む" in _hb605
+      and "新規項目と下書き・レビュー中の追随項目は、最終承認の対象として残す" in _ap605
+      and "改訂案を提示し直すときは、提案の status を proposed に戻し、approved_by と approved_at を空に戻す" in _cp605
+      and "反映と記録が終わったら、提案の status を applied にしてから、最終の検証と再生成を行う" in _cp605
+      and "提案の状態を applied にし、最終の終了チェックで検証と再生成を行って" in _cf605
+      and "提案で確定する対象に未決事項（open_questions）が残っている場合は、承認を依頼する前に解消するか、該当する差分を承認対象から外す" in _cp605
+      and "内容や範囲が提案を超えて変わった場合は、項目単体の再承認で済ませず、変更提案を更新して再承認を得るか、超過分を取り消してから進める" in _cf605
+      and "すでに一部を反映した場合は、同じ提案を proposed に戻さない" in _cp605
+      and "追加の差分は別の変更提案として承認を求める" in _cp605
+      and "変更提案の内容や範囲を超えて変わった項目は、この通常の承認依頼には含めない" in _sec8_605
+      and "すでに一部を反映してその分を残す場合は、元の提案を更新せず、追加の差分は別の変更提案として再承認を得てから反映する" in _cp605
+      and "未反映の差分を元の提案の changes から外して別の変更提案へ移し" in _cp605
+      and "承認対象から外した差分は、提案の changes からも外して別の変更提案へ移し" in _cp605
+      and "同一項目の中で一部の振る舞いだけを反映した場合は、元の提案の before・after・summary を実際に反映した範囲に書き直し" in _cp605
+      and "新規項目だけの提案は作らず、元の提案から外して下書きの作成と最終承認の経路へ回す" in _cp605
+      and "最終承認の対象として残した新規・下書き・レビュー中の項目がある場合は、仕様レビューの後にその最終承認を求める" in _cf605
+      and "最終承認の対象として残した項目に依存する実装は、その最終承認が済んでから進める" in _cf605
+      and "廃止の承認は提案に記録し、deprecated になった項目の approved_hash は記録し直さない" in _cp605
+      and "廃止の承認は変更提案に記録し、deprecated になった項目の approved_hash は記録し直さない" in _cf605
+      and "提案の before と after に、登録値の変更前後と、参照する項目の振る舞いの変化を示す" in _cf605)
+check("605 approval hash is recorded after the reflection review",
+      "反映後の仕様レビューで範囲内と確認してから、提案承認が最終承認を兼ねる承認済み項目についてだけ、承認者と承認日を更新し" in _cp605
+      and "反映後の仕様レビューで反映が承認された範囲どおりであることを確認してから、提案承認が最終承認を兼ねる承認済み項目についてだけ、承認者と承認日を更新し" in _cf605
+      and "一緒に改訂した下書き（draft）やレビュー中（review）の項目は記録の対象に含めず、最終承認の対象として残す" in _cf605
+      and "一緒に改訂した下書きやレビュー中の項目は記録の対象に含めず、最終承認の対象として残す" in _sec8_605
+      and "提案の範囲どおりに反映した改訂項目の承認情報と approved_hash の更新は、この仕様レビューで範囲内と確認してから、提案承認が最終承認を兼ねる承認済み項目についてだけ行う" in _sec8_605)
+check("605 proposal diff is reviewed before proposal approval",
+      "承認を依頼する前に、提案の差分について tora-review の仕様レビューを必須で実施し、必須の指摘を無くしてから承認を求める" in _cp605
+      and "承認を依頼する前に、提案の差分について tora-review の仕様レビューを必須で実施し、必須の指摘を無くしてから承認を求める" in _cf605
+      and "承認を依頼する前に提案の差分を仕様レビューする" in _rv605
+      and "反映後の仕様レビューは、反映が承認された範囲どおりであるかの照合として実施する" in _cp605
+      and "正本へ反映する前に修正案を正本の外でレビューし、提案を更新して再承認を得てから反映する" in _sec8_605
+      and "修正案は正本の外でレビューし、再承認を得てから反映する" in _cp605)
+check("605 open-question decisions do not bypass re-approval",
+      "承認済みの変更提案の内容や範囲を超えるものは、その場で反映しない" in _rq605
+      and "提案を更新して再承認を得てから、対象項目と影響先へ反映する" in _rq605
+      and "承認済みの変更提案の内容や範囲を超えるものは、提案を更新して再承認を得てから反映する" in _qr605
+      and "それを覆う承認済みの変更提案がない場合も、その場で反映しない" in _rq605
+      and "新規に変更提案を作って承認を得てから、対象項目と影響先へ反映する" in _rq605
+      and "それを覆う承認済みの変更提案がないものは、新規に変更提案を作って承認を得てから反映する" in _qr605)
+check("605 emergency catch-up needs post-approval everywhere",
+      "緊急修正で事前に承認された差分なく改訂した項目" in _sec8_605
+      and "追いつかせた改訂項目の事後承認と approved_hash の記録し直しが済んでいること" in _cf605
+      and "緊急修正で事前に承認された差分なく改訂した場合は、この流れで事後承認を求める" in _cf605
+      and "緊急修正で事前に承認された差分なく改訂した場合は、事後承認を依頼する" in _ap605)
+check("605 policy adoption OK covers only presented work",
+      "OK という返答は、提示した方針の確定と、提示した承認後に進む作業の両方を許可した扱いとする" in _pa605
+      and "提示していない作業（既存の仕様や実装の再確認など）は、その返答には含まれない" in _pa605
+      and "提示していない作業は、その一言には含まれない" in _hb605
+      and "示していなかった場合は、実装を次のアクションとして案内し、依頼を受けてから進める" in _cf605)
+check("605 hash-mismatch messages ask to check the approved diff",
+      "update approved_by/approved_at and re-record without re-approval after the post-reflection review confirms it is within scope" in _appr605
+      and "update approved_by/approved_at and re-record with approval.py record without re-approval after the post-reflection review confirms it is within scope" in _val605
+      and "反映後の仕様レビューで範囲内と確認してから、承認者と承認日を更新し、再承認なしで approval.py record で記録し直し" in _chk605
+      and "反映後の仕様レビューで範囲内と確認してから、承認者と承認日を更新し、再承認なしで記録し直し" in _bh605
+      and "承認済みの変更提案の差分どおりの反映か確認してください" in _bh605
+      and "if this is an emergency-fix catch-up, get post-approval and then update approved_by/approved_at and re-record" in _appr605
+      and "if this is an emergency-fix catch-up, get post-approval and then update approved_by/approved_at and re-record with approval.py record" in _val605
+      and "update the change proposal (only if nothing has been reflected yet or the reflected part was reverted) or create a separate change proposal for the additional diff and get it approved, or revert the excess, before re-recording" in _appr605
+      and "update the change proposal (only if nothing has been reflected yet or the reflected part was reverted) or create a separate change proposal for the additional diff and get it approved, or revert the excess, before re-recording" in _val605
+      and "緊急修正の追いつかせであれば事後承認を得てから承認者と承認日を更新して記録し直し" in _chk605
+      and "緊急修正の追いつかせであれば事後承認を得てから承認者と承認日を更新して記録し直し" in _bh605
+      and "変更提案を更新する（まだ何も反映していないか、反映した分を戻した場合に限る）か、追加の差分は別の変更提案として承認を得るか、超過分を取り消してから記録し直す" in _chk605
+      and "変更提案を更新する（まだ何も反映していないか、反映した分を戻した場合に限る）か、追加の差分は別の変更提案として承認を得るか、超過分を取り消してから記録し直してください" in _bh605
+      and "緊急修正の追いつかせであれば、事後承認を得てから承認者と承認日を更新し、記録し直す" in _va605
+      and "再承認が必要です" not in _bh605)
+_im605 = (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8")
+_ip605 = (SKILLS / "tora-implement/templates/implement-spec.prompt.md").read_text(
+    encoding="utf-8")
+check("605 hash-mismatched items are held from implementation",
+      "対象範囲に承認ハッシュの不一致（tora-validate の approval.py check で changed）がある項目は、status が承認済み（approved）でも実装対象にしない" in _im605
+      and "変更提案の（再）承認や緊急修正の事後承認が済んで記録が更新されるまで、その項目の実装は保留し" in _im605
+      and "changed（承認ハッシュ不一致）の項目は status が approved でも実装せずに報告する" in _ip605
+      and "緊急修正の事後承認と記録の更新が済むまで、その項目の実装は保留する" in _ip605)
+check("605 emergency catch-up and partial split keep approval counts",
+      "緊急修正の追いつかせで、先行実装の内容を open_questions に残して正本へ反映する場合は、この事前承認の条件は適用せず、反映後の事後承認の流れ" in _rq605
+      and "緊急修正の追いつかせで、先行実装の内容を open_questions に残して正本へ反映する場合は、この事前承認の条件は適用せず、反映後の事後承認の流れ" in _qr605
+      and "反映済みの範囲だけでは承認時に提示した振る舞いと制約を満たさない場合（互換対応だけが保留になった場合など）は、旧承認で確定しない" in _cp605
+      and "分割後の差分について改めて承認を得てから、記録と再生成を済ませる" in _cp605
+      and _cf605.count("示していなかった場合は、実装を次のアクションとして案内し、依頼を受けてから進める") >= 3
+      and "提案承認で「承認後に進む作業」に実装の撤去を示していた場合は、改めて撤去の許可を求めずに進める" in _cf605
+      and "示していなかった場合は、撤去を次のアクションとして案内し、依頼を受けてから進める" in _cf605)
+
+# 267. Issue #606: hearing viewpoints are candidates to select
+# from, not a list to ask in full. Start from the central three
+# points (who uses it, what it solves, how far this round goes),
+# skip unrelated viewpoints under stated criteria (but never
+# high-impact ones without grounds), stop when the stated end
+# criteria are met even if candidates remain, ask difficult
+# judgments one at a time while grouping 2-3 simple fact checks,
+# and state what stays on hold when something is left undecided.
+_hr606 = (SKILLS / "tora-author/references/hearing.md").read_text(
+    encoding="utf-8")
+_as606 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+_sec2_606 = section(_as606, "### 2. ヒアリングする")
+check("606 hearing questions are selected, not asked in full",
+      "## 質問の選び方と聞き終わり" in _hr606
+      and "全部を順に聞く一覧ではなく、必要な質問を選ぶための候補である" in _hr606
+      and "最初は中心3点、すなわち「誰が使う」「何を解決する」「今回どこまで作る（やらないことを含む）」を中心に聞く" in _hr606
+      and "中心3点の回答から、今回の範囲と利用形態に関係する観点だけを選び、必要な質問だけを聞く" in _hr606
+      and "その観点が今回の範囲・利用形態・扱うデータ・外部連携のいずれにも該当しないと分かる" in _hr606
+      and "答えがどちらでも、作るものと作らない範囲が変わらず、今回作る・改訂する項目の振る舞い・制約・前提も変わらない" in _hr606
+      and "後工程で決めても、要件と範囲と、今回作る・改訂する項目の振る舞い・制約・前提に手戻りが生じない" in _hr606
+      and "法令・個人情報・安全・金銭など、見落とすと影響が大きい観点は、該当しないと分かる根拠がない限り省かない" in _hr606
+      and "資料や既存の承認済み方針で確定している観点は、確認済みとして扱い、聞き直さない" in _hr606
+      and "該当するかどうかや、適用される制約が不明な場合は、その点だけを短く確認する" in _hr606
+      and "聞き終わりの目安は、次のすべてを満たしたときとする" in _hr606
+      and "中心3点が決まっているか、「おまかせ」か、未定として保留になるものが明示されている" in _hr606
+      and "未定にした事項に依存する質問は、その事項とあわせて保留として記録されている" in _hr606
+      and "合意済みの範囲については、残りの候補を聞いても、要件と作る範囲と、今回作る・改訂する項目の振る舞い・制約・前提が変わらない" in _hr606
+      and "候補が残っていても、この目安を満たせば聞き終える" in _hr606
+      and "難しい判断は1つずつ聞く" in _hr606
+      and "関連する単純な事実確認は、2〜3点までまとめて聞いてよい" in _hr606
+      and "互いの答えで聞く内容が変わらず、答えても範囲が変わらない" in _hr606
+      and "1点でも難しい判断が混ざる場合は、その判断を分けて1つずつ聞く" in _hr606
+      and "「おまかせ」でも進められることに加え、未定にした場合に何が保留になるかを添える" in _hr606
+      and "決まるまで作れない項目や判断と、その間でも進められる範囲と、決める契機を示す" in _hr606
+      and "未定の事項には、決まるまで保留になるもの（作れない項目や判断）と、その間でも進められる範囲と、決める契機を添える" in _hr606
+      and "下記は候補の観点であり、中心3点の回答から必要なものだけを選んで聞く" in _hr606
+      and "最初は中心3点、すなわち「誰が使う」「何を解決する」「今回どこまで作る（やらないことを含む）」を中心に聞き、その回答から必要な質問だけを選ぶ" in _sec2_606
+      and "関係のない観点は、`references/hearing.md` の省く基準に当てはまれば聞かない" in _sec2_606
+      and "未定の事項に依存する質問は保留として記録され、合意済みの範囲については残りを聞いても要件と範囲と項目の振る舞い・制約・前提が変わらず" in _sec2_606
+      and "候補が残っていても聞き終える" in _sec2_606
+      and "未定にした場合に何が保留になるか（決まるまで作れない項目や判断と、その間でも進められる範囲と、決める契機）を添える" in _sec2_606
+      and "難しい判断は1つずつ聞き、関連する単純な事実確認は2〜3点までまとめて聞いてよい" in _sec2_606
+      and "未決定・不足（未定の事項は保留になるものを添える）" in _sec2_606
+      and "一度に聞くのは1つだけとする" not in _as606)
+
+
+# 268. Issue #607: spec authoring gets the same short resume
+# guidance as implementation. The existing hearing work memo is
+# given a concrete home and a four-point header (completed scope,
+# why it is stopped, next answer/work needed, links to target
+# documents and records), updated at every waiting point
+# (hearing, direction, final approval, open questions, change
+# proposal, policy candidates) and on interruption/completion.
+# Returning to the user while waiting carries a one-line resume
+# phrase, and resuming re-reads the memo, cross-checks the canon,
+# and never re-asks what was decided, confirmed, or left to AI.
+_hr607 = (SKILLS / "tora-author/references/hearing.md").read_text(
+    encoding="utf-8")
+_as607 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+_hb607 = (SKILLS / "tora-router/references/handback-guide.md").read_text(
+    encoding="utf-8")
+_rr607 = (SKILLS / "tora-router/references/routing-rules.md").read_text(
+    encoding="utf-8")
+_rq607 = (SKILLS
+          / "tora-author/references/resolve-open-questions.md").read_text(
+              encoding="utf-8")
+_ap607 = (SKILLS / "tora-author/templates/author-spec.prompt.md").read_text(
+    encoding="utf-8")
+_rt607 = (SKILLS / "tora-router/SKILL.md").read_text(encoding="utf-8")
+_cp607 = (SKILLS / "tora-router/references/change-proposal.md").read_text(
+    encoding="utf-8")
+_pa607 = (SKILLS / "tora-author/references/policy-application.md").read_text(
+    encoding="utf-8")
+_dg607 = (SKILLS / "tora-router/references/delegation-guide.md").read_text(
+    encoding="utf-8")
+check("607 work memo has a concrete home and four points",
+      "## 作業メモと中断・再開" in _hr607
+      and "新しい進捗管理機構や状態ファイルは作らず、この既存の作業メモに再開に必要なことを残す" in _hr607
+      and "置き場所は `specs/yaml/_plans/<作業名>-hearing.md` とし、1つの作業に1つ置く" in _hr607
+      and "同じ作業の再開では同じメモを更新し、別の作業では作業名を分ける" in _hr607
+      and "既にあるメモが別の作業のものである場合は、上書きしない" in _hr607
+      and "最初に回答待ちや中断で止まる時点で、同じ置き場所に同じ形で作業メモを作る" in _hr607
+      and "回答待ちを一度も挟まずに完了した作業では、新たに作業メモを作らなくてよい" in _hr607
+      and "- 完了した範囲:" in _hr607
+      and "ヒアリング結果の確認済みか、要件の方向性確認済みか" in _hr607
+      and "- 今止まっている理由:" in _hr607
+      and "「方向性確認待ち」「最終承認待ち」「未決事項の判断待ち」" in _hr607
+      and "確認済みの段階を、待ちとして書かない" in _hr607
+      and "- 次に必要な回答・作業:" in _hr607
+      and "- 対象文書と記録へのリンク:" in _hr607
+      and "確認ダイジェスト（`specs/html/index.html#_digest`）" in _hr607
+      and "変更提案・原典の対応表・実装計画がある場合は、それらへのリンクも示す" in _hr607
+      and "対象プロジェクト内に置く" not in _hr607
+      and "対象プロジェクト内に残す" not in _hr607)
+check("607 memo is updated at waiting points and on completion",
+      "4点は、ヒアリング結果を提示するとき、方向性確認・最終承認・未決事項の判断など回答待ちで止まるとき、中断するときに更新する" in _hr607
+      and "回答を受けて進めた場合は、次に止まる時点か完了した時点で4点を最新に更新する" in _hr607
+      and "作業が完了した場合は、完了した範囲に最終承認まで済んだことを書き" in _hr607
+      and "作業メモは完了後も削除しない" in _hr607
+      and "一部だけ承認された場合や、承認の保留・見送った未決事項・未回答のプロジェクト説明案など、回答や作業が残る場合は、完了とは書かず" in _hr607
+      and "下記のまとめる例外では、提示で止まらずに要件まで作り、手順4の方向性確認の時点で、ヒアリング結果の要点を含めて作業メモに残し" in _as607
+      and "4点の更新で、メモ本文のヒアリング結果" in _hr607
+      and "項目の状態や未決事項と食い違う場合は正本を正とし、メモを直してから進める" in _hr607
+      and "「ヒアリング結果の確認待ち」の状態で更新してから、短い再開案内を添えて確認を求める" in _as607
+      and "作業メモの4点を「方向性確認待ち」の状態に更新し" in _as607
+      and "作業メモの4点を「最終承認待ち」の状態に更新し" in _as607
+      and "承認・保留・指摘への対応のいずれでも、作業メモの4点をその結果に合わせて更新する" in _as607
+      and "承認依頼を省略して作業が終わる場合は、既にある作業メモの4点を完了または次の工程の状態に更新する" in _as607
+      and "途中で中断する場合も、報告の前に作業メモの4点を中断時点の状態に更新し、同じ再開案内を出す" in _as607
+      and "仕様作成の途中で中断する場合は、作業メモの4点も中断時点の状態に更新し、短い再開案内を出す" in _rq607
+      and "作業メモ（`specs/yaml/_plans/<作業名>-hearing.md`）の4点を「変更提案の承認待ち」の状態に更新し" in _cp607
+      and "承認・却下・保留の結果が出たら、作業メモの4点をその結果に合わせて更新する" in _cp607
+      and "完了した範囲に採用済み・見送り済みの候補を、次に必要な回答に次に確認する候補を残して、短い再開案内を添える" in _pa607)
+check("607 resume guidance is one line and resuming does not re-ask",
+      "回答待ちや中断でユーザーへ戻すときは、結果の報告に短い再開案内を1行添える" in _hr607
+      and "次回は『" in _hr607 and "の続き』で再開できます" in _hr607
+      and "完了して待ちが残らない場合は、再開案内は不要であり、次のアクションだけを案内する" in _hr607
+      and "## 中断・回答待ちの再開案内" in _hb607
+      and "報告に短い再開案内を1行添える" in _hb607
+      and "再開案内では、作業メモの内容を繰り返さず" in _hb607
+      and "実装の中断は実装計画ファイルが再開の正本であり、この再開案内とは分けて" in _hb607
+      and "仕様作成が回答待ちや中断で止まった場合は、作業メモを更新したうえで、短い再開案内も添える" in _rt607
+      and "再開するときは、まず該当する作業メモを読み直し、対象項目の状態と未決事項とリンク先の記録で、メモの4点が今も合っているかを照合してから始める" in _hr607
+      and "決定済みのこと、確認済みの範囲、「おまかせ」で決めたことは、聞き直さない" in _hr607
+      and "聞くのは、次に必要な回答として残っているものと、未決定の事項と、前提が変わった点だけにする" in _hr607
+      and "ユーザーが再開時に決定を変えた場合は、新しい決定として扱い" in _hr607
+      and "該当する作業メモが特定できない場合は、`specs/yaml/_plans/*-hearing.md` の候補を見出しの呼び名で示して、どれの続きかを1つだけ聞く" in _hr607
+      and "作業メモが無い場合は、内容を推測で補わず、正本の項目と記録から現在地を確認し、足りない点だけを聞く" in _hr607
+      and "新規のヒアリングから始めず、まず該当する作業メモ" in _as607
+      and "作業メモの「次に必要な回答・作業」から進める" in _as607
+      and "決まって反映済みの事項と、決定済みで反映待ちの事項を聞き直さない" in _rq607
+      and "再開時は、採用・見送りが決まった候補を聞き直さない" in _pa607)
+check("607 routing and prompt summary carry the resume path",
+      "| 仕様作成の続きをしたい、「○○仕様の続き」で再開したい | tora-author（作業メモを読み直して再開） |" in _rr607
+      and "仕様作成の再開では、新規のヒアリングから始めず、作業メモ" in _rr607
+      and "決定済みのこと、確認済みの範囲、「おまかせ」で決めたことは聞き直さない" in _rr607
+      and "該当する作業メモが特定できない場合は、候補を見出しの呼び名で示して、どれの続きかを1つだけ聞く（回答待ちや未完了の作業を優先する）" in _rr607
+      and "仕様作成の途中経過を聞かれた場合は、作業メモの4点と対象項目の状態・未決事項を照合し" in _rr607
+      and "照会だけでは作業メモも正本も書き換えない" in _rr607
+      and "仕様作成の再開では、該当する作業メモのパスも渡す" in _rr607
+      and "仕様作成の続き・再開では、まず作業メモ" in _ap607
+      and "決定済みのこと、確認済みの範囲、「おまかせ」で決めたことは聞き直さない" in _ap607
+      and "作業メモの冒頭に4点（完了した範囲／今止まっている理由／次に必要な回答・作業／対象文書と記録へのリンク）を最新の状態で残し、短い再開案内" in _ap607
+      and "回答待ちや未完了の作業が残る場合は、作業メモのパスと、短い再開案内" in _as607
+      and "仕様作成を委ねる場合は、作業メモのパスも渡し、回答待ちや中断で止まった場合は、メインが作業メモの4点を更新して" in _dg607)
+
+
+# 607 follow-up from the independent review: multiple answers in
+# one confirmation keep their answered/unanswered split, the memo
+# records the presented version and gist so a changed target is
+# re-presented only where it changed, open-question resolution
+# resumes with its chosen mode and decided-but-unreflected items,
+# policy/proposal end paths close the memo, and status queries
+# use the record matching the thing asked about.
+check("607 multiple answers and presented version are kept",
+      "作業メモの見出しには、再開案内に使う呼び名" in _hr607
+      and "提示した時点の項目の版（version）と更新日と、提示した内容の要旨" in _hr607
+      and "同じ確認で複数の回答を求めた場合" in _hr607
+      and "回答済みと未回答の内訳を残し、未回答のものをすべて次に必要な回答に残す" in _hr607
+      and "確認・承認の対象が提示した時点から意味や範囲の面で変わっている場合は、変わった箇所だけを再提示し" in _hr607
+      and "最終承認への回答は、提示した版と要旨に照合してから適用し" in _hr607
+      and "候補は、回答待ちや未完了の作業を優先し、完了した作業のメモは候補から外す" in _hr607
+      and "ユーザーが旧配置など別の場所のメモを指定した場合は、その記録を読んでから、不足分だけを確認する" in _hr607
+      and "作業メモには、要件の範囲とプロジェクト説明の修正案への回答を分けて残し、提示した要件の版と要旨と、修正案への参照も残す" in _as607
+      and "一方だけ回答があった場合は、回答済みと未回答の内訳を更新し、未回答の分だけを次に必要な回答に残す" in _as607
+      and "作業メモには、承認対象の項目ごとの版と、提示した内容の要旨（変わる振る舞い）と、提示した「承認後に進む作業」を残す" in _as607)
+check("607 open-question, policy and proposal ends close the memo",
+      "仕様作成の途中の場合は、選んだ進め方と対象範囲を作業メモに残す。その回の再開では進め方を選び直さず、新しい回では改めて選ぶ" in _rq607
+      and "作業メモには、その回の対象範囲と進め方と、決定済みで反映待ちの事項と、待っている変更提案と、今回見送った事項とその再検討する機会を残す" in _rq607
+      and "再開時は、手順1の集め直しの前に作業メモを読み" in _rq607
+      and "反映待ちの事項は、元の質問を再提示せず、待っている変更提案の状態を照合して進める" in _rq607
+      and "この確認の回答待ちや中断で止まるときも、作業メモの4点を更新し、次に必要な回答にこの確認を残して" in _pa607
+      and "作業メモがある場合は、4点を完了または残件の状態に更新する" in _pa607
+      and "作業メモがある場合は、4点を完了または次の工程の状態に更新する。反映後の最終承認が残る場合は、完了とは書かず、最終承認待ちとして" in _cp607)
+check("607 status queries use the matching record",
+      "照会の対象に合う記録を優先する。仕様作成の途中経過を聞かれた場合は" in _rr607
+      and "実装の途中経過を聞かれた場合は、実装計画の状態で完了した範囲を返して照会を閉じる" in _rr607
+      and "照会の対象が仕様か実装か曖昧な場合だけ、どちらかを確認する" in _rr607
+      and "再開の詳細は、tora-author の `references/hearing.md` の「作業メモと中断・再開」に従う" in _rr607
+      and "照会の対象に合う記録（仕様作成は作業メモと正本、実装は計画の状態）だけで答える" in _rt607
+      and "詳細は tora-author スキルの `references/hearing.md` の「作業メモと中断・再開」に従う" in _ap607
+      and "作業メモが無い場合は推測で補わず、正本から現在地を確認して足りない点だけを聞く" in _ap607)
+
+
+# 607 second follow-up: a direct approval reply in a new session
+# is checked against the presented version in the memo (including
+# the presented follow-up work), open-question items deferred in
+# this round stay out of the same round's resume and pending
+# proposals branch on their status, introduction resumes from
+# the first source-choice question, and the router prompt uses
+# the same status-query rule as the routing table.
+_cf607 = (SKILLS / "tora-router/references/change-flows.md").read_text(
+    encoding="utf-8")
+_if607 = (SKILLS / "tora-router/references/introduction-flow.md").read_text(
+    encoding="utf-8")
+_rp607 = (SKILLS / "tora-router/templates/tora-router.prompt.md").read_text(
+    encoding="utf-8")
+check("607 direct approval is checked against the memo",
+      "提示した内容の要旨（変わる振る舞い）と、提示した「承認後に進む作業」を残す" in _as607
+      and "提示した差分の要旨と「承認後に進む作業」も残して" in _cp607
+      and "作業メモの提示した版・要旨と照合してから進める" in _rr607
+      and "既存の承認依頼への返答として承認する場合は、記録の前に該当する作業メモを読み、提示した版・要旨と現在の対象を照合する" in _cf607
+      and "提示した「承認後に進む作業」は作業メモの記録で復元し、提示していない作業は承認に含めない" in _cf607)
+check("607 deferred questions and proposal status branch on resume",
+      "今回見送った事項とその再検討する機会を残す" in _rq607
+      and "仕様作成の途中の場合は、見送った事項と次に扱う機会を作業メモにも残す" in _rq607
+      and "今回見送った事項は、同じ回の再開では再提示せず、再検討する機会に扱う" in _rq607
+      and "保留（proposed）なら提案の承認待ちへ戻り、承認済み（approved）なら反映へ進み、却下（rejected）ならその決定は終了として扱い" in _rq607)
+check("607 introduction and router prompt resume the same way",
+      "対応表がまだ無い時点でも、作業メモ（`specs/yaml/_plans/<作業名>-hearing.md`）の4点を更新し" in _if607 and "対象文書と記録へのリンクに原典候補（文書とコード）を示して、短い再開案内を添える" in _if607
+      and "対応表を作った後は、そのリンクも作業メモに示す" in _if607
+      and "照会の対象に合う記録だけで答える。仕様作成なら該当の作業メモと正本、実装なら計画の状態を読み取り専用で参照する" in _rp607
+      and "検証と計画の状態確認だけで答える" not in _rp607
+      and "照会の対象に合う記録の確認（仕様作成は作業メモと正本、実装は計画の状態。変更なし）" in _rr607
+      and "同じ領域で並行する未完了の作業がある場合は、呼び名で見分けられるようにする" in _hr607
+      and "候補には、呼び名に加えて対象項目やメモのパスも添え" in _hr607)
+
+
+# 607 third follow-up: approval replies are dispatched by the
+# kind of approval waiting in the memo (final, change proposal,
+# policy candidate) and checked against the presented content in
+# each flow, introduction resumes from the stopped-reason wording
+# before a source map exists, router-side final approval updates
+# the memo, and applied proposals close out open questions.
+check("607 approval replies dispatch by waiting kind",
+      "作業メモで待っていた承認の種類に応じた流れ（最終承認はレビュー・承認、変更提案は変更提案の承認、方針候補は方針適用の確認" in _rr607
+      and "承認の返答では、作業メモで待っていた承認の種類を特定してから進める" in _rr607
+      and "項目の最終承認として一律に扱わない" in _rr607
+      and "別セッションからの直接の返答で承認する場合は、記録の前に作業メモを読み、提案ファイルの差分と、提示した差分の要旨と「承認後に進む作業」を照合する" in _cp607
+      and "別セッションからの直接の返答で候補を承認する場合は、項目を追加する前に作業メモを読み、提示した候補の内容と「承認後に進む作業」を照合する" in _pa607
+      and "候補がまだ項目として作られていない場合も、提示内容と照合してから追加する" in _pa607)
+check("607 introduction resumes before the source map exists",
+      "今止まっている理由に「原典導入・原典の選択待ち」のように原典導入の段階を残し" in _if607
+      and "対応表ができる前でも、今止まっている理由や次に必要な回答・作業に「原典導入」とあれば、原典導入の手順へ戻る" in _rr607
+      and "対応表ができる前でも、今止まっている理由や次に必要な回答・作業に「原典導入」とあれば、原典導入の手順へ戻る" in _ap607)
+check("607 router approval updates the memo and applied closes questions",
+      "作業メモがある場合は、4点を承認の結果に合わせて更新する" in _cf607 and "残件が無ければ完了または次の工程を記録する" in _cf607
+      and "反映済み（applied）なら、正本と決定記録で反映済みと確認して残りの事項へ進み、元の質問を再提示も再反映もしない" in _rq607)
+
+
+# 607 fourth follow-up, as resume scenarios: a reflected proposal
+# link with final approval waiting resumes at final approval, a
+# policy candidate waiting for an answer keeps its presented
+# content in the memo, full approval with an unanswered project
+# description keeps that remnant, and a brand-new review/approval
+# request uses the normal entry while replies check the memo.
+check("607 scenario reflected proposal link resumes at final approval",
+      "再開先の工程は、今止まっている理由と次に必要な回答・作業で決める。対象文書と記録へのリンクは、その工程の照合に使い、過去の工程のリンク（反映済みの変更提案など）が残っていることだけで、その手順へ戻らない" in _hr607
+      and "たとえば、反映済みの変更提案へのリンクが残っていても最終承認待ちであれば、変更提案の手順ではなく最終承認へ進む" in _rr607
+      and "再開先の工程は、今止まっている理由と次に必要な回答・作業で決め、リンクはその工程の照合に使う" in _ap607)
+check("607 scenario policy candidate and approval remnants are kept",
+      "回答待ちの候補については、候補の本文または復元できる記録と、適用範囲と、提示した「承認後に進む作業」を作業メモに残す" in _pa607
+      and "承認の結果で作業メモを更新するときは、承認に関する残件だけを更新し、承認対象外の残件（未回答のプロジェクト説明案や見送った未決事項など）は消さない" in _hr607
+      and "全件承認された場合も、承認対象外の残件（未回答のプロジェクト説明案や見送った未決事項など）が残っていれば完了とは書かず" in _cf607
+      and "承認対象外の残件（未回答のプロジェクト説明案や見送った未決事項など）は、承認の結果で消さず、完了の判定に含める" in _as607)
+check("607 scenario new approval request uses the normal entry",
+      "| レビューして、承認できる状態にしたい（新たにレビュー・承認を始める） | レビュー・承認の流れ" in _rr607
+      and "| 提示済みの承認依頼に回答する、承認したい | 作業メモで待っていた承認の種類に応じた流れ" in _rr607
+      and "作業メモが無い提示済みの依頼（旧版で提示したものなど）は、提示記録から対象と範囲と「承認後に進む作業」を復元し、不明な点だけを確認する" in _cf607
+      and "新たにレビュー・承認を始める依頼では、この照合は不要であり、通常のレビュー・承認の流れで進める" in _cf607)
+
+# 608: validation/build/author reports lead with what can be done
+# (artifact states, approvable vs held counts, decisions needed),
+# then split details into AI-fix / user-decision / display notes,
+# and RESULT: OK is distinguished from approval/implementation.
+_hb608 = (SKILLS / "tora-router/references/handback-guide.md").read_text(encoding="utf-8")
+_vs608 = (SKILLS / "tora-validate/SKILL.md").read_text(encoding="utf-8")
+_bs608 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
+_as608 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+_rs608 = (SKILLS / "tora-router/SKILL.md").read_text(encoding="utf-8")
+_vp608 = (SKILLS / "tora-validate/templates/validate-spec.prompt.md").read_text(encoding="utf-8")
+_bp608 = (SKILLS / "tora-build/templates/build-spec.prompt.md").read_text(encoding="utf-8")
+_ap608 = (SKILLS / "tora-author/templates/author-spec.prompt.md").read_text(encoding="utf-8")
+_rp608 = (SKILLS / "tora-router/templates/tora-router.prompt.md").read_text(encoding="utf-8")
+check("608 report headline order is defined in handback guide",
+      "## 検証・生成報告の冒頭と詳細の区分" in _hb608
+      and "エラーや警告の件数やサマリ行の列挙から始めない" in _hb608
+      and "文書生成は完了。承認を依頼できるのは8件、未決事項があるため保留するのは2件。今回必要な判断は保存期間の1点です" in _hb608
+      and "無い場合は「今回必要な判断はありません」と伝える" in _hb608
+      and "すでに承認済みの項目と今回の対象外の項目は、承認を依頼できる件数にも保留件数にも数えず" in _hb608
+      and "独立レビューがまだの場合と、レビューの実施状況が分からない場合は、承認できる状態とは言わず、レビュー後に承認を依頼できる候補として件数を示す" in _hb608)
+check("608 approvable count definition is pinned verbatim",
+      "承認を依頼できる件数は、今回の対象のうち、検証エラーが無く、未解決の確認事項（open_questions）が空で、必須のレビュー指摘が残っておらず、状態が下書き（draft）またはレビュー中（review）の項目数とする" in _hb608)
+check("608 counting covers proposal overflow hash mismatch deprecated emergency",
+      "変更提案の内容や範囲を超えて変わった項目は、状態が下書き（draft）またはレビュー中（review）でも承認を依頼できる件数に入れず、保留に入れる" in _hb608
+      and "提案承認が最終承認を兼ねる承認済み項目を提案の範囲どおりに反映した場合は、再承認が不要であるため、どちらの件数にも数えない" in _hb608
+      and "提案の範囲どおりに反映して記録待ちのものは、再承認は不要であり、どちらの件数にも数えず「記録し直し待ち」として分けて示す" in _hb608
+      and "緊急修正の追いつかせで事後承認が要るものは、下記の緊急修正の数え方で数える" in _hb608
+      and "提案の範囲を超えているものと経緯が分からないものは、保留に入れる（理由は、再承認・変更提案の更新待ち、または変更の経緯の確認待ちであること）" in _hb608
+      and "廃止済み（deprecated）の項目は承認の対象ではないため、承認を依頼できる件数にも保留件数にも数えず、今回の対象に含まれる場合は分けて示す" in _hb608
+      and "緊急修正で事後承認が要る項目は、状態の条件だけを例外とし、状態が承認済み（approved）でも数える対象に含める" in _hb608
+      and "検証エラーが無く、未解決の確認事項（open_questions）が空で、必須のレビュー指摘が残っていない場合だけ承認を依頼できる件数に入れ、満たさない場合は理由を添えて保留に入れる" in _hb608)
+check("608 unconfirmed prerequisites are shown as candidates not approvable",
+      "前提が未確認・未完了の項目は、現在承認を依頼できる件数に入れず、「候補」として分けて示す" in _hb608
+      and "独立レビューをユーザーの明示の指示で省略した場合は、候補とはせず、省略した旨と理由を添えて数える" in _hb608
+      and "生成前検証を省略した場合（`--no-validate` など）は、検証エラーが無いことが未確認であるため承認可否は未判定とし、他の条件を満たす項目は「検証後に承認を依頼できる候補」として示し、「承認を依頼できるのはN件」と言い切らない" in _hb608
+      and "生成が失敗・未生成・スキップのままの場合は、生成物が最新でない段階では承認依頼へ進めないため、他の条件を満たす項目は「生成が直れば承認を依頼できる候補」として示し、保留の理由に生成失敗・未生成・スキップであることを添える" in _hb608
+      and "承認依頼は終了チェックがOKになった後に行い、生成を後回しにした場合も承認依頼の前に生成する順序と、候補の表示を一致させる" in _hb608
+      and "生成前検証は未実施のため承認可否は未判定です。検証後に承認を依頼できる候補は8件" in _hb608
+      and "承認可否は未判定として、他の条件を満たす項目は「検証後に承認を依頼できる候補」として示す" in _bs608
+      and "生成が失敗・未生成・スキップのままの場合は、現在承認を依頼できる件数と言い切らず、他の条件を満たす項目は「生成が直れば承認を依頼できる候補」として分け" in _bs608
+      and "生成が失敗・未生成・スキップのままの報告では現在承認を依頼できる件数と言い切らず、他の条件を満たす項目は「生成が直れば承認を依頼できる候補」として分ける" in _as608
+      and "単独実行で独立レビューの実施状況が分からない場合は、承認できる状態とは言わず、レビュー後に承認を依頼できる候補として件数を示す" in _vs608)
+check("608 counting details and post-approval headline are pinned",
+      "判断の件数は論点単位で数え、同じ未決事項が複数の項目に記録されている場合は1件とする" in _hb608
+      and "理由別の件数の合計が保留件数を超えることがある旨を添える" in _hb608
+      and "対象の総数を示す場合は、承認済み・廃止済み（deprecated）などの対象外の内訳を分けて示し" in _hb608
+      and "承認が済んだ後の報告では、承認を依頼できる件数と保留件数が0件でもそれだけを並べず、承認済みで実装へ進める件数を冒頭に示す" in _hb608
+      and "段階ごとの件数は合計せず、最終段階の件数を使う" in _rs608
+      and "表示上の注意（display）でも、意味を変えずにAI側で直せるものは「AIが修正するもの」に入れ、「表示上の注意」には直せないものと今回直さないものの残件だけを残す" in _hb608
+      and "「ユーザー判断が必要なもの」には、冒頭の承認自体と重複させず、承認以外の判断を並べる" in _hb608
+      and "承認には、検証エラーが無いことと、未解決の確認事項が空であることと、必須のレビュー指摘が残っていないことと、独立レビュー（ユーザーの明示の指示で省略した場合を除く）と、ユーザーの承認が、それぞれ別に要る" in _hb608)
+check("608 details split by who acts next and stay complete",
+      "- AIが修正するもの:" in _hb608 and "- ユーザー判断が必要なもの:" in _hb608
+      and "- 表示上の注意:" in _hb608
+      and "区分は、警告の種類だけで決めず、次に動くのが誰かで決める" in _hb608
+      and "同じ件を重複して列挙しない" in _hb608
+      and "エラーと警告の全件は詳細として省略せずに残し、冒頭の件数で詳細を置き換えない" in _hb608)
+check("608 RESULT OK is distinguished from approval and implementation",
+      "`RESULT: OK` は、エラーが0件で機械検証に通ったことだけを意味し、警告が残っていても出る" in _hb608
+      and "承認済みであること、承認を依頼できること、実装へ進めることを意味しない" in _hb608
+      and "生成前検証を省略した場合は、冒頭に「生成前検証は未実施」と明記し、検証に通ったとは言わない" in _hb608
+      and "`RESULT: OK` はエラーが0件で機械検証に通ったことだけを意味し、警告が残っていても出る。承認済み・承認を依頼できる・実装へ進めることとは区別して説明する" in _vs608)
+check("608 failure states are shown per artifact first",
+      "検証ゲートで止まった場合は、Markdownも閲覧用HTMLも未生成であり、前回の生成物が残っていても、正本が変わっていれば最新ではなく、変わったか確認できない場合は最新とは限らない" in _hb608
+      and "「Markdownは更新済み、HTMLは生成失敗」と示し、前回のHTMLが残っていても最新ではない" in _hb608
+      and "`POST-BUILD CHECK: NG` の場合は、新しいMarkdownは反映されず前回の生成物がそのまま残っており、閲覧用HTMLも再生成されていないことを示し、生成物の確認や実装を案内しない" in _hb608
+      and "生成をスキップした成果物（`--no-html` やツールが無い場合の閲覧用HTMLなど）は、理由とともにスキップと示し、前回分が残っていても、正本が変わっていれば最新ではなく、変わったか確認できない場合は最新とは限らない" in _hb608
+      and "検証エラーがある間は、エラーと無関係だと確認できた項目だけを数え、帰属がはっきりしない項目は保留に入れる" in _hb608
+      and "HTML生成で失敗した場合は「Markdownは更新済み、HTMLは生成失敗」であることを、冒頭で示す" in _bs608)
+check("608 validate build author router and prompts carry the headline",
+      "冒頭で、検証の結果として何ができるか（承認を依頼できる件数と保留件数）と、今回必要な判断を先に伝える" in _vs608
+      and "詳細は「AIが修正するもの」「ユーザー判断が必要なもの」「表示上の注意」に分け" in _vs608
+      and "冒頭で、成果物ごとの状態（Markdown・閲覧用HTML・目次と _project が、更新済み・未生成・生成失敗・スキップのどれか）と、承認を依頼できる件数と保留件数（理由付き）と、今回必要な判断を先に伝える" in _bs608
+      and "冒頭で、何ができたか（成果物ごとの状態を含む）と、承認を依頼できる件数と保留件数（理由付き）と、今回必要な判断を先に伝える" in _as608
+      and "件数やサマリ行から始めず、`references/handback-guide.md` の「検証・生成報告の冒頭と詳細の区分」の冒頭" in _rs608
+      and "報告は件数から始めず、冒頭で、承認を依頼できる件数と保留件数（理由付き）と、今回必要な判断を先に伝える" in _vp608
+      and "成果物ごとの状態（Markdown・閲覧用HTML・目次と _project が更新済み・未生成・生成失敗・スキップのどれか）" in _bp608
+      and "検証未実施・生成未完了の場合は承認を依頼できる件数と言い切らず、候補として分ける" in _bp608
+      and "報告はリンク・レビュー・走査結果・サマリ行の列挙から始めず、冒頭で" in _ap608
+      and "検証・生成の結果は件数やサマリ行から始めず、冒頭で成果物ごとの状態と、承認を依頼できる件数と保留件数（理由付き）と、今回必要な判断を先に伝え" in _rp608)
+
+# 269. Issue #609: initial-setup questions use symmetric options
+# in the user's words. Screen presence and folder separation are
+# judged separately (a screen-bearing monolith may still merge
+# folders without losing SCR), starter-policy recommendation
+# follows consistency with existing rules instead of "take all",
+# and terms are Japanese-first with the original as a supplement.
+_pi609 = (SKILLS / "tora-project-init/SKILL.md").read_text(
+    encoding="utf-8")
+check("609 screen presence and folder separation are separate",
+      "「画面の有無」と「仕様フォルダを分けるか」は、別の判断として分けて聞く" in _pi609
+      and "画面を持つ一体型のアプリでも、フォルダをまとめる構成は選べる" in _pi609
+      and "A. 分ける:" in _pi609 and "B. まとめる:" in _pi609
+      and "分けない設定にしておきますか" not in _pi609
+      and "画面がある場合は、フォルダをまとめる構成でも profile: web の既定のままにし、SCR を skip にしない" in _pi609
+      and "画面が無い場合だけ profile を generic にし" in _pi609)
+check("609 starter recommendation follows existing rules",
+      "推奨は、既存のルールとの一致を見て出す" in _pi609
+      and "一致するものは入れることをすすめ、食い違うもの" in _pi609
+      and "既存ルールが無い場合は、全部を一括ですすめず" in _pi609
+      and "迷う場合は全部がおすすめ" not in _pi609)
+check("609 terms are Japanese-first",
+      "用語は日本語を先にし、元の用語は補足に回す" in _pi609
+      and "業務分類（ドメイン）" in _pi609
+      and "仕様と実装の対応確認（意味的チェック）" in _pi609
+      and "利用者が7スキルの名前を覚えなくても進められる" in _pi609
+      and "FE/BE" not in _pi609
+      and "入れることをおすすめとして聞く" not in _pi609
+      and "判断材料が無くおまかせの場合は" in _pi609
+      and "画面が無い場合は frontend 区分を残さず" in _pi609)
+
+# 270. Issue #610: direction confirmation uses one surface and
+# the overview poster is optional. Confirmation may use the
+# viewing-HTML item page provided the latest generated content
+# is readable (regenerated after the last change); generated
+# Markdown is the alternative/distribution form. The poster is
+# limited to new projects and large changes where sharing the
+# overall picture is needed, not small feature additions.
+_as610 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+_hb610 = (SKILLS / "tora-router/references/handback-guide.md").read_text(
+    encoding="utf-8")
+_cf610 = (SKILLS / "tora-router/references/change-flows.md").read_text(
+    encoding="utf-8")
+check("610 direction confirmation may use HTML when latest",
+      "確認は、最新の生成内容を読めることを条件に、閲覧HTMLの該当項目でも生成された Markdown でも行える" in _as610
+      and "生成が失敗・未生成・古いままの面は案内せず、再生成してから案内する" in _as610
+      and "生成された Markdown は代替・配布用としてあわせて示す" in _as610
+      and "最新の生成内容を読めることを条件に、閲覧HTMLの要件項目を基本として案内し" in _hb610
+      and _cf610.count("最新の生成内容を読めることを条件に閲覧HTMLの要件項目を基本として案内し") == 2)
+check("610 poster is limited to overall-picture sharing",
+      "プロジェクト概要ポスター（SVG の 1 枚絵）は、全体像の共有が必要な場合に限って作り" in _as610
+      and "小さい機能追加では、新規作成も既存ポスターの更新も必須とせず" in _as610
+      and "全体像の共有が必要な新規案件では" in _cf610
+      and "全体像が変わる大きな変更の場合に限って" in _cf610
+      and "小さい機能追加では更新も新規作成も必須としない" in _cf610
+      and _cf610.count("生成された Markdown は代替・配布用") == 2
+      and "生成された Markdown は代替・配布用としてあわせて示す" in _hb610
+      and "ポスター案がある場合はその採用も揃えて反映し" in _as610)
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

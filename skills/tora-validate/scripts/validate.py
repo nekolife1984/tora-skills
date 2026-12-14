@@ -445,7 +445,7 @@ for iid, it in items.items():
     if not isinstance(recorded, str):
         errors.append(f"{iid}: approved_hash must be a string (record it with approval.py record)")
     elif st == "approved" and recorded != _approval_hash(it["data"]):
-        warnings.append(f"{iid}: meaning changed after approval (approved_hash mismatch); re-approve and re-record with approval.py record, or revert the change")
+        warnings.append(f"{iid}: meaning changed after approval (approved_hash mismatch); if this is an approved change-proposal diff reflected as approved, update approved_by/approved_at and re-record with approval.py record without re-approval after the post-reflection review confirms it is within scope, if this is an emergency-fix catch-up, get post-approval and then update approved_by/approved_at and re-record with approval.py record; otherwise update the change proposal (only if nothing has been reflected yet or the reflected part was reverted) or create a separate change proposal for the additional diff and get it approved, or revert the excess, before re-recording")
     elif st in ("draft", "review"):
         warnings.append(f"{iid}: approved_hash present on a {st} item; clear it until approval")
 

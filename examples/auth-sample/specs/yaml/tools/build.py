@@ -324,7 +324,21 @@ VALUE_LABELS = {
     "automation": {"not_yet": "未実施", "automated": "自動化済み", "not_applicable": "対象外"},
     "auth": {"none": "認証なし", "bearer": "Bearerトークン", "basic": "Basic認証",
              "api_key": "APIキー", "oauth2": "OAuth 2.0", "session": "セッション"},
+    "profile": {"web": "Web構成（web）", "generic": "汎用構成（generic）"},
+    "reuse": {"forbidden": "再利用しない", "allowed": "再利用できる"},
 }
+# Item type codes as display names (#600), mirroring the viewing
+# HTML: the code stays, in parentheses, because it is part of
+# every item ID.
+TYPE_CODE_LABELS = {"REQ": "要件", "SPEC": "機能仕様", "FLOW": "業務フロー", "SCR": "画面仕様",
+                    "IF": "インターフェース", "DATA": "データ（論理）", "PDATA": "データ（物理）",
+                    "NFR": "非機能要件", "PERM": "権限マトリクス", "STATE": "状態遷移",
+                    "JOB": "バッチ・ジョブ", "DEP": "デプロイ・環境", "OPS": "運用仕様",
+                    "DES": "設計", "DDES": "詳細設計", "DEC": "決定記録", "TEST": "テスト仕様",
+                    "POL": "方針"}
+def type_code_label(code):
+    name = TYPE_CODE_LABELS.get(str(code))
+    return f"{name}（{code}）" if name else str(code)
 # Per-type overrides for top-level field headings: the same key can mean
 # different things per item type (transitions are screen transitions in a
 # screen spec, state transitions in a state spec). They apply only when
@@ -2072,7 +2086,7 @@ def _write_generated_project(items_dir) -> None:
                     lines.append(str(_v).strip())
                 lines.append("")
         if _proj.get("profile"):
-            lines += ["## プロファイル", str(_proj["profile"]), ""]
+            lines += ["## プロファイル", str(vlabel("profile", _proj["profile"])), ""]
         _doms = _proj.get("domains") or []
         if _doms:
             lines.append("## ドメイン")
@@ -2086,14 +2100,35 @@ def _write_generated_project(items_dir) -> None:
             lines.append("## コンポーネント")
             for _cid in _comp_ids:
                 _clab = VALUE_LABELS.get("component", {}).get(_cid)
-                lines.append(f"- {_cid}" + (f"（{_clab}）" if _clab else ""))
+                lines.append(f"- {_clab}（{_cid}）" if _clab else f"- {_cid}")
             lines.append("")
         _sts = _proj.get("statuses") or []
         if _sts:
-            lines += ["## 状態", ", ".join(str(x) for x in _sts), ""]
+            lines += ["## 状態", "、".join(str(vlabel("status", x)) for x in _sts), ""]
         _idr = _proj.get("id_rules") or {}
-        if isinstance(_idr, dict) and _idr.get("format"):
-            lines += ["## IDの形式", f"`{_idr['format']}`", ""]
+        if isinstance(_idr, dict) and (_idr.get("format") or _idr.get("types") or _idr.get("reuse")):
+            lines.append("## IDの形式")
+            if _idr.get("format"):
+                lines.append(f"- 形式: `{_idr['format']}`")
+            if isinstance(_idr.get("types"), list) and _idr["types"]:
+                lines.append("- 種類: " + "、".join(type_code_label(x) for x in _idr["types"]))
+            if _idr.get("reuse"):
+                lines.append(f"- IDの再利用: {vlabel('reuse', _idr['reuse'])}")
+            lines.append("")
+        _app = _proj.get("applicability") or []
+        _app_rows = [e for e in _app if isinstance(e, dict) and e.get("type")] \
+            if isinstance(_app, list) else []
+        if _app_rows:
+            # Which item types this project writes (#600): the
+            # same table the viewing HTML shows, in Japanese.
+            _APP_DECISION_LABELS = {"apply": "作る", "skip": "作らない", "undecided": "未定"}
+            lines += ["## 適用方針", "",
+                      "項目の種類ごとに、その仕様書を作るかどうかを定める。", "",
+                      "| 項目の種類 | 作るかどうか | 理由 |", "|---|---|---|"]
+            for _e in _app_rows:
+                _reason = str(_e.get("reason") or "").replace("|", "\\|").replace("\n", " ")
+                lines.append(f"| {type_code_label(_e['type'])} | {_APP_DECISION_LABELS.get(str(_e.get('decision')), _e.get('decision') or '')} | {_reason} |")
+            lines.append("")
         (proj_dir / "project.md").write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
         written += 1
     for _fname, _appendix in _regs:

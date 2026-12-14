@@ -211,7 +211,7 @@ def cmd_check(items):
         elif recorded != approval_hash(data):
             changed.append(item_id)
     for item_id in changed:
-        print(f"changed: {item_id} (meaning differs from the approved_hash recorded at approval; re-approve and re-record, or revert)")
+        print(f"changed: {item_id} (meaning differs from the approved_hash recorded at approval; if this is an approved change-proposal diff reflected as approved, update approved_by/approved_at and re-record without re-approval after the post-reflection review confirms it is within scope, if this is an emergency-fix catch-up, get post-approval and then update approved_by/approved_at and re-record; otherwise update the change proposal (only if nothing has been reflected yet or the reflected part was reverted) or create a separate change proposal for the additional diff and get it approved, or revert the excess, before re-recording)")
     for item_id in unrecorded:
         print(f"unrecorded: {item_id} (no approved_hash yet)")
     if not changed and not unrecorded:

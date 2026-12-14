@@ -9,8 +9,9 @@ and image assets) and writes a single self-contained HTML file
 for browsing: project overview, item cards grouped by type, a
 menu with search and status filtering, project-common pages
 (overview, the confirmation digest for pending approvals,
-open questions and items changed after approval, the traceability matrix and the eight
-registries), per-item pages with a
+open questions and items changed after approval, the change
+proposals with a page per proposal, the traceability matrix
+and the eight registries), per-item pages with a
 collapsed basic-information block, a collapsible page contents
 list on long pages, direct links to each section
 (#<item id>/<field>), search results naming the matched
@@ -123,6 +124,8 @@ TEMPLATE = '''
   .links a { display:inline-block; margin:0 8px 8px 0; padding:6px 12px; border:1px solid var(--border); border-radius:8px; text-decoration:none; color:var(--ink); background:var(--panel); font-size:13.5px; }
   td a, p.body a { color:var(--ink); }
   tr.reg-target td { background:var(--active); }
+  /* Proposal before/after/summary keep their line breaks (#598). */
+  table.change-table td { white-space:pre-wrap; }
   .page-toc { margin:16px 0 4px; border:1px solid var(--border); border-radius:10px; padding:10px 16px; background:var(--panel); }
   .page-toc summary { cursor:pointer; font-size:15px; font-weight:700; }
   .page-toc ul { margin:8px 0 4px; }
@@ -258,6 +261,8 @@ let printOpened = [];
 addEventListener("beforeprint", () => { printOpened = [...document.querySelectorAll("details:not([open])")]; printOpened.forEach(d => d.open = true); });
 addEventListener("afterprint", () => { printOpened.forEach(d => d.open = false); printOpened = []; });
 const items = DATA.items;
+const changes = DATA.changes || [];
+const changesBroken = DATA.changes_broken || [];
 const byId = Object.fromEntries(items.map(i => [i.id, i]));
 const TYPE_LABEL = {REQ:"要件",SPEC:"機能仕様",FLOW:"業務フロー",SCR:"画面仕様",IF:"インターフェース",DATA:"データ（論理）",PDATA:"データ（物理）",NFR:"非機能要件",PERM:"権限マトリクス",STATE:"状態遷移",JOB:"バッチ・ジョブ",DEP:"デプロイ・環境",OPS:"運用仕様",DES:"設計",DDES:"詳細設計",DEC:"決定記録",TEST:"テスト仕様",POL:"方針"};
 const TYPE_ORDER = Object.keys(TYPE_LABEL);
@@ -316,10 +321,60 @@ elements:"画面要素",event:"イベント",file:"ファイル",holidays:"休�
 implementation:"実装",impacts:"影響",items:"項目",layout:"レイアウト",link_type:"リンク種別",link_types:"リンク種別",
 links:"リンク",logs:"ログ",meaning:"意味",openapi_ref:"OpenAPI参照先",out_of_scope:"対象外",overview_image:"概要画像",
 parameters:"パラメータ",profile:"プロファイル",project:"プロジェクト",purpose:"目的",reading_start:"読み始め",reason:"理由",reason_kind:"理由の種別",
-reuse:"再利用",severity:"重要度",statuses:"状態の語彙",systems:"システム",tables:"テーブル",term:"用語",
+reuse:"再利用",severity:"重要度",statuses:"状態の語彙",systems:"システム",tables:"テーブル",term:"用語",expires_at:"期限",waiver_closed_at:"例外の終了",
 terms:"用語",test_command:"テストコマンド",tokens:"トークン",types:"種別",unchanged:"変えないもの",upstream:"上位",
 valid_to:"終了日"};
 const RULE_GROUP = {"ubiquitous":"常時適用","event-driven":"イベント駆動","state-driven":"状態駆動","optional":"任意機能","unwanted":"異常対応","plain":"その他"};
+// Value display labels (#600), mirroring the generated
+// Markdown's VALUE_LABELS: the YAML keys and values stay as
+// they are, only the display is Japanese. Values with no entry
+// (ids, registry keys, data type names, user-written text)
+// show as written.
+const VALUE_LABEL_JA = {
+  types:{REQ:"要件（REQ）",SPEC:"機能仕様（SPEC）",FLOW:"業務フロー（FLOW）",SCR:"画面仕様（SCR）",IF:"インターフェース（IF）",DATA:"データ（論理）（DATA）",PDATA:"データ（物理）（PDATA）",NFR:"非機能要件（NFR）",PERM:"権限マトリクス（PERM）",STATE:"状態遷移（STATE）",JOB:"バッチ・ジョブ（JOB）",DEP:"デプロイ・環境（DEP）",OPS:"運用仕様（OPS）",DES:"設計（DES）",DDES:"詳細設計（DDES）",DEC:"決定記録（DEC）",TEST:"テスト仕様（TEST）",POL:"方針（POL）"},
+  component:{common:"共通",frontend:"フロントエンド",backend:"バックエンド"},
+  components:{common:"共通（common）",frontend:"フロントエンド（frontend）",backend:"バックエンド（backend）"},
+  status:{draft:"下書き",review:"レビュー中",approved:"承認済み",deprecated:"廃止"},
+  statuses:{draft:"下書き",review:"レビュー中",approved:"承認済み",deprecated:"廃止"},
+  level:{basic:"基本",detailed:"詳細"},
+  priority:{must:"必須",should:"推奨",could:"任意",high:"高",medium:"中",low:"低"},
+  verification_method:{test:"テスト",inspection:"検査",analysis:"分析",demonstration:"実演"},
+  layer:{logical:"論理",physical:"物理"},
+  kind:{api:"API",file:"ファイル",acceptance:"受け入れ"},
+  pattern:{ubiquitous:"常時適用","event-driven":"イベント駆動","state-driven":"状態駆動",optional:"任意機能",unwanted:"異常対応",plain:"その他"},
+  effect:{allow:"許可",deny:"禁止"},
+  category:{functional:"機能",security:"セキュリティ",usability:"使いやすさ",performance:"性能",reliability:"信頼性"},
+  automation:{not_yet:"未実施",automated:"自動化済み",not_applicable:"対象外"},
+  auth:{none:"認証なし",bearer:"Bearerトークン",basic:"Basic認証",api_key:"APIキー",oauth2:"OAuth 2.0",session:"セッション"},
+  decision:{apply:"作る",skip:"作らない",undecided:"未定"},
+  profile:{web:"Web構成（web）",generic:"汎用構成（generic）"},
+  reuse:{forbidden:"再利用しない",allowed:"再利用できる"},
+};
+// Project-defined component names win over the defaults, in
+// the same order as the generated Markdown: components[].label
+// first, then component_labels.
+for (const c of DATA.project.components || [])
+  if (c && typeof c === "object" && c.id && c.label) {
+    VALUE_LABEL_JA.component[c.id] = c.label;
+    VALUE_LABEL_JA.components[c.id] = `${c.label}（${c.id}）`;
+  }
+for (const [k, v] of Object.entries(DATA.project.component_labels || {})) {
+  VALUE_LABEL_JA.component[k] = v;
+  VALUE_LABEL_JA.components[k] = `${v}（${k}）`;
+}
+// The applicability conversions are scoped to that table: a DEC
+// item's decision is prose (decision: apply stays as written),
+// and a data field's type: DATA is a data type, not an item
+// type code.
+const valueLabel = (parent, v, ctx) => {
+  if (parent === "decision" && ctx !== "applicability") return v;
+  if (parent === "type" && ctx === "applicability")
+    return VALUE_LABEL_JA.types[v] || v;
+  return (parent && Object.hasOwn(VALUE_LABEL_JA, parent)
+    && Object.hasOwn(VALUE_LABEL_JA[parent], v))
+    ? VALUE_LABEL_JA[parent][v] : v;
+};
+const statusJa = s => valueLabel("status", s || "");
 const HIDDEN = new Set(["id","type","title","status","links","link_types","level","layer","_approval_changed"]);
 const META = new Set(["domain","component","version","owner","created","updated","approved_by","approved_at","approved_hash","tags","verification_method","priority","category","source"]);
 // Fixed reading order per item type (#579): the YAML source may
@@ -400,7 +455,7 @@ function tableCols(rows) {
 }
 // Nested labels that depend on the parent field: a participant's
 // role is 役割, not the permission matrix's ロール.
-const NESTED_FIELD_LABEL = {participants:{role:"役割"}};
+const NESTED_FIELD_LABEL = {participants:{role:"役割"},applicability:{type:"項目の種類",decision:"作るかどうか"}};
 const META_ORDER = ["domain","component","version","owner","created","updated","approved_by","approved_at","approved_hash","tags","source","priority","category","verification_method"];
 // Per-type heading overrides, mirroring the generated Markdown:
 // the same key can mean different things per item type.
@@ -462,14 +517,14 @@ const figureBlock = inner =>
 const numberedSteps = v => Array.isArray(v) && v.length > 0 && v.every(x =>
   x && typeof x === "object" && !Array.isArray(x) && "action" in x
   && Object.keys(x).every(k => ["action", "expected", "confirm"].includes(k)));
-function valueHtml(v, parent) {
+function valueHtml(v, parent, ctx) {
   if (v === null || v === undefined || v === "") return "";
   if (typeof v === "boolean") return v ? "はい" : "いいえ";
-  if (typeof v !== "object") return esc(v);
+  if (typeof v !== "object") return esc(valueLabel(parent, v, ctx));
   if (Array.isArray(v)) {
     if (!v.length) return "";
     if (v.every(x => x === null || typeof x !== "object"))
-      return "<ul>" + v.map(x => `<li>${esc(x)}</li>`).join("") + "</ul>";
+      return "<ul>" + v.map(x => `<li>${esc(valueLabel(parent, x, ctx))}</li>`).join("") + "</ul>";
     if (v.every(x => x && typeof x === "object" && !Array.isArray(x))) {
       const cols = tableCols(v);
       // procedure steps carry a number (584), mirroring the
@@ -482,9 +537,9 @@ function valueHtml(v, parent) {
         v.map((x, i) => "<tr>"
           + (numbered ? `<td data-label="番号">${i + 1}</td>` : "")
           + cols.map(c =>
-          `<td data-label="${esc(label(c, null, parent))}">${valueHtml(x[c], c)}</td>`).join("") + "</tr>").join(""));
+          `<td data-label="${esc(label(c, null, parent))}">${valueHtml(x[c], c, parent)}</td>`).join("") + "</tr>").join(""));
     }
-    return v.map(x => `<div>${valueHtml(x, parent)}</div>`).join("");
+    return v.map(x => `<div>${valueHtml(x, parent, ctx)}</div>`).join("");
   }
   const rows = Object.entries(v).filter(([,x]) => x !== null && x !== "" && !(Array.isArray(x) && !x.length)).sort(([a], [b]) => byKeyOrder(a, b));
   if (!rows.length) return "";
@@ -512,7 +567,8 @@ function graphSvg(nodes, edges) {
   // Nodes are strings or item labels. Edge endpoints are node indexes.
   const n = nodes.length;
   if (!n) return "";
-  const W = Math.max(360, n * 190), H = n <= 3 ? 190 : 340;
+  const W = Math.max(360, n * 190);
+  let H = n <= 3 ? 190 : 340;
   const cx = W / 2, cy = H / 2;
   const pos = nodes.map((_, i) => {
     if (n === 1) return [cx, cy];
@@ -520,26 +576,113 @@ function graphSvg(nodes, edges) {
     const a = -Math.PI / 2 + i * 2 * Math.PI / n;
     return [cx + Math.cos(a) * (W / 2 - 105), cy + Math.sin(a) * (H / 2 - 55)];
   });
+  // Self loops stack upward from their node (#596); shift the
+  // whole drawing down and grow the canvas so the outermost
+  // loop and its label stay inside the viewBox, including a
+  // loop on the topmost node of a circular layout.
+  const selfCount = {};
+  edges.forEach(e => { if (e.from === e.to) selfCount[e.from] = (selfCount[e.from] || 0) + 1; });
+  let topPad = 0;
+  for (const [node, count] of Object.entries(selfCount)) {
+    topPad = Math.max(topPad, 92 + (count - 1) * 34 - pos[node][1]);
+  }
+  if (topPad > 0) {
+    pos.forEach(p => { p[1] += topPad; });
+    H += topPad;
+  }
   const bw = 150, bh = 46;
-  let defs = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e8762d"/></marker></defs>`;
+  let defs = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e8762d"/></marker></defs>`;
+  // Edges between the same pair of nodes (either direction) and
+  // repeated self loops would otherwise be drawn on top of each
+  // other (#596): spread their bends (and loop sizes) by their
+  // order within the pair, measured along the pair's canonical
+  // direction (lower index to higher) so opposite-direction edges
+  // separate instead of coinciding.
+  const pairKey = e => Math.min(e.from, e.to) + "-" + Math.max(e.from, e.to);
+  const pairCount = {};
+  edges.forEach(e => { pairCount[pairKey(e)] = (pairCount[pairKey(e)] || 0) + 1; });
+  const pairSeen = {};
   let lines = "", labels = "";
   edges.forEach((e, idx) => {
     const [x1, y1] = pos[e.from], [x2, y2] = pos[e.to];
+    const key = pairKey(e), k = pairCount[key];
+    const j = pairSeen[key] = (pairSeen[key] || 0) + 1;
     if (e.from === e.to) {
-      lines += `<path d="M ${x1 - 30} ${y1 - bh / 2} C ${x1 - 55} ${y1 - 85}, ${x1 + 55} ${y1 - 85}, ${x1 + 30} ${y1 - bh / 2}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
-      if (e.label) labels += `<text x="${x1}" y="${y1 - 78}" text-anchor="middle" font-size="11.5" fill="var(--muted)">${esc(e.label)}</text>`;
+      const grow = (j - 1) * 34;
+      const endX = Math.min(30 + (j - 1) * 13, 69), ctrlX = 55 + grow * 1.5;
+      lines += `<path d="M ${x1 - endX} ${y1 - bh / 2} C ${x1 - ctrlX} ${y1 - 85 - grow}, ${x1 + ctrlX} ${y1 - 85 - grow}, ${x1 + endX} ${y1 - bh / 2}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+      // Label just inside its own loop: the curve top rises
+      // 25.5px per extra loop (0.75 of the 34px control rise),
+      // so step the label by the same amount. A panel-coloured
+      // halo (paint-order stroke) keeps any curve that still
+      // passes behind the text from striking through it.
+      if (e.label) labels += `<text x="${x1}" y="${y1 - 70 - (j - 1) * 25.5}" text-anchor="middle" font-size="11.5" fill="var(--muted)" stroke="var(--panel)" stroke-width="3.5" style="paint-order:stroke">${esc(e.label)}</text>`;
       return;
     }
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
     const ux = dx / len, uy = dy / len;
-    const bend = (idx % 2 === 0 ? 1 : -1) * Math.min(38, len * 0.16);
+    const dir = e.from < e.to ? 1 : -1;
+    const nx = -uy * dir, ny = ux * dir;
+    let bend, shift = 0, side = 1, track = 0;
+    if (k === 1) {
+      bend = (idx % 2 === 0 ? 1 : -1) * Math.min(38, len * 0.16);
+      side = bend * dir < 0 ? -1 : 1;
+    } else {
+      const spacing = Math.min(56, len * 0.3, 180 / (k - 1));
+      const offset = (j - 1 - (k - 1) / 2) * spacing;
+      bend = offset * dir;
+      // Spread connection points evenly over the frame side
+      // so arrowheads stay distinct however many parallel
+      // edges there are, without leaving the box.
+      const extent = bw / 2 * Math.abs(nx) + bh / 2 * Math.abs(ny);
+      const maxShift = Math.min(20, Math.max(0, extent - 3));
+      shift = (j - 1 - (k - 1) / 2) * Math.min(12, 2 * maxShift / (k - 1));
+      side = offset < 0 ? -1 : 1;
+      // Stagger labels along the edge too: parallel vertical
+      // edges put same-height labels side by side, where long
+      // labels would hide each other.
+      track = (j - 1 - (k - 1) / 2) * 20;
+    }
     const mx = (x1 + x2) / 2 - uy * bend, my = (y1 + y2) / 2 + ux * bend;
-    const sx = x1 + ux * (bw / 2 * Math.abs(ux) + bh / 2 * Math.abs(uy)) * 0.9;
-    const sy = y1 + uy * (bw / 2 * Math.abs(ux) + bh / 2 * Math.abs(uy)) * 0.9;
-    const tx = x2 - ux * (bw / 2 * Math.abs(ux) + bh / 2 * Math.abs(uy)) * 0.95;
-    const ty = y2 - uy * (bw / 2 * Math.abs(ux) + bh / 2 * Math.abs(uy)) * 0.95;
+    // Endpoints where the shifted edge line crosses each node
+    // box, so arrowheads land on the frame at any angle.
+    const boxT = (cx0, cy0, vx, vy) => {
+      let t = Infinity;
+      if (Math.abs(vx) > 1e-9) t = Math.min(t, ((vx > 0 ? bw / 2 : -bw / 2) - cx0) / vx);
+      if (Math.abs(vy) > 1e-9) t = Math.min(t, ((vy > 0 ? bh / 2 : -bh / 2) - cy0) / vy);
+      return Math.max(0, t);
+    };
+    const t1 = boxT(nx * shift, ny * shift, ux, uy) * 0.92;
+    // Tip 3px inside the frame so the rounded corner (rx=10)
+    // cannot leave a visible gap.
+    const t2 = Math.max(0, boxT(nx * shift, ny * shift, -ux, -uy) - 1);
+    const sx = x1 + nx * shift + ux * t1, sy = y1 + ny * shift + uy * t1;
+    const tx = x2 + nx * shift - ux * t2, ty = y2 + ny * shift - uy * t2;
     lines += `<path d="M ${sx} ${sy} Q ${mx} ${my} ${tx} ${ty}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
-    if (e.label) labels += `<text x="${mx}" y="${my - 5}" text-anchor="middle" font-size="11.5" fill="var(--muted)">${esc(e.label)}</text>`;
+    if (e.label) {
+      // Parallel edges: label beside the curve's midpoint, on
+      // the side the curve bends to, far enough that neither
+      // its own line nor a neighbouring curve crosses the text
+      // (baseline 4px below the label centre). A lone edge
+      // keeps the long-standing control-point label, which
+      // separates labels of unrelated edges better.
+      const cmx = 0.25 * sx + 0.5 * mx + 0.25 * tx;
+      const cmy = 0.25 * sy + 0.5 * my + 0.25 * ty;
+      let lx = k === 1 ? mx : cmx + nx * side * 28 + ux * dir * track;
+      let ly = k === 1 ? my - 5 : cmy + ny * side * 28 + uy * dir * track + 4;
+      // A straight lane can pass behind an intermediate node
+      // (a transition skipping a state); slide its label along
+      // the edge so it does not sit inside that node's frame.
+      pos.forEach(([px, py], pi) => {
+        if (pi !== e.from && pi !== e.to
+            && Math.abs(lx - px) <= bw / 2 + 4 && Math.abs(ly - py) <= bh / 2 + 4) {
+          const slide = bw / 2 * Math.abs(ux) + bh / 2 * Math.abs(uy) + 24;
+          lx += ux * dir * slide;
+          ly += uy * dir * slide;
+        }
+      });
+      labels += `<text x="${lx}" y="${ly}" text-anchor="middle" font-size="11.5" fill="var(--muted)" stroke="var(--panel)" stroke-width="3.5" style="paint-order:stroke">${esc(e.label)}</text>`;
+    }
   });
   const boxes = nodes.map((label, i) => {
     const [x, y] = pos[i];
@@ -741,12 +884,19 @@ function glossHtml(text, used) {
 // Each section carries the plain text a reader sees in it, for
 // the search excerpt; registry references carry the expanded
 // registry content, not just the referenced keys.
-function flattenText(v) {
+function flattenText(v, parent, ctx) {
   if (v === null || v === undefined || v === "") return "";
   if (typeof v === "boolean") return v ? "はい" : "いいえ";
-  if (typeof v !== "object") return String(v);
-  if (Array.isArray(v)) return v.map(flattenText).filter(Boolean).join(" ");
-  return Object.values(v).map(flattenText).filter(Boolean).join(" ");
+  if (typeof v !== "object") {
+    // Both the displayed Japanese and the raw code are
+    // searchable (#600): 承認済み and approved alike.
+    const shown = valueLabel(parent, v, ctx);
+    return shown === v ? String(v) : `${v} ${shown}`;
+  }
+  if (Array.isArray(v))
+    return v.map(x => flattenText(x, parent, ctx)).filter(Boolean).join(" ");
+  return Object.entries(v)
+    .map(([k, x]) => flattenText(x, k, parent)).filter(Boolean).join(" ");
 }
 const cleanText = text => String(text ?? "").replace(/\\s+/g, " ").trim();
 // The keys a section's value is built from, with their Japanese
@@ -800,7 +950,7 @@ function sectionText(item, k, v) {
   if (k === "rules" && v && typeof v === "object" && !Array.isArray(v))
     return cleanText(Object.entries(v).map(([group, list]) =>
       `${RULE_GROUP[group] || group} ${flattenText(list)}`).join(" "));
-  return cleanText(flattenText(v));
+  return cleanText(flattenText(v, k));
 }
 const sectionHref = (item, key) => `#${esc(item.id)}/${encodeURIComponent(key)}`;
 // The labels drawn in a diagram, as displayed: strip the SVG
@@ -837,8 +987,8 @@ function itemSections(item) {
   if (metaRows.length) {
     sections.push({key: "_basic", label: "基本情報",
       html: `<details><summary style="cursor:pointer;font-size:15px;font-weight:700;border-left:4px solid var(--accent);padding-left:9px">基本情報</summary><dl class="kv" style="margin-top:12px">`
-        + metaRows.map(k => `<dt>${esc(label(k, item))}</dt><dd>${valueHtml(item[k])}</dd>`).join("") + `</dl></details>`,
-      text: cleanText(metaRows.map(k => `${label(k, item)} ${flattenText(item[k])}`).join(" ")),
+        + metaRows.map(k => `<dt>${esc(label(k, item))}</dt><dd>${valueHtml(item[k], k)}</dd>`).join("") + `</dl></details>`,
+      text: cleanText(metaRows.map(k => `${label(k, item)} ${flattenText(item[k], k)}`).join(" ")),
       terms: cleanText(metaRows.map(k => `${k} ${flattenKeys(item[k], item, k)}`).join(" "))});
   }
   const diagram = diagramFor(item);
@@ -867,7 +1017,7 @@ function itemSections(item) {
       : k === "calendar_ref" && typeof v === "string" ? (calendarRefHtml(v) ?? `<p class="body">${esc(v)}</p>`)
       : k === "layout" && v && v.file ? imageHtml(v.file) + valueHtml(v)
       : (typeof v === "string"
-          ? `<p class="body">${k === "description" || k === "rationale" ? glossHtml(v, usedTerms) : esc(v)}</p>`
+          ? `<p class="body">${k === "description" || k === "rationale" ? glossHtml(v, usedTerms) : esc(valueLabel(k, v))}</p>`
           : valueHtml(v, k));
     if (body) {
       sections.push({key: k, label: label(k, item), html: body,
@@ -902,7 +1052,7 @@ function itemSections(item) {
 const PAGE_TOC_MIN = 8;
 function itemPage(item, targetKey) {
   let h = `<div class="card">
-    <span class="badge">${esc(item.id)}</span><span class="badge">${esc(TYPE_LABEL[prefix(item.id)] || item.type || "")}</span><span class="badge ${esc(item.status || "")}">${esc(item.status || "")}</span>
+    <span class="badge">${esc(item.id)}</span><span class="badge">${esc(TYPE_LABEL[prefix(item.id)] || item.type || "")}</span><span class="badge ${esc(item.status || "")}">${esc(statusJa(item.status))}</span>
     <h2 class="title">${esc(item.title || "")}</h2>`;
   // An identification line at the top of the item (#585), so a
   // printed page says on its own which project and item it is,
@@ -920,7 +1070,7 @@ function itemPage(item, targetKey) {
     ident.push(`版: ${esc(item.version)}`);
   if (item.updated) ident.push(`更新日: ${esc(item.updated)}`);
   if (item.status) {
-    const st = STATUS_JA[item.status] || item.status;
+    const st = statusJa(item.status);
     ident.push(`状態: ${esc(st === item.status ? st : `${st}（${item.status}）`)}`);
   }
   h += `<p class="item-ident">識別: ${ident.join("｜")}</p>`
@@ -954,7 +1104,7 @@ function searchMatches(item, q) {
   const pat = new RegExp(q.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&"), "i");
   const candidates = [
     {key: "", label: "タイトル",
-     text: cleanText(`${item.id} ${item.title || ""} ${TYPE_LABEL[prefix(item.id)] || item.type || ""} ${item.status || ""}`),
+     text: cleanText(`${item.id} ${item.title || ""} ${TYPE_LABEL[prefix(item.id)] || item.type || ""} ${item.status || ""} ${statusJa(item.status)}`),
      terms: cleanText(`${item.type || ""} id title type status`)},
     // The summary is not rendered when a description exists, so
     // its match is shown as an item-level 要約 result: the
@@ -1023,7 +1173,7 @@ function homePage() {
     if (!groups[t]) continue;
     const list = groups[t].slice().sort((a, b) => a.id.localeCompare(b.id));
     h += `<section><h3 style="border-left:4px solid var(--accent);padding-left:9px">${esc(TYPE_LABEL[t])}（${list.length}件）</h3><div class="grid">`;
-    h += list.map(i => `<a class="tile" href="#${esc(i.id)}"><span class="badge ${esc(i.status || "")}">${esc(i.status || "")}</span><div class="t">${esc(itemName(i))}</div><div class="s">${esc(i.summary || i.description || "")}</div></a>`).join("");
+    h += list.map(i => `<a class="tile" href="#${esc(i.id)}"><span class="badge ${esc(i.status || "")}">${esc(statusJa(i.status))}</span><div class="t">${esc(itemName(i))}</div><div class="s">${esc(i.summary || i.description || "")}</div></a>`).join("");
     h += `</div></section>`;
   }
   return h;
@@ -1053,6 +1203,8 @@ function commonMenu() {
     `<a href="#_project" data-id="_project">プロジェクト概要</a>` +
     `<a href="#_digest" data-id="_digest">確認ダイジェスト（承認待ち${d.pending.length}・未決${d.qCount}${d.changed.length ? `・承認後変更${d.changed.length}` : ""}）</a>` +
     `<a href="#_matrix" data-id="_matrix">トレーサビリティ</a>` +
+    (changes.length || changesBroken.length
+      ? `<a href="#_changes" data-id="_changes">変更提案（${changes.length}件）</a>` : "") +
     regs.map(n => `<a href="#_registry/${n}" data-id="_registry/${n}">${esc(REGISTRY_LABEL[n])}</a>`).join("");
 }
 
@@ -1073,7 +1225,6 @@ function downstreamClosure(item) {
 // (下書きのみ; review counts as draft here), only deprecated TESTs
 // exist (廃止済みのみ), or no TEST is connected (TEST未接続). A
 // deprecated TEST never counts as reached.
-const STATUS_JA = {draft:"下書き", review:"レビュー中", approved:"承認済み", deprecated:"廃止"};
 function testCoverage(tests) {
   if (tests.some(t => t.status === "approved")) return ["ok", "承認済みあり"];
   if (tests.some(t => t.status !== "deprecated")) return ["warn", "下書きのみ"];
@@ -1109,8 +1260,8 @@ function matrixPage() {
     const isGap = r.status === "approved" && state[1] !== "承認済みあり";
     if (isGap) gaps++;
     return `<tr data-gap="${isGap ? "1" : ""}"><td data-label="要件">${itemLink(r)}</td>`
-      + `<td data-label="状態"><span class="badge ${esc(r.status || "")}">${esc(r.status || "")}</span></td>`
-      + `<td data-label="仕様">${cell(specs)}</td><td data-label="テスト仕様">${tests.length ? tests.map(t => `${itemLink(t)} <span class="badge ${esc(t.status || "")}">${esc(STATUS_JA[t.status] || t.status || "")}</span>`).join("<br>") : "—"}</td><td data-label="その他の下流">${othersCell}</td>`
+      + `<td data-label="状態"><span class="badge ${esc(r.status || "")}">${esc(statusJa(r.status))}</span></td>`
+      + `<td data-label="仕様">${cell(specs)}</td><td data-label="テスト仕様">${tests.length ? tests.map(t => `${itemLink(t)} <span class="badge ${esc(t.status || "")}">${esc(statusJa(t.status))}</span>`).join("<br>") : "—"}</td><td data-label="その他の下流">${othersCell}</td>`
       + `<td data-label="判定"><span class="badge" style="background:var(--${state[0]}-bg);color:var(--${state[0]})">${state[1]}</span></td></tr>`;
   }).join("");
   if (!reqs.length) return `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">トレーサビリティ</h2><p class="body">要件がまだありません。</p></div>`;
@@ -1149,7 +1300,7 @@ function digestPage() {
   }
   if (!pending.length) lines.push("承認待ちの項目はありません。");
   lines.push(qCount ? `決まっていないのは未決事項${qCount}件です。` : "未決事項はありません。");
-  if (changed.length) lines.push(`承認後に意味が変わった項目が${changed.length}件あります。再承認が必要です。`);
+  if (changed.length) lines.push(`承認後に意味が変わった項目が${changed.length}件あります。承認済みの変更提案の差分どおりの反映か確認してください。`);
   let h = head + `<section><h3>まずここだけ</h3><p class="body">${lines.map(esc).join("<br>")}</p></section>`;
   // 決まったこと: what the pending items propose.
   h += `<section><h3>決まったこと</h3>`;
@@ -1185,7 +1336,7 @@ function digestPage() {
   // matches the approved_hash recorded at approval (#560).
   h += `<section><h3>⚠ 承認後に変わった項目（${changed.length}件）</h3>`;
   h += changed.length
-    ? `<p class="body">承認時に記録したハッシュ（approved_hash）と現在の内容が食い違う項目です。再承認して記録し直すか、変更を戻してください。</p><ul>`
+    ? `<p class="body">承認時に記録したハッシュ（approved_hash）と現在の内容が食い違う項目です。承認済みの変更提案の差分どおりの反映であれば、反映後の仕様レビューで範囲内と確認してから、承認者と承認日を更新し、再承認なしで記録し直し、緊急修正の追いつかせであれば事後承認を得てから承認者と承認日を更新して記録し直し、そうでなければ変更提案を更新する（まだ何も反映していないか、反映した分を戻した場合に限る）か、追加の差分は別の変更提案として承認を得るか、超過分を取り消してから記録し直してください。</p><ul>`
         + changed.map(i => `<li>${itemLink(i)}</li>`).join("") + "</ul>"
     : `<p class="body">承認後に変わった項目はありません。</p>`;
   h += `</section>`;
@@ -1217,7 +1368,7 @@ function digestPage() {
         if (coverage !== "承認済みあり") notes.push(`テスト到達は「${coverage}」です（カバーの欠け）`);
       }
       return `<tr><td data-label="項目">${itemLink(i)}</td>`
-        + `<td data-label="状態"><span class="badge ${esc(i.status || "")}">${esc(i.status || "")}</span></td>`
+        + `<td data-label="状態"><span class="badge ${esc(i.status || "")}">${esc(statusJa(i.status))}</span></td>`
         + `<td data-label="下流">${down.length ? down.map(id => itemLink(byId[id])).join("<br>") : "なし"}</td>`
         + `<td data-label="確認ポイント">${notes.length ? notes.map(esc).join("<br>") : "—"}</td></tr>`;
     }).join("");
@@ -1234,6 +1385,102 @@ function digestPage() {
   return h + "</div>";
 }
 
+// Change proposals (#598): the proposal documents themselves,
+// which the confirmation digest does not carry. The list mirrors
+// the generated Markdown index; each proposal gets its own page
+// (#_changes/<file stem>) with reason, changes, what stays
+// unchanged and the impact candidates, linking target items by
+// their display name. A proposal that was applied keeps its
+// page: the pages are the change history.
+const CHANGE_STATUS_JA = {proposed:"提案中", approved:"承認済み", applied:"反映済み", rejected:"却下"};
+const CHANGE_KIND_JA = {add:"追加", modify:"変更", deprecate:"廃止"};
+const REASON_KIND_JA = {environment_change:"環境変化", operational_learning:"運用で得た知見", definition_correction:"定義の修正"};
+const IMPACT_DIRECTION_JA = {upstream:"上流", downstream:"下流", both:"両方向"};
+const IMPACT_DISPOSITION_JA = {follow:"追随する", unaffected:"影響なし"};
+const changeTitle = p => String(p.change?.title || p.change?.name || p._stem);
+const changeHref = p => `#_changes/${encodeURIComponent(p._stem)}`;
+const proposalItemCell = id => Object.hasOwn(byId, id) ? itemLink(byId[id]) : esc(id);
+
+function changesPage() {
+  let h = `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">変更提案</h2>`
+    + `<p class="body">生成時点の変更提案は ${changes.length}件です。承認済み仕様を変える提案書の一覧で、反映済みの提案も変更の履歴として残ります。</p>`;
+  if (changesBroken.length)
+    h += `<section><h3>読み込めなかった提案ファイル</h3><ul>`
+      + changesBroken.map(n => `<li>${esc(n)}</li>`).join("") + `</ul></section>`;
+  if (changes.length) {
+    const rows = changes.map(p => {
+      const c = p.change || {};
+      const n = (Array.isArray(p.changes) ? p.changes : []).filter(e => e && typeof e === "object").length;
+      return `<tr><td data-label="提案"><a href="${changeHref(p)}">${esc(changeTitle(p))}</a></td>`
+        + `<td data-label="状態">${esc(CHANGE_STATUS_JA[c.status] || c.status || "")}</td>`
+        + `<td data-label="作成">${esc(c.created || "")}</td>`
+        + `<td data-label="変更対象">${n}件</td></tr>`;
+    }).join("");
+    h += `<section>` + tableHtml("table-compare", "<th>提案</th><th>状態</th><th>作成</th><th>変更対象</th>", rows) + `</section>`;
+  }
+  return h + "</div>";
+}
+
+function changePage(stem) {
+  const p = changes.find(x => x._stem === stem);
+  if (!p) return changesPage();
+  const c = p.change || {};
+  let h = `<div class="card"><span class="badge">変更提案</span>`
+    + `<span class="badge">${esc(CHANGE_STATUS_JA[c.status] || c.status || "")}</span>`
+    + `<h2 class="title">${esc(changeTitle(p))}</h2>`;
+  const meta = [["状態", CHANGE_STATUS_JA[c.status] || c.status],
+    ["作成", c.created],
+    ["承認", c.approved_by ? `${c.approved_by}${c.approved_at ? `（${c.approved_at}）` : ""}` : ""],
+    ["理由の種別", REASON_KIND_JA[c.reason_kind] || c.reason_kind],
+    ["期限", c.expires_at],
+    ["例外の終了", c.waiver_closed_at],
+    ["正本", `specs/yaml/_plans/${p._stem}.change.yaml`]]
+    .filter(([, v]) => v !== null && v !== undefined && v !== "");
+  h += `<dl class="kv">` + meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("") + `</dl>`;
+  if (c.reason) h += `<section><h3>理由</h3><p class="body">${esc(String(c.reason).trim())}</p></section>`;
+  const rows = (Array.isArray(p.changes) ? p.changes : [])
+    .filter(e => e && typeof e === "object" && !Array.isArray(e));
+  if (rows.length) {
+    h += `<section><h3>変更内容</h3>` + tableHtml("table-stack change-table",
+      "<th>項目</th><th>種別</th><th>変更前</th><th>変更後</th><th>要約</th>",
+      rows.map(e => `<tr><td data-label="項目">${proposalItemCell(String(e.item || ""))}</td>`
+        + `<td data-label="種別">${esc(CHANGE_KIND_JA[e.kind] || e.kind || "")}</td>`
+        + `<td data-label="変更前">${valueHtml(e.before)}</td>`
+        + `<td data-label="変更後">${valueHtml(e.after)}</td>`
+        + `<td data-label="要約">${valueHtml(e.summary)}</td></tr>`).join(""))
+      + `</section>`;
+  }
+  let unc = p.unchanged;
+  if (unc !== null && unc !== undefined && !Array.isArray(unc)) unc = [unc];
+  const uncRows = (unc || []).filter(u => u && typeof u === "object" && !Array.isArray(u));
+  const uncText = (unc || []).filter(u => typeof u !== "object" || u === null);
+  if (uncRows.length || uncText.length) {
+    h += `<section><h3>変えないもの</h3>`;
+    if (uncRows.length)
+      h += tableHtml("table-stack change-table", "<th>項目</th><th>変えない振る舞い</th><th>備考</th>",
+        uncRows.map(u => `<tr><td data-label="項目">${proposalItemCell(String(u.item || ""))}</td>`
+          + `<td data-label="変えない振る舞い">${valueHtml(u.criterion)}</td>`
+          + `<td data-label="備考">${valueHtml(u.note)}</td></tr>`).join(""));
+    if (uncText.length)
+      h += "<ul>" + uncText.map(u => `<li>${Object.hasOwn(byId, u) ? itemLink(byId[u]) : esc(u)}</li>`).join("") + "</ul>";
+    h += `</section>`;
+  }
+  const impacts = (Array.isArray(p.impacts) ? p.impacts : [])
+    .filter(u => u && typeof u === "object" && !Array.isArray(u) && u.item);
+  if (impacts.length) {
+    h += `<section><h3>影響候補</h3>` + tableHtml("table-stack change-table",
+      "<th>項目</th><th>方向</th><th>ホップ数</th><th>扱い</th><th>備考</th>",
+      impacts.map(u => `<tr><td data-label="項目">${proposalItemCell(String(u.item))}</td>`
+        + `<td data-label="方向">${esc(IMPACT_DIRECTION_JA[u.direction] || u.direction || "")}</td>`
+        + `<td data-label="ホップ数">${esc(u.hops ?? "")}</td>`
+        + `<td data-label="扱い">${esc(u.disposition ? (IMPACT_DISPOSITION_JA[u.disposition] || u.disposition) : "未記録")}</td>`
+        + `<td data-label="備考">${valueHtml(u.note)}</td></tr>`).join(""))
+      + `</section>`;
+  }
+  h += `<p style="margin-top:18px"><a href="#_changes">変更提案の一覧へ戻る</a></p>`;
+  return h + "</div>";
+}
+
 function projectPage() {
   const p = DATA.project;
   let h = `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">プロジェクト概要</h2>`;
@@ -1242,7 +1489,16 @@ function projectPage() {
   for (const [k, v] of Object.entries(p).sort(([a], [b]) => pageRank(a) - pageRank(b) || a.localeCompare(b))) {
     if (v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
     const title = {project:"プロジェクト",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針"}[k] || label(k);
-    h += `<section><h3>${esc(title)}</h3>${typeof v === "string" ? `<p class="body">${esc(v)}</p>` : valueHtml(v)}</section>`;
+    // Components show their resolved display name (#600), the
+    // same one item pages use, whichever form project.yaml
+    // declares them in.
+    const body = k === "components" && Array.isArray(v)
+      ? "<ul>" + v.map(c => {
+          const id = c && typeof c === "object" ? c.id : c;
+          return `<li>${esc(valueLabel("components", id))}</li>`;
+        }).join("") + "</ul>"
+      : typeof v === "string" ? `<p class="body">${esc(valueLabel(k, v))}</p>` : valueHtml(v, k);
+    h += `<section><h3>${esc(title)}</h3>${body}</section>`;
   }
   return h + "</div>";
 }
@@ -1274,7 +1530,7 @@ function registryPage(name, entry, ordinal) {
           && (ordinal === undefined || ordinal === count);
         if (isTarget) targetDone = true;
         return `<tr data-reg-entry="${esc(x[keyField] ?? "")}"${isTarget ? ' class="reg-target"' : ""}>`
-          + cols.map(c => `<td data-label="${esc(label(c))}">${valueHtml(x[c], c)}</td>`).join("") + "</tr>";
+          + cols.map(c => `<td data-label="${esc(label(c, null, k))}">${valueHtml(x[c], c)}</td>`).join("") + "</tr>";
       }).join("");
       // Glossary definitions, errors, log events and metric
       // events are explanation; parameters, systems, calendars
@@ -1282,10 +1538,10 @@ function registryPage(name, entry, ordinal) {
       const kind = ["glossary", "errors", "logs", "metrics"].includes(name)
         ? "table-stack" : "table-compare";
       h += `<section><h3>${esc(label(k))}</h3>`
-        + tableHtml(kind, cols.map(c => `<th>${esc(label(c))}</th>`).join(""), rows)
+        + tableHtml(kind, cols.map(c => `<th>${esc(label(c, null, k))}</th>`).join(""), rows)
         + `</section>`;
     } else {
-      h += `<section><h3>${esc(label(k))}</h3>${valueHtml(v)}</section>`;
+      h += `<section><h3>${esc(label(k))}</h3>${valueHtml(v, k)}</section>`;
     }
   }
   return h + "</div>";
@@ -1463,7 +1719,14 @@ function route() {
   // (#581): the target of the page contents list, the section
   // links and the search results. Segments are decoded one by
   // one, as with the registry routes above.
-  const itemParts = regParts === null && rawId.includes("/") ? rawId.split("/") : null;
+  // #_changes is the change-proposal list; #_changes/<stem> is
+  // one proposal's page (#598). The stem is decoded as one
+  // segment, as with the registry routes above.
+  const changeParts = rawId === "_changes" || rawId.startsWith("_changes/")
+    ? rawId.split("/") : null;
+  const changeStem = changeParts !== null && changeParts.length > 1
+    ? decodeURIComponent(changeParts.slice(1).join("/")) : undefined;
+  const itemParts = regParts === null && changeParts === null && rawId.includes("/") ? rawId.split("/") : null;
   const itemId = itemParts === null ? id : decodeURIComponent(itemParts[0]);
   const sectionKey = itemParts !== null && itemParts.length > 1
     ? decodeURIComponent(itemParts[1]) : undefined;
@@ -1471,6 +1734,7 @@ function route() {
     id === "_digest" ? digestPage()
     : id === "_matrix" ? matrixPage()
     : id === "_project" ? projectPage()
+    : changeParts !== null ? (changeStem === undefined ? changesPage() : changePage(changeStem))
     : regParts !== null ? registryPage(regName, regEntry, regOrdinal)
     : byId[itemId] ? itemPage(byId[itemId], sectionKey) : homePage());
   const gapOnly = document.getElementById("gap-only");
@@ -1510,7 +1774,7 @@ function route() {
 
 document.getElementById("subtitle").textContent = `${items.length}項目`;
 const statuses = [...new Set(items.map(i => i.status).filter(Boolean))];
-document.getElementById("status").innerHTML += statuses.map(s => `<option>${esc(s)}</option>`).join("");
+document.getElementById("status").innerHTML += statuses.map(s => `<option value="${esc(s)}">${esc(statusJa(s))}</option>`).join("");
 document.getElementById("q").addEventListener("input", renderMenu);
 document.getElementById("status").addEventListener("change", renderMenu);
 document.getElementById("home").addEventListener("click", () => { location.hash = ""; });
@@ -1664,6 +1928,35 @@ def collect(source):
             if target in seen:
                 raise ValueError(f"project.yaml reading_start has a duplicate entry for {target}")
             seen.append(target)
+    # Change proposals (#598): the same reading as the generated
+    # Markdown. A file that does not parse is listed by name on
+    # the index page instead of stopping this build. On the
+    # normal build.py route a YAML syntax error still stops
+    # earlier at the validation gate; a file the gate passes
+    # (an empty change:, a date used as a key) is listed here.
+    changes, changes_broken = [], []
+    plans = source / "_plans"
+    if plans.is_dir():
+        for path in sorted(plans.glob("*.change.yaml")):
+            try:
+                data = load_yaml(path)
+            except Exception:
+                changes_broken.append(path.name)
+                continue
+            if isinstance(data, dict) and isinstance(data.get("change"), dict):
+                entry = _normalize_keys(data)
+                entry["_stem"] = path.name[: -len(".change.yaml")]
+                try:
+                    # A date used as a mapping key parses as YAML
+                    # but cannot be serialized for the page; list
+                    # the file instead of stopping the build.
+                    json.dumps(entry, ensure_ascii=False, default=str)
+                except (TypeError, ValueError):
+                    changes_broken.append(path.name)
+                    continue
+                changes.append(entry)
+            else:
+                changes_broken.append(path.name)
     registries = {}
     for name in REGISTRIES:
         path = source / "_project" / f"{name}.yaml"
@@ -1686,7 +1979,7 @@ def collect(source):
         else:
             mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
             assets[key] = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
-    return project, items, registries, assets
+    return project, items, registries, assets, changes, changes_broken
 
 
 def main() -> int:
@@ -1700,12 +1993,13 @@ def main() -> int:
         return 1
     out = pathlib.Path(args[1]) if len(args) > 1 else root / "html" / "index.html"
     try:
-        project, items, registries, assets = collect(root / "yaml")
+        project, items, registries, assets, changes, changes_broken = collect(root / "yaml")
     except Exception as error:
         print(f"ERROR: {error}")
         return 1
     payload = json.dumps(
-        {"project": project, "items": items, "registries": registries, "assets": assets},
+        {"project": project, "items": items, "registries": registries, "assets": assets,
+         "changes": changes, "changes_broken": changes_broken},
         ensure_ascii=False, default=str,
     ).replace("</", "<\\/")
     info = project.get("project")
