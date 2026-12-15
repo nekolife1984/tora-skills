@@ -297,18 +297,18 @@ for iid, it in items.items():
                     errors.append(f"{iid}: {_where}: id must be {_expected} (numbered per pattern in source order)")
                 if not isinstance(rule.get("text"), str) or not rule["text"]:
                     errors.append(f"{iid}: {_where}: text is required")
-    hits = [w for w in VAGUE_WORDS if any(w in s for s in _strings({k: v for k, v in it["data"].items() if k != "rules"}))]
+    _vague_src = {k: v for k, v in it["data"].items() if k != "rules"
+                  and not (it["data"].get("type") == "specification" and k == "examples")}
+    hits = [w for w in VAGUE_WORDS if any(w in s for s in _strings(_vague_src))]
     if hits:
         warnings.append(f"{iid}: possibly vague wording: {', '.join(hits)}")
 
-# concrete examples: a specification with rules but no examples is
-# hard to read and hard to test; the writing guide asks for at least
-# one example per specification
+# abolished field: a specification's examples (the decision table)
+# were abolished (#624); a leftover examples field is not an error,
+# but it no longer renders, so warn and ask for its removal
 for iid, it in items.items():
-    if it["data"].get("type") == "specification":
-        _rules = it["data"].get("rules")
-        if _rules and not it["data"].get("examples"):
-            warnings.append(f"{iid}: rules exist but no examples; add at least one concrete example")
+    if it["data"].get("type") == "specification" and "examples" in it["data"]:
+        warnings.append(f"{iid}: field 'examples' is abolished for specifications and no longer renders; remove it")
 # verification method: defined on requirements and specifications;
 # when recorded there, it must be one of the four
 for iid, it in items.items():
@@ -976,7 +976,7 @@ _TABLE_SHAPES = [
 _COMMON_FIELDS = {"id", "type", "title", "domain", "component", "status", "version", "owner", "created", "updated", "links", "link_types", "tags", "layout", "description", "summary", "rationale", "open_questions", "pending_confirmations", "suspect", "approved_by", "approved_at", "approved_hash", "uses_params", "error_codes", "log_events", "metric_events"}
 _KNOWN_FIELDS = {
     "requirement": {"acceptance_refs", "category", "constraints", "priority", "source", "examples", "verification_method"},
-    "specification": {"rules", "inputs", "outputs", "exceptions", "preconditions", "postconditions", "examples", "table_refs", "os_permissions", "verification_method"},
+    "specification": {"rules", "inputs", "outputs", "exceptions", "preconditions", "postconditions", "table_refs", "os_permissions", "verification_method"},
     "flow": {"stages", "start_condition", "end_condition"},
     "screen": {"fields", "actions", "transitions", "messages", "table_refs"},
     "interface": {"kind", "direction", "protocol", "method", "path", "auth", "participants", "request", "response", "records", "delivery", "lifecycle", "mapping", "realtime", "completion", "openapi_ref", "format", "encoding", "file_name_pattern", "header", "trailer", "delimiter", "line_ending", "location", "timing", "contract"},
@@ -1009,6 +1009,8 @@ for iid, it in items.items():
     known = _COMMON_FIELDS | _KNOWN_FIELDS.get(itype, set())
     for key in data.keys():
         if key not in known:
+            if itype == "specification" and key == "examples":
+                continue  # abolished field: warned separately above
             warnings.append(f"{iid}: field '{key}' is not a known {itype} field (not in the template or the common fields); check for a misspelling — unknown fields render under their raw key name")
     def _shape_check(field, rows):
         keysets = [_row_keyset(r) for r in rows]
@@ -1051,6 +1053,8 @@ for iid, it in items.items():
             if _msg not in warnings:
                 warnings.append(_msg)
     for field, value in data.items():
+        if itype == "specification" and field == "examples":
+            continue  # abolished field (#624): removal warning only
         if isinstance(value, list) and value and all(isinstance(r, dict) for r in value):
             _shape_check(field, value)
         elif field == "rules" and isinstance(value, dict):

@@ -9,7 +9,7 @@ log_events: [auth.login_success, auth.login_failure, auth.account_locked]
 metric_events: [auth.login_succeeded]
 approved_by: sample-reviewer
 approved_at: 2026-11-20
-approved_hash: 407d757b363500b3
+approved_hash: "04c7f20435f024ed"
 version: 1.1
 owner: sample-owner
 created: 2026-11-20
@@ -40,5 +40,3 @@ rules:
     - { id: X1, text: パスワードが一致しない場合、システムは失敗回数を1増やす }
 exceptions:
   - { code: AUTH_FAILED, condition: メールアドレスまたはパスワードが一致しない, message: メールアドレスまたはパスワードが違います }
-examples:
-  - { given: 登録済みユーザー, when: 正しいパスワードでログイン, then: result=ok }

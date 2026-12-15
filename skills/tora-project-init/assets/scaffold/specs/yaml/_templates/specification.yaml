@@ -29,8 +29,6 @@ rules:  # パターンごとのグループで書く。規則の文は EARS の�
     - { id: E1, text: <条件>のとき、システムは<応答>する }  # id はグループごとに連番にする（ubiquitous=U、event-driven=E、state-driven=S、optional=O、unwanted=X、plain=R）
 exceptions:
   - { code: <CODE>, condition: <条件>, message: <メッセージ> }
-examples:
-  - { given: <前提>, when: <操作>, then: <結果> }
 verification_method: null  # 任意（test / inspection / analysis / demonstration）: 満たしたことをどうやって確かめるか
 os_permissions:  # OS のアクセス許可（モバイルなどで OS の許可が要る場合に書く。無ければ書かなくてよい）
   - { permission_kind: <許可の種類（カメラ・位置情報・通知など）>, request_trigger: <要求する契機>, permission_scope: <必要な許可範囲>, when_denied: <拒否・限定許可時に可能な操作>, recheck_trigger: <設定変更後に再判定する契機> }

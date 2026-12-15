@@ -138,7 +138,8 @@ python3 <skill>/scripts/init.py <project> [--name <name>] [--no-separated] [--wi
 profile と applicability（種別ごとの適用方針）は、フォルダの分け方ではなく画面の有無で決める。
 画面がある場合は、フォルダをまとめる構成でも profile: web の既定のままにし、SCR を skip にしない。
 画面が無い場合だけ profile を generic にし、SCR を skip（理由: 画面がないため）にし、PERM・DEP・OPS を undecided に寄せるのが目安である。ユーザーが適用方針について既定と違う希望を述べた場合は、その内容で書き換える。
-applicability の decision は apply（作る）／skip（作らない。reason に理由を書く）／undecided（未定）の3値であり、checkup が「作る」のに項目が0件の種別を作り忘れの疑いとして報告する。形式は検証（validate）で確認できる。
+applicability の decision は apply（作る）／skip（作らない。reason に理由を書く）／undecided（未定）の3値であり、checkup が「作る」のに項目が0件の種別を作り忘れの疑いとして、「作らない」なのに項目が在る種別を矛盾として報告する。形式は検証（validate）で確認できる。
+初期設定は固定ではなく、途中で skip 種別を作る必要が出たら、項目作成に合わせて apply に直し、reason に経緯を残す（tora-author の手順3）。
 スターター方針は、どのプロジェクトでも使い回せる基本方針6件（POL-0001からPOL-0006、仕様と実装の一致、秘密情報と個人情報の取り扱い、変更と廃止の記録、コードをシンプルに保つ、コードの可読性を保つ、テストのRed確認）であり、選ばれたものが `specs/yaml/policies/` へ承認済みで展開され、最初から効力を持つ。
 初期化で選ばなかった方針を後から入れる場合は、tora-author の方針適用の流れ（`references/policy-application.md`）で1件ずつ確認し、承認してから効力を持つ。
 方針適合チェックの対象は承認済みの方針だけであり、draft のままでは実質的に効力を持たない。

@@ -2249,7 +2249,7 @@ try:
     ok5 = "- 対象範囲: 前月分のアカウントロック記録" in job2_134 and "対象範囲: 前月分のアカウントロック記録, 締め境界:" not in job2_134 and "- 再開単位:" in job2_134
     ok6 = "| [E-AUTH-001](../../../_project/errors.md#e-auth-001) | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません | 401 |" in spec134 and "- ログインに成功したとき、セッションが開始されていること" in spec134 and "| [auth.max_login_attempts](../../_project/params.md#auth-max_login_attempts) | 5 | 回 |" in flow134
     ok7 = "- 名前: login" in ddes134 and "  - 引数:" in ddes134 and "  - 手順:" in ddes134 and "- 名前: login, args:" not in ddes134
-    ok8 = "| 前提 | 操作 | 結果 |" in spec2_134 and "| 失敗回数=4 | 再度失敗 |" in spec2_134 and "- 前提: 失敗回数=4" not in spec2_134
+    ok8 = "判断表" not in spec2_134 and "| 前提 | 操作 | 結果 |" not in spec2_134  # specification examples abolished (#624)
     c = tmp / "render333"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     j134 = c / "specs/yaml/jobs/auth/JOB-AUTH-001.yaml"
     j134.write_text(j134.read_text(encoding="utf-8") + "job_dependencies:\n  - { job_ref: JOB-AUTH-002, wait_for: 当日分, condition: 前月の集計が完了していること }\n", encoding="utf-8")
@@ -2337,7 +2337,8 @@ try:
     sec137 = _sections(r.stdout).get("仕様書の適用方針", "")
     ok2 = r.returncode == 0 and "| バッチ・ジョブ | JOB |" in sec137.split("### 未定の種別")[0] \
         and "| 業務フロー | FLOW | 1 |" in sec137.split("### 未定の種別")[1] \
-        and "STATE" not in sec137 and "作る 16種別 / 作らない 1種別 / 未定 1種別" in sec137
+        and "| 状態遷移 | STATE | 1 | 状態を持たない仕様のため |" in sec137 \
+        and "作る 16種別 / 作らない 1種別 / 未定 1種別" in sec137
     pf137.write_text(pf137.read_text(encoding="utf-8").split("applicability:")[0]
                      + "# implementation (optional, used by tora-implement)\n# code_dir: .\n# test_command: \"\"\n", encoding="utf-8")
     r = run(VAL / "checkup.py", c / "specs")
@@ -2922,7 +2923,7 @@ if True:
 if True:
     sp151 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
     ok1 = sp151.index("メールアドレスとパスワードを受け取り") < sp151.index("**理由**:") < sp151.index("## 事前条件") \
-        and sp151.index("## 事前条件") < sp151.index("## 入力") < sp151.index("## 業務ルール") < sp151.index("## 例外処理") < sp151.index("## 判断表（具体例）\n") < sp151.index("## エラーコード") \
+        and sp151.index("## 事前条件") < sp151.index("## 入力") < sp151.index("## 業務ルール") < sp151.index("## 例外処理") < sp151.index("## エラーコード") and "判断表" not in sp151 \
         and sp151.index("## エラーコード") < sp151.index("## ログイベント") < sp151.index("## 計測イベント") < sp151.index("## 関係")
     jb151 = (EXAMPLE / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
     sp151b = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
@@ -3638,21 +3639,17 @@ if True:
     r = run(VAL / "validate.py", c / "ex/specs")
     ok8 = r.returncode == 0 and "verification_method" not in r.stdout
     check("writing quality 406: composite warning and verification_method", ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6} {ok7} {ok8}")
-# 169. examples 407: examples render as a given/when/then table,
-# requirements may carry examples too, and a specification with
-# rules but no examples draws a validation warning.
+# 169. examples 407: requirement examples render as a
+# given/when/then table. Specification examples were abolished
+# in #624 (see section 274).
 if True:
     r = run(VAL / "validate.py", EXAMPLE / "specs")
-    ok1 = r.returncode == 0 and "no examples" not in r.stdout
+    ok1 = r.returncode == 0 and "examples" not in r.stdout
     spec1_169 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
-    ok2 = "| 前提 | 操作 | 結果 |" in spec1_169 and "| 登録済みユーザー | 正しいパスワードでログイン | result=ok |" in spec1_169 and "- 前提: 登録済みユーザー" not in spec1_169
+    ok2 = "判断表" not in spec1_169 and "| 前提 | 操作 | 結果 |" not in spec1_169
     c = tmp / "examples169"; shutil.copytree(EXAMPLE, c / "ex")
-    _sp169 = c / "ex/specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
-    _d169 = _yaml.safe_load(_sp169.read_text(encoding="utf-8"))
-    _d169.pop("examples", None)
-    _sp169.write_text(_yaml.safe_dump(_d169, allow_unicode=True, sort_keys=False), encoding="utf-8")
     r = run(VAL / "validate.py", c / "ex/specs")
-    ok3 = r.returncode == 0 and "SPEC-AUTH-002: rules exist but no examples" in r.stdout
+    ok3 = r.returncode == 0 and "rules exist but no examples" not in r.stdout
     _rq169 = c / "ex/specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
     _r169 = _yaml.safe_load(_rq169.read_text(encoding="utf-8"))
     _r169["examples"] = [{"given": "登録済みユーザー", "when": "正しいパスワードでログインする", "then": "ダッシュボードが表示される"}]
@@ -3666,8 +3663,8 @@ if True:
     ok5 = r.returncode == 0 and "| 前提 | 操作 | 結果 |" in rp169 and "| 登録済みユーザー | 正しいパスワードでログインする | ダッシュボードが表示される |" in rp169
     wr169 = (SKILLS / "tora-author/references/writing-requirement.md").read_text(encoding="utf-8")
     ws169 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
-    ok6 = "具体例（examples）は任意で" in wr169 and "テスト項目への自動生成はしない" in ws169 and "検証が警告を出す" in ws169
-    check("examples 407: table rendering, requirement examples, missing-example warning", ok1 and ok2 and ok3 and ok4 and ok5 and ok6, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6}")
+    ok6 = "具体例（examples）は任意で" in wr169 and "判断表" not in ws169 and "具体例は最低1件" not in ws169
+    check("examples 407: requirement examples render, specification examples abolished", ok1 and ok2 and ok3 and ok4 and ok5 and ok6, f"{ok1} {ok2} {ok3} {ok4} {ok5} {ok6}")
 
 # 170. quality gates 408: the review skill gains a cross-item
 # consistency check (analyze-equivalent) with an explicit division
@@ -6323,7 +6320,7 @@ else:
     _heads579, _english579, _pages579 = _rendered579
     check("579 html reading order per type",
           _subseq579(_heads579["SPEC-AUTH-002"],
-                     ["概要", "事前条件", "入力", "出力", "業務ルール", "例外処理", "判断表（具体例）", "共通パラメータ"])
+                     ["概要", "事前条件", "入力", "出力", "業務ルール", "例外処理", "共通パラメータ"])
           and _subseq579(_heads579["IF-AUTH-001"],
                          ["概要", "メソッド", "パス", "認証", "リクエスト", "レスポンス",
                           "図", "参加システム", "配送の保証", "ライフサイクル"])
@@ -7055,11 +7052,8 @@ check("583 duplicate, over-five and empty-label entries fail validation",
 # the generated Markdown and the viewing HTML, so a step can be
 # followed and named ("手順3") while it runs; on a phone the
 # stacked HTML table reads 番号 -> 行うこと -> 確認すること.
-# A specification's examples are headed 判断表（具体例） with the
-# given/when/then rows lining conditions up against results,
-# boundary rows included; the generator never invents rows, so
-# the sample's missing boundary (lock expiry) was added to the
-# source, derived from its own rules.
+# (The specification decision table added here was abolished in
+# #624; section 274 pins its absence.)
 _ops584 = (EXAMPLE / "specs/markdown/operations/auth/OPS-AUTH-001.md").read_text(encoding="utf-8")
 _test584 = (EXAMPLE / "specs/markdown/tests/auth/TEST-AUTH-001.md").read_text(encoding="utf-8")
 _spec584 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
@@ -7071,12 +7065,8 @@ check("584 steps are numbered in the generated Markdown",
       and "| 番号 | 行うこと | 期待結果 |" in _test584
       and "| 1 | 正しいパスワードでログイン | result=ok |" in _test584
       and "| 2 | 誤ったパスワードでログイン |" in _test584)
-check("584 specification examples are a decision table with boundaries",
-      "## 判断表（具体例）\n| 前提 | 操作 | 結果 |" in _spec584
-      and "| 失敗回数=4 | 再度失敗 | 失敗回数=5 となりロック開始 |" in _spec584
-      and "| ロック中 | 正しいパスワードでログイン | AUTH_LOCKED |" in _spec584
-      and "| ロック期限到達 | 自動解除が実行される | 失敗回数が0に戻る |" in _spec584
-      and "## 判断表（具体例）" in _spec584b
+check("584 specification decision table abolished in generated Markdown",
+      "判断表" not in _spec584 and "判断表" not in _spec584b
       and "\n## 例\n" not in _spec584 and "\n## 例\n" not in _spec584b)
 
 _c584 = tmp / "steps584-action-only"
@@ -7163,30 +7153,27 @@ _e584 = tmp / "steps584-example"
 shutil.copytree(EXAMPLE, _e584, ignore=shutil.ignore_patterns("__pycache__", "html"))
 _pages584 = _render584(_e584 / "specs")
 if _pages584 is None:
-    check("584 numbered steps and decision table in HTML (node unavailable, structural only)",
+    check("584 numbered steps in HTML (node unavailable, structural only)",
           _node584 is None
           and 'data-label="番号"' in (BLD / "build_html.py").read_text(encoding="utf-8")
-          and "判断表（具体例）" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+          and "判断表" not in (BLD / "build_html.py").read_text(encoding="utf-8"))
 else:
-    check("584 numbered steps and decision table in the viewing HTML",
+    check("584 numbered steps in the viewing HTML, no decision table",
           "<th>番号</th>" in _pages584["ops"]
           and '<td data-label="番号">1</td>' in _pages584["ops"]
           and '<td data-label="番号">4</td>' in _pages584["ops"]
           and '<td data-label="番号">2</td>' in _pages584["test"]
-          and "判断表（具体例）" in _pages584["spec"]
-          and "ロック期限到達" in _pages584["spec"]
-          and "失敗回数が0に戻る" in _pages584["spec"]
+          and "判断表" not in _pages584["spec"]
           and _pages584["searchNumber"] == ["steps"]
-          and _pages584["searchDecision"] == ["examples"],
+          and _pages584["searchDecision"] == [],
           _pages584["ops"][:300] + str(_pages584["searchNumber"]))
 
 _ws584 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
 _bk584 = (SKILLS / "tora-build/SKILL.md").read_text(encoding="utf-8")
-check("584 author and build guidance cover numbering and decision tables",
-      "判断表（具体例）" in _ws584 and "判断の境界" in _ws584
+check("584 author and build guidance cover numbering, no decision table",
+      "判断表" not in _ws584 and "判断の境界" in _ws584
       and "推測で埋めず" in _ws584
-      and "番号列" in _bk584 and "判断表（具体例）" in _bk584
-      and "推測して行を埋めることはしない" in _bk584)
+      and "番号列" in _bk584 and "判断表" not in _bk584)
 
 
 # 260. Issue #585: a printed or copied item identifies itself.
@@ -8386,6 +8373,153 @@ check("610 poster is limited to overall-picture sharing",
       and _cf610.count("生成された Markdown は代替・配布用") == 2
       and "生成された Markdown は代替・配布用としてあわせて示す" in _hb610
       and "ポスター案がある場合はその採用も揃えて反映し" in _as610)
+
+# 271. Issue #618: reverse generation from an existing document
+# confirms REQ granularity before creating items. The candidate
+# list (title, source section, granularity reason) is presented
+# after the target area is decided; the granularity tests and
+# anti-patterns live in writing-requirement.md, heading structure
+# is only an auxiliary yardstick, and the sample (REQ 2 / SPEC 3)
+# is the reference example. REQ count itself is not fixed.
+_if618 = (SKILLS / "tora-router/references/introduction-flow.md").read_text(
+    encoding="utf-8")
+_wr618 = (SKILLS / "tora-author/references/writing-requirement.md").read_text(
+    encoding="utf-8")
+_as618 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+check("618 candidate list confirmed before creating REQ items",
+      "項目を起こし始める前に、要件（REQ）の候補一覧をユーザーへ提示し、粒度の確認を得る" in _if618
+      and "候補ごとの仮タイトルと、根拠になる原典の章・節" in _if618
+      and "なぜその粒度にしたか" in _if618
+      and "この確認は承認ではなく、粒度の確認である" in _if618
+      and "確認が取れるまで、要件の項目は作らない" in _if618
+      and "対象領域が決まったら、項目を起こし始める前に" in _if618
+      and "粒度の判定は、tora-author の `references/writing-requirement.md` の「要件の粒度」に従う" in _if618
+      and "確認を1回にまとめてよい" in _if618
+      and "提示した候補一覧そのものを作業メモ" in _if618
+      and "要件の項目を作る前に、同文書の手順で要件（REQ）の候補一覧を提示し、粒度の確認を得る" in _as618)
+check("618 granularity tests and anti-patterns are stated",
+      "独立に「やる／やらない」を決められるか" in _wr618
+      and "優先度を他の要件と比べて付けられるか" in _wr618
+      and "理由（なぜ必要か）が1文で言えるか" in _wr618
+      and "機能仕様（SPEC）を3〜5個程度束ねる大きさか" in _wr618
+      and "粗すぎる例は、システム全体を1つの要件にすることである" in _wr618
+      and "細かすぎる例は、機能ごとに要件を作り、機能仕様と同じ粒度にすることである" in _wr618
+      and "要件の数は固定しない" in _wr618)
+check("618 heading structure is auxiliary and sample is yardstick",
+      "章＝要件候補、節＝機能仕様候補" in _if618
+      and "見出し構造だけで決めず、粒度の判定と併用する" in _if618
+      and "サンプル認証システムは要件2個" in _wr618
+      and "機能仕様2個と画面仕様1個で構成されている" in _wr618
+      and "独立した目的であれば、束ねる機能仕様が少数でも要件として成立する" in _wr618
+      and "原典導入・要件候補の粒度確認待ち" in _if618)
+
+# 272. Issue #620: the traceability connection graph fits the
+# column in the normal view on PC and phone alike. Its SVG carries
+# no inline min-width floor (that floor kept it at 900px, wider
+# than the column with the menu open and wider than any phone, so
+# the right side was always cut off); width:100% shrinks it to
+# fit, and only the enlarged phone view restores a readable width
+# through the expanded CSS and --graph-w. Hiding the menu also
+# widens the column, as the reader expects.
+_h620 = (BLD / "build_html.py").read_text(encoding="utf-8")
+check("620 graph svg has no inline min-width floor",
+      'style="width:100%;height:auto;--graph-w:${W}px"' in _h620
+      and "min-width:${Math.min(W, 900)}px" not in _h620)
+check("620 enlarged graph keeps a readable width",
+      ".figure-block.expanded #graph svg{min-width:max(900px, var(--graph-w, 900px)) !important}" in _h620
+      and ".figure-block.expanded #graph svg { min-width:0 !important; }" in _h620)
+# The enlarge control for the graph is not phone-only: above
+# 760px a narrow window with the menu open shrinks the graph
+# just as much, and it needs the same way back to readable.
+check("620 graph enlarge control works above phone width",
+      ".figure-block:has(#graph) .diagram-zoom { display:block; }" in _h620
+      and ".figure-block.expanded #graph svg { min-width:max(900px, var(--graph-w, 900px)) !important; }" in _h620)
+check("620 hiding the menu widens the column",
+      ".layout:has(nav.closed) main { margin:0 auto; max-width:1200px; }" in _h620
+      and "main { flex:1; min-width:0; padding:24px 28px 60px; max-width:920px; }" in _h620)
+
+# 273. Issue #622: a type decided against (skip) in the
+# applicability policy may still become necessary mid-work (DEC
+# after open-question resolution is the typical case). Creating
+# such an item must flip the policy to apply with the history in
+# reason -- even for a one-off exception -- and checkup lists
+# skip types that nevertheless have items as a contradiction
+# instead of hiding them. Deprecated items alone do not count.
+_as622 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+_ro622 = (SKILLS / "tora-author/references/resolve-open-questions.md").read_text(encoding="utf-8")
+_qr622 = (SKILLS / "tora-author/references/quality-review.md").read_text(encoding="utf-8")
+check("622 skip type creation flips applicability to apply",
+      "「作らない（skip）」と決まっている場合は、項目作成に合わせて適用方針を「作る（apply）」に直し、reason に経緯（当初作らないと決めた理由と、今回必要になった理由）を残す" in _as622
+      and "単発の例外でも、適用方針は実態に合わせる" in _as622
+      and "矛盾（「作らない」なのに項目が在る）" in _as622)
+check("622 DEC creation entry points carry the flip rule",
+      "DECの作成に合わせて適用方針を「作る（apply）」に直し、reason に経緯を残す（SKILL.md の手順3）" in _ro622
+      and "DECの作成に合わせて適用方針を「作る（apply）」に直し、reason に経緯を残す（SKILL.md の手順3）" in _qr622
+      and "追加に合わせて適用方針を「作る（apply）」に直し、reason に経緯を残す（SKILL.md の手順3）"
+      in (SKILLS / "tora-author/references/policy-application.md").read_text(encoding="utf-8"))
+_c622 = tmp / "applicability-skip"
+shutil.copytree(EXAMPLE, _c622, ignore=shutil.ignore_patterns("__pycache__"))
+_pf622 = _c622 / "specs/yaml/_project/project.yaml"
+_pf622.write_text(_pf622.read_text(encoding="utf-8").replace(
+    "- { type: DEC, decision: apply }",
+    "- { type: DEC, decision: skip, reason: 決定は口頭で足りるため }"), encoding="utf-8")
+_r622 = run(VAL / "checkup.py", _c622 / "specs")
+check("622 checkup lists skip type with items as contradiction",
+      _r622.returncode == 0
+      and "| 決定記録 | DEC | 1 | 決定は口頭で足りるため |"
+      in _r622.stdout.split("### 矛盾（「作らない」なのに項目が在る）")[1].split("### 未定の種別")[0])
+_dec622 = next((_c622 / "specs/yaml/decisions").glob("DEC-*.yaml"))
+_dec622.write_text(_dec622.read_text(encoding="utf-8").replace(
+    "status: approved", "status: deprecated"), encoding="utf-8")
+_r622 = run(VAL / "checkup.py", _c622 / "specs")
+check("622 deprecated-only skip type is not a contradiction",
+      _r622.returncode == 0
+      and "| 決定記録 | DEC |" not in _r622.stdout.split("### 矛盾（「作らない」なのに項目が在る）")[1].split("### 未定の種別")[0])
+
+# 274. Issue #624: specification examples (the decision table)
+# are abolished. The template and guidance no longer ask for
+# them, generated output has no decision table, and a leftover
+# examples field on a specification draws a removal warning
+# (not an error) and does not render. Requirement examples
+# remain (section 169).
+_tpl624 = (SKILLS / "tora-author/templates/specification.yaml").read_text(encoding="utf-8")
+check("624 specification template has no examples field",
+      "\nexamples:" not in _tpl624)
+_c624 = tmp / "abolished-examples"
+shutil.copytree(EXAMPLE, _c624, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_sp624 = _c624 / "specs/yaml/specifications/common/auth/SPEC-AUTH-002.yaml"
+_sp624.write_text(_sp624.read_text(encoding="utf-8")
+                  + "examples:\n  - { given: 失敗回数=4, when: 再度失敗, then: ロック開始 }\n",
+                  encoding="utf-8")
+_r624 = run(VAL / "validate.py", _c624 / "specs")
+check("624 leftover specification examples warn for removal, not error",
+      _r624.returncode == 0
+      and "SPEC-AUTH-002: field 'examples' is abolished" in _r624.stdout
+      and "not a known specification field" not in _r624.stdout,
+      _r624.stdout[-400:])
+_r624 = run(BLD / "build.py", _c624 / "specs", "--no-html")
+_md624 = (_c624 / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8") \
+    if _r624.returncode == 0 else ""
+check("624 leftover specification examples do not render",
+      _r624.returncode == 0 and "判断表" not in _md624 and "ロック開始" not in _md624,
+      (_r624.stdout + _r624.stderr)[-300:])
+_sp624.write_text(_sp624.read_text(encoding="utf-8").replace(
+    "then: ロック開始", "then: すぐに固有語彙624でロック開始, note: 旧形式"),
+    encoding="utf-8")
+_r624 = run(VAL / "validate.py", _c624 / "specs")
+check("624 leftover examples draw only the removal warning",
+      _r624.returncode == 0
+      and _r624.stdout.count("field 'examples' is abolished") == 1
+      and "possibly vague wording" not in _r624.stdout
+      and "fall outside the table shape" not in _r624.stdout,
+      _r624.stdout[-400:])
+_r624 = run(BLD / "build_html.py", _c624 / "specs")
+_html624 = (_c624 / "specs/html/index.html").read_text(encoding="utf-8") \
+    if _r624.returncode == 0 else ""
+check("624 leftover examples absent from viewing HTML and search data",
+      _r624.returncode == 0 and "固有語彙624" not in _html624
+      and "判断表" not in _html624,
+      (_r624.stdout + _r624.stderr)[-300:])
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

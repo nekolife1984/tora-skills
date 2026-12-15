@@ -350,10 +350,6 @@ TYPE_FIELD_LABELS = {
     "policy": {"exceptions": "例外"},
     "interface": {"completion": "業務完了の意味"},
     "job": {"target": "処理対象"},
-    # a specification's examples are its decision table (584): the
-    # given/when/then rows line the input conditions up against
-    # their results, boundaries included
-    "specification": {"examples": "判断表（具体例）"},
 }
 def label(key, parent=None, itype=None):
     if key is True:
@@ -1023,7 +1019,7 @@ _DIAGRAM_NOTES = {
 # generated Markdown always follows this order so that every
 # project reads the same way: the rationale right after the
 # description, then framing facts and conditions, inputs and
-# outputs, the main structure, exceptions and examples, and
+# outputs, the main structure and exceptions, and
 # finally the registry references. Open questions come last.
 # Fields not listed here keep their relative source order, after
 # the listed ones and before the registry references.
@@ -1142,6 +1138,8 @@ def render(it):
         v = it[k]
         if k in SKIP or k == "description" or v in (None, "", []):
             continue
+        if itype == "specification" and k == "examples":
+            continue  # abolished field (#624): validate warns to remove it
         if k in _basic_keys:
             continue
         if k != "rationale":

@@ -159,6 +159,13 @@ TEMPLATE = '''
   img.figure { max-width:100%; height:auto; border:1px solid var(--border); border-radius:10px; background:#fff; }
   .figure-svg { border:1px solid var(--border); border-radius:10px; background:#fff; padding:8px; overflow-x:auto; }
   .figure-svg svg { display:block; margin:0 auto; width:100%; max-width:900px; height:auto; }
+  /* The connection graph shrinks to fit at every width (#620),
+     so its enlarge control is not phone-only: a narrow PC
+     window with the menu open would otherwise have no way
+     back to a readable size. Other figures keep the #582
+     phone-only control. */
+  .figure-block:has(#graph) .diagram-zoom { display:block; }
+  .figure-block.expanded #graph svg { min-width:max(900px, var(--graph-w, 900px)) !important; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px; }
   .tile { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; text-decoration:none; color:var(--text); }
   .tile:hover { border-color:var(--accent); }
@@ -167,7 +174,10 @@ TEMPLATE = '''
   #theme-toggle { margin-left:auto; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
   #menu-toggle { display:block; margin-left:8px; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
   nav.closed { display:none; }
-  .layout:has(nav.closed) main { margin:0 auto; }
+  /* Hiding the menu is how a reader asks for a wider page
+     (#620): the column grows so wide figures and tables use
+     the freed space, instead of staying at the reading width. */
+  .layout:has(nav.closed) main { margin:0 auto; max-width:1200px; }
   @media (max-width:760px) {
     .layout{flex-direction:column}
     #menu-toggle{display:block}
@@ -388,7 +398,7 @@ const FIELD_TAIL = ["uses_params","error_codes","log_events","metric_events","su
 const FIELD_ORDER = {
   REQ:["constraints","acceptance","examples","acceptance_refs"],
   FLOW:["start_condition","end_condition","stages"],
-  SPEC:["preconditions","postconditions","inputs","outputs","rules","exceptions","examples","os_permissions","table_refs"],
+  SPEC:["preconditions","postconditions","inputs","outputs","rules","exceptions","os_permissions","table_refs"],
   SCR:["layout","fields","actions","transitions","messages","table_refs"],
   IF:["kind","protocol","method","path","auth","direction","format","encoding","delimiter","line_ending","header","trailer","file_name_pattern","location","timing","request","response","openapi_ref","records","participants","completion","delivery","mapping","lifecycle","contract","realtime","authority"],
   DATA:["entity","table","engine","table_version","fields","indexes","retention","invariants","authority","device_storage","save_format"],
@@ -459,7 +469,7 @@ const NESTED_FIELD_LABEL = {participants:{role:"役割"},applicability:{type:"�
 const META_ORDER = ["domain","component","version","owner","created","updated","approved_by","approved_at","approved_hash","tags","source","priority","category","verification_method"];
 // Per-type heading overrides, mirroring the generated Markdown:
 // the same key can mean different things per item type.
-const TYPE_FIELD_LABEL = {SCR:{transitions:"画面遷移",actions:"操作"},POL:{exceptions:"例外"},IF:{completion:"業務完了の意味"},JOB:{target:"処理対象"},TEST:{target:"対象"},DES:{functions:"関数"},DDES:{functions:"関数"},SPEC:{examples:"判断表（具体例）"}};
+const TYPE_FIELD_LABEL = {SCR:{transitions:"画面遷移",actions:"操作"},POL:{exceptions:"例外"},IF:{completion:"業務完了の意味"},JOB:{target:"処理対象"},TEST:{target:"対象"},DES:{functions:"関数"},DDES:{functions:"関数"}};
 // The diagram belongs with the field it draws, not above the
 // summary: it is emitted right before that field's section.
 const DIAGRAM_FIELD = {STATE:"transitions",SCR:"transitions",FLOW:"stages",DES:"components",DDES:"components",IF:"participants",JOB:"job_dependencies",DATA:"fields",PDATA:"fields"};
@@ -1004,6 +1014,7 @@ function itemSections(item) {
   });
   for (const k of keys) {
     if (HIDDEN.has(k) || META.has(k)) continue;
+    if (prefix(item.id) === "SPEC" && k === "examples") continue;  // abolished field (#624)
     if (k === "summary" && item.description) continue;
     const v = item[k];
     if (v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
@@ -1623,7 +1634,7 @@ function drawGraph(rootId) {
   layers.forEach((l, li) => cols[l].forEach((id, j) => pos[id] = [20 + li * (BW + GX), 20 + j * (BH + GY)]));
   const W = layers.length * (BW + GX) + 40;
   const H = Math.max(...layers.map(l => cols[l].length)) * (BH + GY) + 40;
-  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;min-width:${Math.min(W, 900)}px;--graph-w:${W}px">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;--graph-w:${W}px">`;
   svg += '<defs><marker id="graph-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>';
   for (const id of seen) for (const dn of byId[id].links?.downstream || []) if (seen.has(dn)) {
     const [x1, y1] = pos[id], [x2, y2] = pos[dn];
@@ -1896,6 +1907,11 @@ def collect(source):
             if data.get("status") == "approved" and recorded is not None \
                     and recorded != _approval_hash(data):
                 data["_approval_changed"] = True
+            if data.get("type") == "specification":
+                # Abolished field (#624): keep leftover examples out
+                # of the embedded data and search; validate warns
+                # for its removal. The hash above already saw it.
+                data.pop("examples", None)
             # A numeric version keeps its written form for
             # display (#585): JSON numbers lose the trailing
             # ".0" in JavaScript (1.0 becomes 1), so the item

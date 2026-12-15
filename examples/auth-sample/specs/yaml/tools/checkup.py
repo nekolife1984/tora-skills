@@ -3,7 +3,8 @@
 Usage: python3 checkup.py [specs_folder] [--stale-days N]
 Prints a Markdown inventory to stdout: item counts by status, the per-type
 applicability decisions recorded in project.yaml compared with reality
-(types decided as needed but still empty, and types not yet decided),
+(types decided as needed but still empty, types decided against but
+present anyway, and types not yet decided),
 draft/review items not updated for a long time, items with open questions, approved items
 with no downstream, downstream items not updated after an upstream change
 (suspect, judged by updated dates), approved items whose meaning changed after approval (approved_hash mismatch; unrecorded hashes counted only), approved implementation items (of the
@@ -182,7 +183,7 @@ status_rows.append(["合計", len(items)])
 lines += _table(["状態", "件数"], status_rows) + [""]
 
 lines += ["## 仕様書の適用方針", "",
-          "（種別ごとに「作る／作らない／未定」の判断を project.yaml の applicability に記録し、実態と照合する。「作る」なのに項目が無い種別は作り忘れの疑いとして拾い、「作らない」と決めた種別はここには出さない）", ""]
+          "（種別ごとに「作る／作らない／未定」の判断を project.yaml の applicability に記録し、実態と照合する。「作る」なのに項目が無い種別は作り忘れの疑いとして、「作らない」なのに項目が在る種別は矛盾として拾う。途中で必要になって作る場合は、項目作成に合わせて適用方針を「作る」に直し、理由に経緯を残す）", ""]
 TYPE_CODE_JA = {"REQ": "要件", "SPEC": "機能仕様", "FLOW": "業務フロー", "SCR": "画面仕様",
                 "IF": "インターフェース", "DATA": "データ", "PDATA": "物理データ", "NFR": "非機能要件", "PERM": "権限マトリクス",
                 "STATE": "状態遷移", "JOB": "バッチ・ジョブ", "DEP": "デプロイ・環境仕様", "OPS": "運用仕様",
@@ -235,6 +236,21 @@ else:
                     for c in type_codes
                     if decisions.get(c, {}).get("decision") == "apply" and not prefix_counts.get(c)]
     lines += _table_or_empty(["種別", "コード", "理由"], missing_rows)
+    # A type decided against (skip) that nevertheless has items is a
+    # contradiction between the recorded policy and reality: it used
+    # to pass silently because skip types were not listed at all.
+    # Deprecated items alone do not count -- nothing is being made.
+    active_counts: dict = {}
+    for _iid, _d in items.items():
+        if _status(_d) == "deprecated":
+            continue
+        _prefix = str(_iid).split("-", 1)[0]
+        active_counts[_prefix] = active_counts.get(_prefix, 0) + 1
+    lines += ["### 矛盾（「作らない」なのに項目が在る）", ""]
+    contradiction_rows = [[TYPE_CODE_JA.get(c, c), c, active_counts[c], decisions[c].get("reason") or ""]
+                          for c in type_codes
+                          if decisions.get(c, {}).get("decision") == "skip" and active_counts.get(c)]
+    lines += _table_or_empty(["種別", "コード", "現在の項目数", "作らない理由"], contradiction_rows)
     lines += ["### 未定の種別", ""]
     undecided_rows = [[TYPE_CODE_JA.get(c, c), c, prefix_counts.get(c, 0)]
                       for c in type_codes
