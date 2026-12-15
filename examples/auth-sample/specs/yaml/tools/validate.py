@@ -240,6 +240,18 @@ for iid, it in items.items():
             _missing = [f for f in ("what", "owner", "evidence", "blocks") if not pc.get(f)]
             if _missing:
                 warnings.append(f"{iid}: pending confirmation lacks {'/'.join(_missing)}: {pc.get('what') or '(no what)'}")
+            # Optional feasibility-check fields (#628): how the
+            # check is done, what happens if it fails, and by
+            # when. When present they must be usable text.
+            for _f in ("how", "fallback"):
+                if _f in pc and not (isinstance(pc[_f], str) and pc[_f].strip()):
+                    warnings.append(f"{iid}: pending confirmation {_f} must be a non-empty string: {pc.get('what') or '(no what)'}")
+            # due is a date: YAML reads an unquoted YYYY-MM-DD as
+            # a date object, so accept that as well as text such
+            # as a milestone name.
+            if "due" in pc and not (isinstance(pc["due"], (datetime.date, datetime.datetime))
+                                    or (isinstance(pc["due"], str) and pc["due"].strip())):
+                warnings.append(f"{iid}: pending confirmation due must be a date or non-empty string: {pc.get('what') or '(no what)'}")
     rules = it["data"].get("rules")
     if isinstance(rules, list):
         errors.append(f"{iid}: rules must be grouped by pattern (a mapping from the pattern name to its rules); the flat list form is no longer accepted (477)")
@@ -309,6 +321,38 @@ for iid, it in items.items():
 for iid, it in items.items():
     if it["data"].get("type") == "specification" and "examples" in it["data"]:
         warnings.append(f"{iid}: field 'examples' is abolished for specifications and no longer renders; remove it")
+# duplicate overview text: the same overview repeated across items
+# of one type is boilerplate that tells the reader nothing in a
+# list (#626; every TEST overview was the same sentence in a real
+# project). The overview is the text the list shows -- summary when
+# present, otherwise description, the same choice as the generated
+# pages -- so a shared description under distinct summaries does
+# not warn, and boilerplate split across the two fields still
+# does. Warn once per duplicated text, never error: an existing
+# project keeps building, and the writer decides. Grouping is
+# within one type, because the list view is per type and the same
+# sentence across types can be a deliberate mirror; deprecated
+# items are history and do not count.
+_overviews = {}
+for iid, it in items.items():
+    _data = it["data"]
+    if _data.get("status") == "deprecated":
+        continue
+    _value = _data.get("summary")
+    if not (isinstance(_value, str) and _value.strip()):
+        _value = _data.get("description")
+    if isinstance(_value, str):
+        _normalized = " ".join(_value.split())
+        if _normalized:
+            _overviews.setdefault((_data.get("type"), _normalized), []).append(iid)
+for (_type, _text), _ids in sorted(_overviews.items(),
+                                   key=lambda kv: (str(kv[0][0]), kv[1])):
+    if len(_ids) > 1:
+        _shown = _text if len(_text) <= 60 else _text[:60] + "…"
+        warnings.append(
+            f"{', '.join(sorted(_ids))}: duplicate overview text shared by "
+            f"{len(_ids)} {_type} items; write each item's own overview "
+            f"instead of boilerplate: {_shown}")
 # verification method: defined on requirements and specifications;
 # when recorded there, it must be one of the four
 for iid, it in items.items():
@@ -416,7 +460,7 @@ for iid, it in items.items():
 # hash in sync with approval.py / checkup.py / build_html.py.
 _APPROVAL_EXCLUDED = {"status", "version", "updated", "approved_by",
                       "approved_at", "approved_hash", "suspect", "owner", "tags",
-                      "links", "created"}
+                      "links", "created", "pending_confirmations"}
 def _approval_hash(data):
     def norm(v):
         if isinstance(v, dict):
@@ -969,7 +1013,7 @@ _TABLE_SHAPES = [
     ({"job_ref"}, {"job_ref", "wait_for", "condition"}, ""),
     ({"ref"}, {"ref", "version", "fixed_at"}, ""),
     ({"id", "text"}, {"id", "text", "pattern"}, ""),
-    ({"what"}, {"what", "owner", "evidence", "blocks"}, ""),
+    ({"what"}, {"what", "owner", "evidence", "blocks", "how", "fallback", "due"}, ""),
     ({"item"}, {"item", "since", "via"}, ""),
     ({"name"}, _TABLE_FIELD_KEYS, "fields"),
 ]

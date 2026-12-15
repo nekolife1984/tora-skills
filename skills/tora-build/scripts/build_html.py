@@ -283,7 +283,7 @@ approved_hash:"承認時ハッシュ",tags:"タグ",description:"概要",rationa
 category:"分類",verification_method:"検証方法",tech_stack:"技術スタック",scope:"適用範囲",policy:"方針",reference:"参照",
 directories:"フォルダ構成",layers:"層構成",classes:"クラス構成",responsibility:"責務",depends_on:"依存先",args:"引数",
 returns:"戻り値",constraints:"制約",acceptance:"受け入れ条件",acceptance_refs:"受け入れ条件の参照先",actors:"関係者",preconditions:"事前条件",
-postconditions:"事後条件",invariants:"不変条件",open_questions:"未決事項",pending_confirmations:"実環境の確認待ち",what:"確認すること",evidence:"必要な証跡",
+postconditions:"事後条件",invariants:"不変条件",open_questions:"未決事項",pending_confirmations:"実環境の確認待ち",what:"確認すること",evidence:"必要な証跡",how:"検証方法",fallback:"失敗時の扱い",due:"期限",
 blocks:"止めるもの",suspect:"要再確認",upstream_item:"変更された上流",since:"付いた日",via:"起点",flow:"処理の流れ",
 rules:"業務ルール",exceptions:"例外処理",fields:"項目",validations:"入力チェック",method:"メソッド",path:"パス",
 request:"リクエスト",response:"レスポンス",errors:"エラー",metrics:"指標",level:"詳細度",approach:"方式",
@@ -448,7 +448,7 @@ const TABLE_SHAPES = [
   [["job_ref"], ["job_ref","wait_for","condition"]],
   [["ref"], ["ref","version","fixed_at"]],
   [["id","text"], ["id","pattern","text"]],
-  [["what"], ["what","owner","evidence","blocks"]],
+  [["what"], ["what","owner","evidence","blocks","how","fallback","due"]],
   [["item"], ["item","since","via"]],
   [["name","args"], ["name","args","returns","exceptions","steps"]],
   [["path"], ["path","description","children"]],
@@ -1856,7 +1856,7 @@ route();
 # is rendered by JavaScript in the browser.
 _APPROVAL_EXCLUDED = {"status", "version", "updated", "approved_by",
                       "approved_at", "approved_hash", "suspect", "owner", "tags",
-                      "links", "created"}
+                      "links", "created", "pending_confirmations"}
 
 
 def _approval_hash(data):

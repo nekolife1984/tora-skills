@@ -246,7 +246,7 @@ FIELD_LABELS = {
     "rationale": "理由", "source": "出典", "priority": "優先度", "category": "分類", "verification_method": "検証方法", "tech_stack": "技術スタック", "scope": "適用範囲", "policy": "方針", "reference": "参照", "directories": "フォルダ構成", "layers": "層構成", "classes": "クラス構成",
     "responsibility": "責務", "depends_on": "依存先", "args": "引数", "returns": "戻り値",
     "constraints": "制約", "acceptance": "受け入れ条件", "acceptance_refs": "受け入れ条件の参照先",
-    "actors": "関係者", "preconditions": "事前条件", "postconditions": "事後条件", "invariants": "不変条件", "open_questions": "未決事項", "pending_confirmations": "実環境の確認待ち", "what": "確認すること", "evidence": "必要な証跡", "blocks": "止めるもの",
+    "actors": "関係者", "preconditions": "事前条件", "postconditions": "事後条件", "invariants": "不変条件", "open_questions": "未決事項", "pending_confirmations": "実環境の確認待ち", "what": "確認すること", "evidence": "必要な証跡", "blocks": "止めるもの", "how": "検証方法", "fallback": "失敗時の扱い", "due": "期限",
     "suspect": "要再確認", "upstream_item": "変更された上流", "since": "付いた日", "via": "起点",
     "flow": "処理の流れ", "rules": "業務ルール", "exceptions": "例外処理",
     "fields": "項目", "validations": "入力チェック",
@@ -573,8 +573,8 @@ def _table_for(rows, key, declared_roles=None):
     if all({"id", "text"} <= set(r) and set(r) <= {"id", "text", "pattern"} for r in rows):
         cols = [c for c in ["id", "pattern", "text"] if any(r.get(c) is not None for r in rows)]
         return _dict_table(rows, cols, key)
-    if all("what" in r and set(r) <= {"what", "owner", "evidence", "blocks"} for r in rows):
-        cols = [c for c in ["what", "owner", "evidence", "blocks"] if any(c in r for r in rows)]
+    if all("what" in r and set(r) <= {"what", "owner", "evidence", "blocks", "how", "fallback", "due"} for r in rows):
+        cols = [c for c in ["what", "owner", "evidence", "blocks", "how", "fallback", "due"] if any(c in r for r in rows)]
         return _dict_table(rows, cols, key)
     if all("name" in r and set(r) <= _TABLE_FIELD_KEYS for r in rows) and any("type" in r or "control" in r for r in rows):
         cols = [c for c in _TABLE_FIELD_COLS if any(c in r for r in rows)]
@@ -2371,7 +2371,14 @@ def _write_generated_index(items_dir) -> None:
             _marks.append("未決事項あり")
         if it.get("suspect"):
             _marks.append("要再確認")
-        _desc_lines = str(it.get("description") or "").strip().splitlines()
+        # The index overview is summary when present, otherwise
+        # description -- the same choice as the HTML list and the
+        # duplicate-overview warning (#626), so all three agree on
+        # which text identifies the item in a list.
+        _overview = it.get("summary")
+        if not (isinstance(_overview, str) and _overview.strip()):
+            _overview = it.get("description")
+        _desc_lines = str(_overview or "").strip().splitlines()
         _d1 = _desc_lines[0].strip() if _desc_lines else ""
         if _d1 and "。" not in _d1 and len(_desc_lines) > 1:
             _rest = "".join(_desc_lines[1:])
@@ -2379,6 +2386,7 @@ def _write_generated_index(items_dir) -> None:
             _d1 += _rest[:_end + 1] if _end >= 0 else _rest
         if len(_d1) > 120:
             _d1 = _d1[:120] + "…"
+        _d1 = _d1.replace("|", "｜")
         _link = _item_link(it["id"], f"{_path}.md")
         lines.append(f"| {_link} | {_status} | {_d1} | {'・'.join(_marks)} |")
     text = "\n".join(lines).rstrip("\n") + "\n"

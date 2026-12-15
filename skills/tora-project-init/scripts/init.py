@@ -136,7 +136,7 @@ def main() -> None:
         # Keep this hash in sync with approval.py.
         _excluded = {"status", "version", "updated", "approved_by",
                      "approved_at", "approved_hash", "suspect", "owner", "tags",
-                      "links", "created"}
+                      "links", "created", "pending_confirmations"}
         def _approval_hash(data):
             def norm(v):
                 if isinstance(v, dict):

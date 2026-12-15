@@ -6,7 +6,7 @@ component: common
 status: approved
 approved_by: sample-reviewer
 approved_at: 2026-11-20
-approved_hash: 827d4bf5da4db670
+approved_hash: "7694db6fa0b4e5d7"
 version: 1.0
 owner: sample-owner
 created: 2026-11-20

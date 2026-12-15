@@ -10,8 +10,9 @@ record writes `approved_hash` into approved items (all of them, or
 only the named ones): a hash of the item's meaning fields at approval
 time. Bookkeeping fields that do not carry meaning (status, version,
 updated, approved_by, approved_at, approved_hash itself, suspect,
-owner, tags) are excluded, so routine updates such as a suspect flag
-or a version bump do not count as a change. The field is edited in
+owner, tags, pending_confirmations) are excluded, so routine updates
+such as a suspect flag, a version bump or clearing a pending
+confirmation do not count as a change. The field is edited in
 place as text (replaced when present, inserted after approved_at
 otherwise, and never after a trailing suspect block) so the rest of
 the file's formatting is untouched. Re-approval re-records the hash.
@@ -76,9 +77,12 @@ SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "lo
 # fields, ...) is part of the approved meaning. Links are
 # excluded: adding a downstream link after approval is routine,
 # and upstream changes propagate through suspect instead.
+# Pending confirmations are excluded too (#628): they track
+# verification work, not the approved meaning, so clearing one
+# after approval must not invalidate the hash.
 APPROVAL_EXCLUDED = {"status", "version", "updated", "approved_by",
                      "approved_at", "approved_hash", "suspect", "owner", "tags",
-                      "links", "created"}
+                      "links", "created", "pending_confirmations"}
 
 
 def approval_hash(data):

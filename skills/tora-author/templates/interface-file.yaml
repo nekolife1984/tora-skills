@@ -40,4 +40,4 @@ approved_by: null  # 承認者（ユーザーの承認時に記録する。未�
 approved_at: null  # 承認日 YYYY-MM-DD（ユーザーの承認時に記録する）
 approved_hash: null  # 承認時の意味欄ハッシュ（承認時に approval.py record で記録する。手では書かない）
 open_questions: []  # 未解決の矛盾や質問（あれば書く。approvedのときは空でなければならない）
-pending_confirmations: []  # 仕様は決まっているが実環境でしか確認できないこと（あれば書く。承認は止めない。各要素に what・owner・evidence・blocks を書く）
+pending_confirmations: []  # 仕様は決まっているが実環境でしか確認できないこと（あれば書く。承認は止めない。各要素に what・owner・evidence・blocks を書き、事前検証では任意で how（検証方法）・fallback（失敗時の扱い）・due（期限）も書く）

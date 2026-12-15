@@ -286,7 +286,9 @@ for k in sorted(items):
     d = items[k]
     pcs = d.get("pending_confirmations") or []
     if isinstance(pcs, list) and pcs:
-        pending_rows.append([k, _status_ja(d), len(pcs), " / ".join(str(p.get("what")) if isinstance(p, dict) else str(p) for p in pcs)])
+        pending_rows.append([k, _status_ja(d), len(pcs), " / ".join(
+            (str(p.get("what")) + (f"（期限: {p['due']}）" if isinstance(p.get("due"), (str, datetime.date)) and str(p["due"]).strip() else ""))
+            if isinstance(p, dict) else str(p) for p in pcs)])
 lines += _table_or_empty(["ID", "状態", "件数", "内容"], pending_rows)
 
 lines += ["## 承認済みで下流のない項目", "",
@@ -451,7 +453,7 @@ lines += _table_or_empty(["ID", "タイトル", "変更された上流", "付い
 # hash in sync with approval.py / validate.py / build_html.py.
 _APPROVAL_EXCLUDED = {"status", "version", "updated", "approved_by",
                       "approved_at", "approved_hash", "suspect", "owner", "tags",
-                      "links", "created"}
+                      "links", "created", "pending_confirmations"}
 def _approval_hash(data):
     def norm(v):
         if isinstance(v, dict):

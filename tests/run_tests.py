@@ -3062,7 +3062,7 @@ if True:
     idx155 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
     ok3 = "目的: ログインとアカウントロックの仕様を" in idx155 and "対象範囲: ログイン、" in idx155 \
         and "未決事項がある項目と要再確認の項目には「印」の列に印が付く" in idx155 \
-        and "(requirements/auth/REQ-AUTH-001.md) | 承認済み | 登録済みの利用者は、メールアドレスとパスワードでログインできる。 |" in idx155
+        and "(requirements/auth/REQ-AUTH-001.md) | 承認済み | 登録済みの利用者がメールアドレスとパスワードでログインできること。 |" in idx155
     _down155 = sp155.split("### 下流\n", 1)[1] if "### 下流\n" in sp155 else ""
     _rel155 = [_l for _l in _down155.splitlines() if _l.startswith("- ") and ": [" in _l]
     ok4 = "## 関係" in sp155 and "### 上位" in sp155 and len(_rel155) == 6 and _rel155[0].startswith("- 画面仕様:") and _rel155[-1].startswith("- テスト仕様:") \
@@ -3078,7 +3078,7 @@ if True:
     c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-155b-")); shutil.copytree(EXAMPLE, c / "ex")
     _rq155 = c / "ex/specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
     _long155 = "あ" * 130
-    _rq155.write_text(_rq155.read_text(encoding="utf-8").replace("登録済みの利用者は、メールアドレスとパスワードでログインできる。", _long155), encoding="utf-8")
+    _rq155.write_text(_rq155.read_text(encoding="utf-8").replace("登録済みの利用者がメールアドレスとパスワードでログインできること。", _long155), encoding="utf-8")
     r = run(BLD / "build.py", c / "ex/specs")
     idx155b = (c / "ex/specs/markdown/index.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
     ok7 = r.returncode == 0 and ("| " + "あ" * 120 + "… |") in idx155b and _long155 not in idx155b
@@ -4216,8 +4216,8 @@ if True:
     check("registry descriptions 469: description columns on registry pages and item tables", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
 
 
-# 189. index overview sentence 470: the index overview is the
-# description's first line, extended to the end of the sentence
+# 189. index overview sentence 470: without a summary, the index
+# overview is the description's first line, extended to the end of the sentence
 # when the first line breaks mid-sentence (a description wrapped
 # after a 、 no longer shows a fragment); a first line that
 # already completes its sentences is shown as before.
@@ -4227,6 +4227,7 @@ if True:
     c = tmp / "idx189"; shutil.copytree(EXAMPLE, c)
     _rq = next((c / "specs/yaml").rglob("REQ-AUTH-001.yaml"))
     _d = _yaml.safe_load(_rq.read_text(encoding="utf-8"))
+    _d.pop("summary", None)
     _d["description"] = "登録済みの利用者は、\nメールアドレスとパスワードでログインできる。ログインの記録も残す。"
     _rq.write_text(_yaml.safe_dump(_d, allow_unicode=True, sort_keys=False), encoding="utf-8")
     shutil.rmtree(c / "specs/markdown")
@@ -8520,6 +8521,189 @@ check("624 leftover examples absent from viewing HTML and search data",
       _r624.returncode == 0 and "固有語彙624" not in _html624
       and "判断表" not in _html624,
       (_r624.stdout + _r624.stderr)[-300:])
+
+# 275. Issue #626: an overview repeated across items of one type
+# is boilerplate. The writing guidance and the test template ask
+# for the target and the viewpoint, and validate warns once per
+# duplicated description/summary text (never an error). The same
+# text across types and deprecated items do not count.
+_wt626 = (SKILLS / "tora-author/references/writing-test.md").read_text(encoding="utf-8")
+check("626 test writing guidance asks for a concrete overview",
+      "対象（どの仕様の何を）と確認の観点を具体的に書く" in _wt626
+      and "定型文は書かない" in _wt626
+      and "悪い例" in _wt626)
+_tpl626 = (SKILLS / "tora-author/templates/test.yaml").read_text(encoding="utf-8")
+check("626 test template asks for target and viewpoint, not boilerplate",
+      "確認の観点を具体的に書く" in _tpl626
+      and "定型文にしない" in _tpl626)
+_c626 = tmp / "duplicate-overview"
+shutil.copytree(EXAMPLE, _c626, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_boiler626 = "対象の仕様に対し、各手順の期待結果をすべて満たすことを確認する。"
+for _name626, _old626 in (
+        ("TEST-AUTH-001.yaml", "SPEC-AUTH-001 の正常系と異常系を確認する。"),
+        ("TEST-AUTH-002.yaml", "SPEC-AUTH-002 のロック開始とロック中の拒否を確認する。")):
+    _p626 = _c626 / "specs/yaml/tests/auth" / _name626
+    _p626.write_text(_p626.read_text(encoding="utf-8").replace(_old626, _boiler626),
+                     encoding="utf-8")
+_r626 = run(VAL / "validate.py", _c626 / "specs")
+check("626 duplicated test overview warns once, not an error",
+      _r626.returncode == 0
+      and _r626.stdout.count("duplicate overview text shared by 2 test items") == 1
+      and "TEST-AUTH-001, TEST-AUTH-002" in _r626.stdout,
+      _r626.stdout[-500:])
+# The same text on a different type stays silent.
+_sp626b = _c626 / "specs/yaml/specifications/common/auth/SPEC-AUTH-001.yaml"
+_t626 = _sp626b.read_text(encoding="utf-8")
+import re as _re626
+_t626 = _re626.sub(r"(?m)^description: \|$\n(?:  .*\n)+",
+                   "description: |\n  " + _boiler626 + "\n", _t626, count=1)
+_sp626b.write_text(_t626, encoding="utf-8")
+_r626 = run(VAL / "validate.py", _c626 / "specs")
+check("626 same overview across types does not warn",
+      _r626.returncode == 0
+      and _r626.stdout.count("duplicate overview text") == 1
+      and "shared by 2 test items" in _r626.stdout,
+      _r626.stdout[-500:])
+# The overview is summary when present, otherwise description
+# (the list's choice): boilerplate split across the two fields
+# still warns, and distinct summaries over a shared description
+# do not.
+_t1_626 = _c626 / "specs/yaml/tests/auth/TEST-AUTH-001.yaml"
+_t2_626 = _c626 / "specs/yaml/tests/auth/TEST-AUTH-002.yaml"
+_t2_626.write_text(_t2_626.read_text(encoding="utf-8")
+                   + "summary: " + _boiler626 + "\n", encoding="utf-8")
+_r626 = run(VAL / "validate.py", _c626 / "specs")
+check("626 boilerplate split across summary and description warns",
+      _r626.returncode == 0
+      and _r626.stdout.count("duplicate overview text shared by 2 test items") == 1,
+      _r626.stdout[-500:])
+_t1_626.write_text(_t1_626.read_text(encoding="utf-8")
+                   + "summary: ログインの正常系と異常系の受入確認。\n", encoding="utf-8")
+_t2_626.write_text(_t2_626.read_text(encoding="utf-8").replace(
+    "summary: " + _boiler626, "summary: アカウントロックの受入確認。"),
+    encoding="utf-8")
+_r626 = run(VAL / "validate.py", _c626 / "specs")
+check("626 distinct summaries over a shared description do not warn",
+      _r626.returncode == 0
+      and "duplicate overview text" not in _r626.stdout,
+      _r626.stdout[-500:])
+# The Markdown index shows the same overview choice, so the
+# shared description does not reappear there as the overview.
+_r626 = run(BLD / "build.py", _c626 / "specs", "--no-html")
+_idx626 = (_c626 / "specs/markdown/index.md").read_text(encoding="utf-8") \
+    if _r626.returncode == 0 else ""
+check("626 markdown index overview prefers summary like the warning",
+      _r626.returncode == 0
+      and "ログインの正常系と異常系の受入確認。" in _idx626
+      and "アカウントロックの受入確認。" in _idx626
+      and _idx626.count(_boiler626) == 1,  # the SPEC row only
+      (_r626.stdout + _r626.stderr)[-300:])
+# A pipe in the overview must not break the index table's columns.
+_t1_626.write_text(_t1_626.read_text(encoding="utf-8").replace(
+    "summary: ログインの正常系と異常系の受入確認。",
+    "summary: 入力型は `string | number` とする受入確認。"), encoding="utf-8")
+_r626 = run(BLD / "build.py", _c626 / "specs", "--no-html")
+_idx626 = (_c626 / "specs/markdown/index.md").read_text(encoding="utf-8") \
+    if _r626.returncode == 0 else ""
+_row626 = [l for l in _idx626.splitlines() if "TEST-AUTH-001" in l]
+check("626 pipe in the index overview does not break the table",
+      _r626.returncode == 0 and len(_row626) == 1
+      and "string ｜ number" in _row626[0]
+      and _row626[0].count("|") == 5,
+      (_r626.stdout + _r626.stderr)[-300:])
+# A deprecated item with the same overview does not count.
+_t1_626.write_text(_t1_626.read_text(encoding="utf-8").replace(
+    "summary: 入力型は `string | number` とする受入確認。\n", ""), encoding="utf-8")
+_t2_626.write_text(_t2_626.read_text(encoding="utf-8").replace(
+    "summary: アカウントロックの受入確認。\n", "").replace(
+    "status: approved", "status: deprecated"), encoding="utf-8")
+_r626 = run(VAL / "validate.py", _c626 / "specs")
+check("626 deprecated item with the same overview does not warn",
+      "duplicate overview text" not in _r626.stdout,
+      _r626.stdout[-500:])
+
+# 276. Issue #628: feasibility that is unknown at spec time gets
+# a fixed form. When the spec can be decided, the check lives in
+# pending_confirmations with optional how / fallback / due; when
+# the result can change the spec, it is an open question that
+# stops approval. The guidance lives in feasibility-check.md and
+# is reachable from the author SKILL.md.
+_fc628 = (SKILLS / "tora-author/references/feasibility-check.md").read_text(encoding="utf-8")
+check("628 feasibility guidance separates the two cases",
+      "仕様は決められるが、実環境で確かめたい場合" in _fc628
+      and "実現性次第で仕様そのものが変わる場合" in _fc628
+      and "`how`: 検証方法" in _fc628
+      and "`fallback`: 失敗時の扱い" in _fc628
+      and "`due`: 期限" in _fc628
+      and "決定記録（DEC）に残す" in _fc628)
+_auth628 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+check("628 author skill points at the feasibility guidance",
+      "references/feasibility-check.md" in _auth628
+      and "検証方法（how）・失敗時の扱い（fallback）・期限（due）" in _auth628)
+_tpl628 = (SKILLS / "tora-author/templates/specification.yaml").read_text(encoding="utf-8")
+check("628 template mentions the optional feasibility fields",
+      "how（検証方法）・fallback（失敗時の扱い）・due（期限）" in _tpl628)
+_c628 = tmp / "feasibility-check"
+shutil.copytree(EXAMPLE, _c628, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_dep628 = _c628 / "specs/yaml/deployments/auth/DEP-AUTH-001.yaml"
+_t628 = _dep628.read_text(encoding="utf-8").replace(
+    "blocks: 本番リリースの完了判定}",
+    "blocks: 本番リリースの完了判定, how: 本番相当環境で通知メールを送信して受信を確認する, "
+    "fallback: 届かない場合は本番リリースを保留して再検証する, due: 2026-12-31}")
+_dep628.write_text(_t628, encoding="utf-8")
+_r628 = run(VAL / "validate.py", _c628 / "specs")
+check("628 optional feasibility fields validate clean",
+      _r628.returncode == 0 and "pending confirmation" not in _r628.stdout
+      and "approved_hash" not in _r628.stdout,
+      _r628.stdout[-500:])
+_r628 = run(BLD / "build.py", _c628 / "specs", "--no-html")
+_md628 = ""
+for _f628 in (_c628 / "specs/markdown").rglob("DEP-AUTH-001.md"):
+    _md628 = _f628.read_text(encoding="utf-8")
+check("628 generated markdown labels the feasibility fields",
+      _r628.returncode == 0
+      and "| 確認すること | 担当者 | 必要な証跡 | 止めるもの | 検証方法 | 失敗時の扱い | 期限 |" in _md628,
+      _md628[-500:])
+_r628 = run(VAL / "checkup.py", _c628 / "specs")
+check("628 checkup shows the due date of a pending confirmation",
+      _r628.returncode == 0 and "（期限: 2026-12-31）" in _r628.stdout,
+      _r628.stdout[-500:])
+check("628 generated markdown shows the feasibility values",
+      "本番相当環境で通知メールを送信して受信を確認する" in _md628
+      and "届かない場合は本番リリースを保留して再検証する" in _md628
+      and "2026-12-31" in _md628)
+# A string due (a milestone name) is accepted and displayed.
+_dep628.write_text(_t628.replace("due: 2026-12-31", "due: リリース判定まで"), encoding="utf-8")
+_r628 = run(VAL / "validate.py", _c628 / "specs")
+_r628b = run(VAL / "checkup.py", _c628 / "specs")
+check("628 string due validates and shows in checkup",
+      _r628.returncode == 0 and "pending confirmation" not in _r628.stdout
+      and "（期限: リリース判定まで）" in _r628b.stdout,
+      (_r628.stdout + _r628b.stdout)[-500:])
+_html628 = (BLD / "build_html.py").read_text(encoding="utf-8")
+check("628 html labels the feasibility fields",
+      'how:"検証方法"' in _html628 and 'fallback:"失敗時の扱い"' in _html628
+      and 'due:"期限"' in _html628)
+# Clearing a pending confirmation after approval does not break
+# the approval hash: it is operational tracking, not meaning.
+_dep628.write_text(_t628.replace(
+    "pending_confirmations:\n  - {what: 本番環境でアカウントロックの通知メールが実際に届くこと, owner: sample-owner, evidence: 本番環境での受信確認の記録, blocks: 本番リリースの完了判定, how: 本番相当環境で通知メールを送信して受信を確認する, fallback: 届かない場合は本番リリースを保留して再検証する, due: 2026-12-31}",
+    "pending_confirmations: []"), encoding="utf-8")
+_r628 = run(VAL / "validate.py", _c628 / "specs")
+check("628 clearing a pending confirmation keeps the approval hash",
+      _r628.returncode == 0 and "approved_hash" not in _r628.stdout,
+      _r628.stdout[-500:])
+_init628 = (SKILLS / "tora-project-init/SKILL.md").read_text(encoding="utf-8")
+check("628 hash migration procedure is documented",
+      "移行による不一致と実際の未承認変更を区別する" in _init628
+      and "全項目を一括で再記録してはいけない" in _init628)
+# A non-string optional field warns but does not error.
+_dep628.write_text(_t628.replace("due: 2026-12-31", "due: 20261231"), encoding="utf-8")
+_r628 = run(VAL / "validate.py", _c628 / "specs")
+check("628 non-string due warns, not an error",
+      _r628.returncode == 0
+      and "pending confirmation due must be a date or non-empty string" in _r628.stdout,
+      _r628.stdout[-500:])
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
