@@ -23,7 +23,7 @@ npx skills add nekolife1984/tora-skills --skill 'tora-*'
 ```
 
 TORA のスキル7本が、使っているエージェントの配置先へ入る。
-`--skill 'tora-*'` は、リポジトリ内の開発用スキルを除く指定である。
+`--skill 'tora-*'` で、TORAのスキル7本を指定する。
 更新は次のコマンドで行う。
 
 ```
