@@ -8,6 +8,7 @@ import datetime
 import hashlib
 import json
 import pathlib
+import re
 import sys
 
 # Keep stdio in UTF-8 on every platform: on Windows the default
@@ -55,7 +56,7 @@ def _pfile(name):
     return root / "_project" / name
 
 SKIP_DIRS = {"_project", "_schemas", "_templates", "tools", "generated", "_plans"}
-SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 
 errors: list[str] = []
 warnings: list[str] = []
@@ -522,11 +523,18 @@ def load_registry(fname, key, required):
 def check_registry_references(
     fname: str, section: str, required: tuple[str, ...], field: str, *,
     entry_label: str, unknown_label: str, duplicate_label: str | None = None,
+    missing_is_empty: bool = False,
 ) -> None:
-    if not _pfile(fname).exists():
+    # A missing registry file normally skips the check (the legacy
+    # root location is not read, and older projects may not have
+    # deployed the file yet). The notifications registry is new, so
+    # no project relies on that leniency for it: references without
+    # the file are unknown events.
+    if not _pfile(fname).exists() and not missing_is_empty:
         return
     names = []
-    for row in load_registry(fname, section, required):
+    rows = load_registry(fname, section, required) if _pfile(fname).exists() else []
+    for row in rows:
         name = row.get(required[0]) if isinstance(row, dict) else None
         if name:
             if name in names:
@@ -535,7 +543,10 @@ def check_registry_references(
 
     used = set()
     for iid, item in items.items():
-        for name in item["data"].get(field) or []:
+        refs = item["data"].get(field)
+        for name in refs if isinstance(refs, list) else []:
+            if not isinstance(name, str):
+                continue
             used.add(name)
             if name not in names:
                 errors.append(f"{iid}: {field} references unknown {unknown_label} {name}")
@@ -578,6 +589,11 @@ check_registry_references(
 check_registry_references(
     "metrics.yaml", "metrics", ("name", "meaning"), "metric_events",
     entry_label="metric event", unknown_label="metric",
+)
+check_registry_references(
+    "notifications.yaml", "notifications", ("event", "channel", "message"), "notification_events",
+    entry_label="notification event", unknown_label="notification",
+    missing_is_empty=True,
 )
 
 # systems registry: interface participants must reference registered systems
@@ -639,29 +655,40 @@ if _pfile("design.yaml").exists():
                 errors.append(f"design.yaml: duplicate token {_n}")
             _tok_names.append(_n)
 
-# layout figures: the referenced file must exist under the source tree,
-# stay inside it, and carry a binding note (what in the figure is binding)
+# layout figures: each referenced file must exist under the source tree,
+# stay inside it, and carry a binding note (what in the figure is binding).
+# layout is one mapping (the original single-figure form, still accepted)
+# or a list of mappings, one per state ({state, file, binding}).
 for iid, item in items.items():
     _lay = item["data"].get("layout")
     if _lay is None:
         continue
-    if not isinstance(_lay, dict) or not isinstance(_lay.get("file"), str) or not _lay.get("file"):
-        errors.append(f"{iid}: layout must be a mapping with a file path")
+    _entries = _lay if isinstance(_lay, list) else [_lay]
+    if not _entries:
+        errors.append(f"{iid}: layout must be a mapping or a non-empty list of mappings with a file path")
         continue
-    _rel = _lay["file"]
-    _target = (specs / _rel).resolve()
-    if specs.resolve() not in _target.parents and _target != specs.resolve():
-        errors.append(f"{iid}: layout file {_rel} is outside the source tree")
-        continue
-    if not _target.is_file():
-        errors.append(f"{iid}: layout file not found: {_rel}")
-        continue
-    if _target.suffix != ".svg":
-        errors.append(f"{iid}: layout file must be an SVG: {_rel}")
-        continue
-    if not _lay.get("binding"):
-        warnings.append(f"{iid}: layout has no binding note （拘束範囲）")
-    if _target.suffix == ".svg":
+    for _entry in _entries:
+        if not isinstance(_entry, dict) or not isinstance(_entry.get("file"), str) or not _entry.get("file"):
+            errors.append(f"{iid}: layout must be a mapping or a list of mappings with a file path")
+            continue
+        if "state" in _entry and not isinstance(_entry["state"], str):
+            errors.append(f"{iid}: layout state must be a string")
+            continue
+        if isinstance(_lay, list) and not (isinstance(_entry.get("state"), str) and _entry["state"].strip()):
+            warnings.append(f"{iid}: layout figure has no state name （状態名）: {_entry['file']}")
+        _rel = _entry["file"]
+        _target = (specs / _rel).resolve()
+        if specs.resolve() not in _target.parents and _target != specs.resolve():
+            errors.append(f"{iid}: layout file {_rel} is outside the source tree")
+            continue
+        if not _target.is_file():
+            errors.append(f"{iid}: layout file not found: {_rel}")
+            continue
+        if _target.suffix != ".svg":
+            errors.append(f"{iid}: layout file must be an SVG: {_rel}")
+            continue
+        if not _entry.get("binding"):
+            warnings.append(f"{iid}: layout has no binding note （拘束範囲）: {_rel}")
         _svg = _target.read_text(encoding="utf-8", errors="ignore")
         if 'href="http' in _svg or 'src="http' in _svg or "@import" in _svg:
             warnings.append(f"{iid}: layout figure {_rel} references external resources")
@@ -691,16 +718,68 @@ for iid, item in items.items():
             elif items[_jr]["data"].get("type") != "job":
                 errors.append(f"{iid}: job_dependencies references {_jr} which is not a job item")
 
-# logs registry: common_fields, when present, must be a list of field names
+# logs registry: common_fields, when present, must be a list of field names.
+# An event may also carry a message template (#635); when present it must
+# be a string, and a {field} placeholder that matches neither the event's
+# fields nor common_fields warns (a typo there would print literally),
+# without failing: a project may use another placeholder syntax.
 if _pfile("logs.yaml").exists():
     try:
         _logs_doc = load_yaml(_pfile("logs.yaml"))
     except Exception:
         _logs_doc = None
-    if isinstance(_logs_doc, dict) and _logs_doc.get("common_fields") is not None:
-        _cfv = _logs_doc["common_fields"]
-        if not isinstance(_cfv, list) or any(not isinstance(x, str) for x in _cfv):
+    if isinstance(_logs_doc, dict):
+        _cfv = _logs_doc.get("common_fields")
+        if _cfv is not None and (not isinstance(_cfv, list) or any(not isinstance(x, str) for x in _cfv)):
             errors.append("logs.yaml: common_fields must be a list of field names")
+            _cfv = []
+        _common = set(_cfv) if isinstance(_cfv, list) else set()
+        _rows = _logs_doc.get("logs")
+        if isinstance(_rows, list):
+            for _row in _rows:
+                if not isinstance(_row, dict) or "message" not in _row:
+                    continue
+                _msg = _row["message"]
+                if not isinstance(_msg, str):
+                    errors.append(f"logs.yaml: message of {_row.get('event')} must be a string")
+                    continue
+                _known = set(_common)
+                if isinstance(_row.get("fields"), list):
+                    _known |= {x for x in _row["fields"] if isinstance(x, str)}
+                for _ph in re.findall(r"\{([^{}]+)\}", _msg):
+                    if _ph.strip() not in _known:
+                        warnings.append(
+                            f"logs.yaml: message of {_row.get('event')} embeds {{{_ph}}}, "
+                            "which is not in its fields or common_fields")
+
+# notifications registry: a {field} placeholder in the subject or
+# message template that is not in the entry's fields warns, mirroring
+# the log message check above (a typo would be sent literally).
+if _pfile("notifications.yaml").exists():
+    try:
+        _ntf_doc = load_yaml(_pfile("notifications.yaml"))
+    except Exception:
+        _ntf_doc = None
+    if isinstance(_ntf_doc, dict):
+        _rows = _ntf_doc.get("notifications")
+        if isinstance(_rows, list):
+            for _row in _rows:
+                if not isinstance(_row, dict):
+                    continue
+                _known = {x for x in _row.get("fields") if isinstance(x, str)} \
+                    if isinstance(_row.get("fields"), list) else set()
+                for _key in ("subject", "message"):
+                    _msg = _row.get(_key)
+                    if _msg is None:
+                        continue
+                    if not isinstance(_msg, str):
+                        errors.append(f"notifications.yaml: {_key} of {_row.get('event')} must be a string")
+                        continue
+                    for _ph in re.findall(r"\{([^{}]+)\}", _msg):
+                        if _ph.strip() not in _known:
+                            warnings.append(
+                                f"notifications.yaml: {_key} of {_row.get('event')} embeds {{{_ph}}}, "
+                                "which is not in its fields")
 
 # data authority: the master system and the correction route must exist
 for iid, item in items.items():
@@ -1017,7 +1096,7 @@ _TABLE_SHAPES = [
     ({"item"}, {"item", "since", "via"}, ""),
     ({"name"}, _TABLE_FIELD_KEYS, "fields"),
 ]
-_COMMON_FIELDS = {"id", "type", "title", "domain", "component", "status", "version", "owner", "created", "updated", "links", "link_types", "tags", "layout", "description", "summary", "rationale", "open_questions", "pending_confirmations", "suspect", "approved_by", "approved_at", "approved_hash", "uses_params", "error_codes", "log_events", "metric_events"}
+_COMMON_FIELDS = {"id", "type", "title", "domain", "component", "status", "version", "owner", "created", "updated", "links", "link_types", "tags", "layout", "description", "summary", "rationale", "open_questions", "pending_confirmations", "suspect", "approved_by", "approved_at", "approved_hash", "uses_params", "error_codes", "log_events", "metric_events", "notification_events"}
 _KNOWN_FIELDS = {
     "requirement": {"acceptance_refs", "category", "constraints", "priority", "source", "examples", "verification_method"},
     "specification": {"rules", "inputs", "outputs", "exceptions", "preconditions", "postconditions", "table_refs", "os_permissions", "verification_method"},
@@ -1219,18 +1298,46 @@ if _tr_file.is_file():
                 if not isinstance(_ev_list, list) or not _ev_list or not all(isinstance(x, str) and x.strip() for x in _ev_list):
                     errors.append(f"{_where}: evidence must be a reference string or a list of reference strings")
 
-# Change proposals are outside item validation; validate their date fields here.
-for _proposal in sorted((root / "_plans").glob("*.change.yaml")):
-    try:
-        _doc = load_yaml(_proposal)
-    except (OSError, ValueError, yaml.YAMLError):
-        errors.append(f"{_proposal.name}: cannot read change proposal")
+# Change proposals are outside item validation; validate their date
+# fields here. Active proposals sit in _plans/ itself and applied /
+# rejected ones in _plans/archive/ (#640); both are read, and the
+# filing convention (date-prefixed name, finished proposals archived)
+# is a warning, not an error, so older projects keep validating.
+_seen_proposal_stems = set()
+for _sub in ("", "archive"):
+    _folder = root / "_plans" / _sub if _sub else root / "_plans"
+    if not _folder.is_dir():
         continue
-    _change = _doc.get("change") if isinstance(_doc, dict) else None
-    if isinstance(_change, dict):
-        for _field in ("expires_at", "waiver_closed_at"):
-            if _field in _change and _iso_date(_change[_field]) is None:
-                errors.append(f"{_proposal.name}: change.{_field} must be a date (YYYY-MM-DD)")
+    for _proposal in sorted(_folder.glob("*.change.yaml")):
+        _rel = f"archive/{_proposal.name}" if _sub else _proposal.name
+        _stem = _proposal.name[: -len(".change.yaml")]
+        if _stem in _seen_proposal_stems:
+            errors.append(f"{_rel}: duplicate change proposal name {_stem} (in _plans and _plans/archive)")
+            continue
+        _seen_proposal_stems.add(_stem)
+        _date_match = re.match(r"^(\d{4}-\d{2}-\d{2})-", _proposal.name)
+        if not _date_match:
+            warnings.append(f"{_rel}: change proposal file name has no date prefix (use YYYY-MM-DD-<name>.change.yaml)")
+        elif _iso_date(_date_match.group(1)) is None:
+            warnings.append(f"{_rel}: change proposal file name date {_date_match.group(1)} is not a real date")
+        try:
+            _doc = load_yaml(_proposal)
+        except (OSError, ValueError, yaml.YAMLError):
+            errors.append(f"{_rel}: cannot read change proposal")
+            continue
+        _change = _doc.get("change") if isinstance(_doc, dict) else None
+        if isinstance(_change, dict):
+            for _field in ("expires_at", "waiver_closed_at"):
+                if _field in _change and _iso_date(_change[_field]) is None:
+                    errors.append(f"{_rel}: change.{_field} must be a date (YYYY-MM-DD)")
+            _created = _iso_date(_change.get("created")) if _change.get("created") is not None else None
+            if _date_match and _created is not None and _date_match.group(1) != _created.isoformat():
+                warnings.append(f"{_rel}: change proposal file name date {_date_match.group(1)} differs from change.created {_created.isoformat()}")
+            _status = _change.get("status")
+            if _status in ("applied", "rejected") and not _sub:
+                warnings.append(f"{_rel}: {_status} change proposal still in _plans (move it to _plans/archive)")
+            if _status in ("proposed", "approved") and _sub:
+                warnings.append(f"{_rel}: {_status} change proposal in _plans/archive (keep active proposals in _plans)")
 
 print(f"items: {len(items)}")
 

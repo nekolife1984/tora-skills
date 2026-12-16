@@ -30,7 +30,7 @@ import yaml
 IMPL_TYPES = {"specification", "flow", "screen", "interface", "data", "design", "permission", "state", "job", "deployment", "operation"}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "generated", ".venv", "venv", "dist", "build"}
 
-SPEC_METADATA_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SPEC_METADATA_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 SPEC_SKIP_DIRS = {"_templates", "_project", "_schemas", "tools", "generated", "_plans"}
 
 

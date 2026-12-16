@@ -17,7 +17,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 import yaml
 
-SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 SKIP_DIRS = {"_templates", "_project", "_schemas", "tools", "generated", "_plans"}
 
 

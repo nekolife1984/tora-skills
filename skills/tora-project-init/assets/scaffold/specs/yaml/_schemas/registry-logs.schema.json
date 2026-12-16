@@ -25,6 +25,9 @@
               "null"
             ]
           },
+          "message": {
+            "type": "string"
+          },
           "level": {
             "type": "string"
           },

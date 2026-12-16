@@ -83,6 +83,12 @@
       },
       "type": "array"
     },
+    "notification_events": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "open_questions": {
       "items": {
         "type": "string"

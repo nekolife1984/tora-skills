@@ -4,7 +4,8 @@
 Usage:
   python3 proposal_conflicts.py [specs_folder]
 
-Reads every change proposal in yaml/_plans/*.change.yaml and
+Reads every change proposal in yaml/_plans/*.change.yaml (and
+archive/*.change.yaml, where applied and rejected proposals are filed) and
 considers the active ones (status proposed or approved; applied
 and rejected proposals are history). Two active proposals
 conflict when they both change the same item, or when one
@@ -98,7 +99,10 @@ def main() -> int:
     plans = root / "yaml" / "_plans"
     proposals = []
     problems = 0
-    for path in sorted(plans.glob("*.change.yaml")) if plans.is_dir() else []:
+    _paths = []
+    if plans.is_dir():
+        _paths = sorted(plans.glob("*.change.yaml")) + sorted((plans / "archive").glob("*.change.yaml"))
+    for path in _paths:
         try:
             data = load_yaml(path)
         except Exception as error:

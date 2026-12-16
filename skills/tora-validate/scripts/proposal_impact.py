@@ -60,7 +60,7 @@ def load_yaml(path):
 
 
 SKIP_DIRS = {"_project", "_schemas", "_templates", "tools", "generated", "_plans"}
-SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 
 TOP_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
 IMPACTS_HEAD = re.compile(r"^impacts:[ \t]*(#.*)?$")
@@ -158,6 +158,23 @@ def main() -> int:
         return 1
     source = root / "yaml"
     prop_path = source / "_plans" / f"{name}.change.yaml"
+    if not prop_path.is_file() and (source / "_plans" / "archive" / f"{name}.change.yaml").is_file():
+        prop_path = source / "_plans" / "archive" / f"{name}.change.yaml"
+    if not prop_path.is_file():
+        # File names carry a date prefix (#640); the short change
+        # name alone also resolves when it matches exactly one file.
+        import re as _re
+        _cands = [c for c in sorted((source / "_plans").glob("*.change.yaml"))
+                  + sorted((source / "_plans" / "archive").glob("*.change.yaml"))
+                  if (_m := _re.match(r"^\d{4}-\d{2}-\d{2}-(.+)\.change\.yaml$", c.name))
+                  and _m.group(1) == name]
+        if len(_cands) == 1:
+            prop_path = _cands[0]
+        elif len(_cands) > 1:
+            print(f"ERROR: change name {name} matches several proposals: "
+                  + ", ".join(str(c.relative_to(source)) for c in _cands)
+                  + " (pass the full dated name)")
+            return 1
     if not prop_path.is_file():
         print(f"ERROR: change proposal not found: {prop_path}")
         return 1

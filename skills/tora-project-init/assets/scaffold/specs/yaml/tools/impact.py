@@ -42,13 +42,14 @@ def load_yaml(path):
 
 
 SKIP_DIRS = {"_project", "_schemas", "_templates", "tools", "generated", "_plans"}
-SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 
 REGISTRIES = {
     "params": ("parameters", "name", "uses_params"),
     "errors": ("errors", "code", "error_codes"),
     "logs": ("logs", "event", "log_events"),
     "metrics": ("metrics", "name", "metric_events"),
+    "notifications": ("notifications", "event", "notification_events"),
 }
 
 

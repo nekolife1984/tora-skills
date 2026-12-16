@@ -8,7 +8,7 @@ IDが重複している場合はエラーとする。
 ファイル名とIDが一致しない場合はエラーとする。
 種類ごとのJSON Schemaに適合しない場合はエラーとする。
 スキーマは全16種（requirement、specification、flow、screen、interface、data、nonfunctional、permission、state、job、deployment、operation、design、decision、policy、test）に用意する。
-登録簿8つ（glossary、params、errors、logs、systems、metrics、calendars、design）と project.yaml にもスキーマを用意し（`_schemas/registry-<名前>.schema.json` と `_schemas/project.schema.json`。design は項目スキーマと同名のため接頭辞で区別する）、ファイルがある場合はスキーマに適合しないものをエラーとする。
+登録簿9つ（glossary、params、errors、logs、systems、metrics、calendars、design、notifications）と project.yaml にもスキーマを用意し（`_schemas/registry-<名前>.schema.json` と `_schemas/project.schema.json`。design は項目スキーマと同名のため接頭辞で区別する）、ファイルがある場合はスキーマに適合しないものをエラーとする。
 登録簿の必須キー・重複・参照の検査は従来どおり併せて行う。
 スキーマが無い種類の項目があった場合は警告とする。
 必須項目はIDと種類とタイトルとドメインとコンポーネントと状態と版と担当とリンクと説明と理由である。
@@ -71,11 +71,19 @@ draft と review の項目に approved_hash が残っている場合は、警告
 登録簿の項目のうち、どの項目からも参照されていないものは警告として知らせる（共通パラメータとログイベントも同じ仕組みで、登録簿は params.yaml と logs.yaml）。
 システム登録簿（systems.yaml）のシステムIDは重複してはならず、インターフェースの participants が指すシステムは登録簿に存在しなければならない。どのインターフェースからも参照されていないシステムは警告として知らせる。
 計測イベント登録簿（metrics.yaml）のイベント名は重複してはならず、項目の metric_events が指すイベントは登録簿に存在しなければならない。どの項目からも参照されていないイベントは警告として知らせる。
+通知登録簿（notifications.yaml）のイベント名は重複してはならず、送信先の種類（channel）と文面（message）は必須で、項目の notification_events が指すイベントは登録簿に存在しなければならない。どの項目からも参照されていない通知は警告として知らせる。件名（subject）と文面の {項目名} の埋め込みが fields に無い場合は警告として知らせる。
 営業日カレンダー登録簿（calendars.yaml）はカレンダーIDと版の組み合わせが重複してはならず、ジョブの calendar_ref が指すカレンダーは登録簿に存在しなければならない。どのジョブからも参照されていないカレンダーは警告として知らせる。
 デザイントークン登録簿（design.yaml）はトークンの名前が重複してはならず、名前と種類と値は必須である。
-項目の layout が指すレイアウト図のファイルは、正本（specs/yaml）の内側に存在しなければならない。拘束範囲（binding）が無い場合は警告として知らせる。図が外部リソースを参照している場合も警告として知らせる。
+項目の layout が指すレイアウト図のファイルは、正本（specs/yaml）の内側に存在しなければならない。layout は1枚分の対応（file と binding）か、状態ごとのリスト（各要素に state・file・binding）で書く。拘束範囲（binding）が無い図がある場合は警告として知らせる。図が外部リソースを参照している場合も警告として知らせる。
 ジョブの completion_check の refs は、存在する SPEC・DATA の項目でなければならない。job_dependencies の job_ref は、存在する他のジョブでなければならない。ログ登録簿の common_fields は、項目名のリストでなければならない。
 表参照（table_refs）の ref は、存在する DATA の項目でなければならない。table_refs はリストでなければならない。
+
+## 変更提案ファイルの置き場所
+
+変更提案は `_plans/` 直下（進行中）と `_plans/archive/`（反映済み・却下）の両方を読む。
+ファイル名は作成日付き（`YYYY-MM-DD-<名前>.change.yaml`）とし、日付が無い名前は警告とする。
+反映済み・却下が直下に残っている場合と、提案中・承認済みが archive にある場合も警告とする。
+直下と archive に同じ名前の提案がある場合はエラーとする。
 
 ## テスト実行記録の形式
 

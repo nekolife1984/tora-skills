@@ -55,12 +55,12 @@ def load_yaml(path):
 
 
 SKIP_DIRS = {"_project", "_schemas", "_templates", "tools", "generated", "_plans"}
-SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 
 ITEM_SKIP = {"id", "type", "title", "status", "version", "owner", "created", "updated",
              "domain", "component",
              "links", "approved_by", "approved_at", "tags", "layout",
-             "uses_params", "error_codes", "log_events", "metric_events",
+             "uses_params", "error_codes", "log_events", "metric_events", "notification_events",
              "description", "rationale"}
 
 REGISTRIES = [
@@ -68,6 +68,7 @@ REGISTRIES = [
     ("errors.yaml", "errors", "code", "error_codes", "エラーコード"),
     ("logs.yaml", "logs", "event", "log_events", "ログイベント"),
     ("metrics.yaml", "metrics", "name", "metric_events", "計測イベント"),
+    ("notifications.yaml", "notifications", "event", "notification_events", "通知イベント"),
 ]
 
 

@@ -1,6 +1,6 @@
 common_fields: [実行ID, 対象業務日, 入力版, 処理版, 出力識別子, 照合結果, 再実行元ID]
 logs:
   - { event: auth.login_success, description: ログインが成功したときに記録する, level: 情報, fields: [ユーザーID, 日時, IPアドレス], retention: 1年, audit: true }
-  - { event: auth.login_failure, description: ログインが失敗したときに記録する, level: 警告, fields: [ユーザーID, 日時, IPアドレス, 失敗回数], retention: 1年, audit: true }
+  - { event: auth.login_failure, description: ログインが失敗したときに記録する, message: "ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}）", level: 警告, fields: [ユーザーID, 日時, IPアドレス, 失敗回数], retention: 1年, audit: true }
   - { event: auth.account_locked, description: 連続した失敗でアカウントがロックされたときに記録する, level: 警告, fields: [ユーザーID, 日時, ロック理由], retention: 3年, audit: true }
   - { event: auth.lock_released, description: アカウントのロックが解除されたときに記録する, level: 情報, fields: [ユーザーID, 日時, 解除方法], retention: 3年, audit: true }

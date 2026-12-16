@@ -24,6 +24,7 @@
 | 登録簿 | [連携システム一覧](_project/systems.md) | 連携先システムの情報（2件） |
 | 登録簿 | [計測イベント一覧](_project/metrics.md) | 計測イベントの定義（2件） |
 | 登録簿 | [営業日カレンダー一覧](_project/calendars.md) | 営業日と休日の定義（1件） |
+| 登録簿 | [通知一覧](_project/notifications.md) | 通知の送信先と文面の定義（1件） |
 | 登録簿 | [デザイントークン](_project/design.md) | 色や余白などのデザインの共通値（3件） |
 | 図 | [画面遷移図](_project/screen-transitions.md) | 画面全体の遷移関係 |
 | 図 | [データ関連図](_project/data-relations.md) | データ項目全体の参照関係 |

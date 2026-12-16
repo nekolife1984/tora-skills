@@ -1,0 +1,2 @@
+notifications:
+  - { event: auth.account_locked_mail, description: アカウントがロックされたときに本人へ知らせる, channel: メール, subject: アカウントをロックしました, message: "ログインの失敗が続いたため、アカウント（{ユーザーID}）をロックしました。{ロック解除予定日時}以降に再度お試しください。", fields: [ユーザーID, ロック解除予定日時] }

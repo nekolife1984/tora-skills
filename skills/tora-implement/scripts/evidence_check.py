@@ -2,7 +2,8 @@
 """Check that semantic-check evidence locations still exist in the code.
 Usage: python3 evidence_check.py <specs_folder> <code_dir>
 Rules:
-  - Reads the semantic-check reports at specs/yaml/_plans/*-semantic-check.md.
+  - Reads the semantic-check reports at specs/yaml/_plans/*-semantic-check.md
+  (the current round only; finished reports move to _plans/archive/).
     Finding no report is NG: the tool runs right after a report is written,
     so zero reports means a wrong path or file name, not success.
   - Condition tables are identified by a header whose cells are exactly

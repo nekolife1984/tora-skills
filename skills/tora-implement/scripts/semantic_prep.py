@@ -21,7 +21,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 import yaml
 
-SKIP_FILES = ("project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml")
+SKIP_FILES = ("project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml")
 SKIP_PARTS = ("_templates", "_schemas", "_project", "tools", "generated", "_plans")
 SKIP_CODE_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", "generated"}
 
@@ -54,7 +54,8 @@ def _registry_refs(src, item):
     return [("params", load_registry(src, "params.yaml", "parameters", "name"), item.get("uses_params") or []),
             ("errors", load_registry(src, "errors.yaml", "errors", "code"), item.get("error_codes") or []),
             ("logs", load_registry(src, "logs.yaml", "logs", "event"), item.get("log_events") or []),
-            ("metrics", load_registry(src, "metrics.yaml", "metrics", "name"), item.get("metric_events") or [])]
+            ("metrics", load_registry(src, "metrics.yaml", "metrics", "name"), item.get("metric_events") or []),
+            ("notifications", load_registry(src, "notifications.yaml", "notifications", "event"), item.get("notification_events") or [])]
 
 
 def print_registries(src, item):
@@ -123,7 +124,7 @@ def print_plan_files(src, target):
     plan_files = []
     plans_dir = src / "_plans"
     if plans_dir.is_dir():
-        for pf in sorted(plans_dir.glob("*.plan.yaml")):
+        for pf in sorted(plans_dir.glob("*.plan.yaml")) + sorted((plans_dir / "archive").glob("*.plan.yaml")):
             plan = yaml.safe_load(pf.read_text(encoding="utf-8")) or {}
             for e in plan.get("items", []):
                 if e.get("id") == target and e.get("files"):

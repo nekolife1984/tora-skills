@@ -108,6 +108,12 @@
         "type": "string"
       }
     },
+    "notification_events": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "tech_stack": {
       "type": "array",
       "items": {

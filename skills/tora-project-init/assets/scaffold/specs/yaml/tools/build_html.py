@@ -11,7 +11,7 @@ menu with search and status filtering, project-common pages
 (overview, the confirmation digest for pending approvals,
 open questions and items changed after approval, the change
 proposals with a page per proposal, the traceability matrix
-and the eight registries), per-item pages with a
+and the nine registries), per-item pages with a
 collapsed basic-information block, a collapsible page contents
 list on long pages, direct links to each section
 (#<item id>/<field>), search results naming the matched
@@ -75,7 +75,7 @@ def load_yaml(path):
 
 
 SKIP_DIRS = {"_project", "_plans", "_schemas", "_templates", "tools"}
-REGISTRIES = ("glossary", "params", "errors", "logs", "systems", "metrics", "calendars", "design")
+REGISTRIES = ("glossary", "params", "errors", "logs", "systems", "metrics", "calendars", "design", "notifications")
 IMAGE_SUFFIXES = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp")
 
 TEMPLATE = '''
@@ -126,6 +126,7 @@ TEMPLATE = '''
   tr.reg-target td { background:var(--active); }
   /* Proposal before/after/summary keep their line breaks (#598). */
   table.change-table td { white-space:pre-wrap; }
+  td.multiline { white-space:pre-wrap; }
   .page-toc { margin:16px 0 4px; border:1px solid var(--border); border-radius:10px; padding:10px 16px; background:var(--panel); }
   .page-toc summary { cursor:pointer; font-size:15px; font-weight:700; }
   .page-toc ul { margin:8px 0 4px; }
@@ -298,7 +299,7 @@ item:"項目",before:"変更前",after:"変更後",criterion:"変えない振る
 disposition:"扱い",impact_direction:"方向",data_type:"データ型",value:"値",unique:"一意",metric:"指標名",
 body:"本文",content_type:"コンテンツタイプ",automation:"自動化",components:"構成要素",decisions:"関連する決定",examples:"例",
 functions:"機能",inputs:"入力",messages:"メッセージ",outputs:"出力",protocol:"プロトコル",retention:"保持期間",
-description_ref:"説明の参照先",error_codes:"エラーコード",log_events:"ログイベント",metric_events:"計測イベント",calendar_ref:"営業日カレンダー",target_scope:"対象範囲",
+description_ref:"説明の参照先",error_codes:"エラーコード",log_events:"ログイベント",metric_events:"計測イベント",notification_events:"通知イベント",notifications:"通知",channel:"送信先",calendar_ref:"営業日カレンダー",target_scope:"対象範囲",
 cutoff:"締め境界",reprocess_input:"再処理時に使う入力",zero_handling:"0件のときの扱い",rerun:"再実行",resume_unit:"再開単位",output_handling:"再実行時の出力の扱い",
 completion_check:"業務上の完了判定",refs:"照合先",criteria:"照合内容",on_mismatch:"差異があるときの扱い",job_dependencies:"先行ジョブと起動条件",job_ref:"先行ジョブ",
 wait_for:"待つ対象",channels:"配布経路",platform:"プラットフォーム",store_review:"審査",availability:"取得開始",rollout:"段階公開",
@@ -331,7 +332,7 @@ elements:"画面要素",event:"イベント",file:"ファイル",holidays:"休�
 implementation:"実装",impacts:"影響",items:"項目",layout:"レイアウト",link_type:"リンク種別",link_types:"リンク種別",
 links:"リンク",logs:"ログ",meaning:"意味",openapi_ref:"OpenAPI参照先",out_of_scope:"対象外",overview_image:"概要画像",
 parameters:"パラメータ",profile:"プロファイル",project:"プロジェクト",purpose:"目的",reading_start:"読み始め",reason:"理由",reason_kind:"理由の種別",
-reuse:"再利用",severity:"重要度",statuses:"状態の語彙",systems:"システム",tables:"テーブル",term:"用語",expires_at:"期限",waiver_closed_at:"例外の終了",
+reuse:"再利用",severity:"重要度",state:"状態",statuses:"状態の語彙",systems:"システム",tables:"テーブル",term:"用語",expires_at:"期限",waiver_closed_at:"例外の終了",
 terms:"用語",test_command:"テストコマンド",tokens:"トークン",types:"種別",unchanged:"変えないもの",upstream:"上位",
 valid_to:"終了日"};
 const RULE_GROUP = {"ubiquitous":"常時適用","event-driven":"イベント駆動","state-driven":"状態駆動","optional":"任意機能","unwanted":"異常対応","plain":"その他"};
@@ -394,7 +395,7 @@ const META = new Set(["domain","component","version","owner","created","updated"
 // listed for the type follow in key-name order (never source
 // order), before the reference tail.
 const FIELD_HEAD = ["description","summary","rationale"];
-const FIELD_TAIL = ["uses_params","error_codes","log_events","metric_events","suspect","open_questions","pending_confirmations"];
+const FIELD_TAIL = ["uses_params","error_codes","log_events","metric_events","notification_events","suspect","open_questions","pending_confirmations"];
 const FIELD_ORDER = {
   REQ:["constraints","acceptance","examples","acceptance_refs"],
   FLOW:["start_condition","end_condition","stages"],
@@ -465,7 +466,7 @@ function tableCols(rows) {
 }
 // Nested labels that depend on the parent field: a participant's
 // role is 役割, not the permission matrix's ロール.
-const NESTED_FIELD_LABEL = {participants:{role:"役割"},applicability:{type:"項目の種類",decision:"作るかどうか"}};
+const NESTED_FIELD_LABEL = {participants:{role:"役割"},applicability:{type:"項目の種類",decision:"作るかどうか"},notifications:{event:"イベント",channel:"送信先",subject:"件名",message:"文面",fields:"埋め込み項目"}};
 const META_ORDER = ["domain","component","version","owner","created","updated","approved_by","approved_at","approved_hash","tags","source","priority","category","verification_method"];
 // Per-type heading overrides, mirroring the generated Markdown:
 // the same key can mean different things per item type.
@@ -495,7 +496,7 @@ const label = (k, item, parent) => (parent && NESTED_FIELD_LABEL[parent]?.[k]) |
 // shape: a long-text column stacks unless the shape is a
 // comparison one.
 const TABLE_COMPARE_PARENTS = new Set(["matrix","fields","transitions","indexes","participants","job_dependencies","table_refs","records","parameters","systems","calendars","tokens","holidays","uses_params"]);
-const TABLE_STACK_PARENTS = new Set(["exceptions","alternatives","steps","pending_confirmations","metrics","messages","validations","os_permissions","stages","components","classes","functions","mapping","environments","directories","acceptance","criteria","changes","impacts","terms","logs","errors","error_codes","log_events","metric_events","glossary","decisions","examples","channels","applied_versions"]);
+const TABLE_STACK_PARENTS = new Set(["exceptions","alternatives","steps","pending_confirmations","metrics","messages","validations","os_permissions","stages","components","classes","functions","mapping","environments","directories","acceptance","criteria","changes","impacts","terms","logs","errors","error_codes","log_events","metric_events","notification_events","notifications","glossary","decisions","examples","channels","applied_versions"]);
 const TABLE_LONG_COLS = new Set(["description","definition","meaning","message","handling","rejected_reason","expected","evidence","what","conversion","unmatched","multiple","rationale","consequences","decision","context","text","body","rule","given","when","then","args","returns","responsibility","before","after","note","notes","gate","handoff","branches","condition","trigger"]);
 function tableKind(parent, cols) {
   const has = (...ks) => ks.every(k => cols.includes(k));
@@ -764,10 +765,44 @@ function diagramFor(item) {
   return "";
 }
 
+// layout is one mapping (the original single-figure form) or a list of
+// mappings, one per state ({state, file, binding}); normalize to a list
+function layoutEntries(v) {
+  const entries = Array.isArray(v) ? v : [v];
+  return entries.filter(e => e && typeof e === "object" && e.file);
+}
+function layoutHtml(v) {
+  return layoutEntries(v).map(e => {
+    const state = typeof e.state === "string" && e.state.trim() ? e.state.trim() : "";
+    return (state ? `<p class="body"><strong>${esc(state)}</strong></p>` : "")
+      + imageHtml(e.file)
+      + (e.binding ? `<p class="body">拘束範囲${state ? `（${esc(state)}）` : ""}: ${esc(e.binding)}</p>` : "");
+  }).join("");
+}
+let _figureSeq = 0;
+// The same figure (or figures copied from one another) can be embedded
+// several times on one page; give each embedding its own id namespace
+// so url(#...) references stay inside their own figure.
+function namespaceSvg(svg) {
+  const ids = [...svg.matchAll(/\\bid="([^"]+)"/g)].map(m => m[1]);
+  if (!ids.length) return svg;
+  const ns = `fig${++_figureSeq}-`;
+  let out = svg;
+  for (const id of [...new Set(ids)]) {
+    const escId = id.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&");
+    out = out.replace(new RegExp(`\\\\bid="${escId}"`, "g"), `id="${ns}${id}"`)
+             .replace(new RegExp(`url\\\\(#${escId}\\\\)`, "g"), `url(#${ns}${id})`)
+             .replace(new RegExp(`href="#${escId}"`, "g"), `href="#${ns}${id}"`)
+             .replace(new RegExp(`href='#${escId}'`, "g"), `href='#${ns}${id}'`)
+             .replace(new RegExp(`url\\\\('#${escId}'\\\\)`, "g"), `url('#${ns}${id}')`)
+             .replace(new RegExp(`url\\\\(\"#${escId}\"\\\\)`, "g"), `url(\"#${ns}${id}\")`);
+  }
+  return out;
+}
 function imageHtml(path) {
   const asset = DATA.assets && (DATA.assets[path] || DATA.assets["_project/" + path]);
   if (!asset) return "";
-  if (asset.trimStart().startsWith("<")) return figureBlock(`<div class="figure-svg">${asset}</div>`);
+  if (asset.trimStart().startsWith("<")) return figureBlock(`<div class="figure-svg">${namespaceSvg(asset)}</div>`);
   return figureBlock(`<div class="figure-wrap"><img class="figure" src="${asset}" alt="${esc(path)}"></div>`);
 }
 
@@ -781,12 +816,13 @@ function linkChips(ids) {
 // into the item, and the key links to that definition on the
 // registry page (#_registry/<registry>/<key>), where the row is
 // highlighted. Columns mirror the generated Markdown tables.
-const REG_KEY = {glossary:["terms","term"],params:["parameters","name"],errors:["errors","code"],logs:["logs","event"],systems:["systems","system_id"],metrics:["metrics","name"],calendars:["calendars","calendar_id"],design:["tokens","name"]};
+const REG_KEY = {glossary:["terms","term"],params:["parameters","name"],errors:["errors","code"],logs:["logs","event"],systems:["systems","system_id"],metrics:["metrics","name"],calendars:["calendars","calendar_id"],design:["tokens","name"],notifications:["notifications","event"]};
 const REG_REF = {
   uses_params:{registry:"params",cols:[["name","名前"],["value","値"],["unit","単位"],["description","説明"]]},
   error_codes:{registry:"errors",cols:[["code","コード"],["description","説明"],["message","メッセージ"],["http_status","HTTP状態"],["severity","重要度"],["handling","対応"]]},
-  log_events:{registry:"logs",cols:[["event","イベント"],["description","説明"],["level","レベル"],["fields","記録項目"],["retention","保持期間"],["audit","監査"]]},
+  log_events:{registry:"logs",cols:[["event","イベント"],["description","説明"],["message","メッセージ"],["level","レベル"],["fields","記録項目"],["retention","保持期間"],["audit","監査"]]},
   metric_events:{registry:"metrics",cols:[["name","名前"],["meaning","業務上の意味"],["trigger","発火条件"],["source","発生元"],["properties","属性"],["counting","重複時の数え方"]]},
+  notification_events:{registry:"notifications",cols:[["event","イベント"],["description","説明"],["channel","送信先"],["subject","件名"],["message","文面"],["fields","埋め込み項目"]]},
 };
 function registryRows(name) {
   const section = (REG_KEY[name] || [])[0];
@@ -818,7 +854,7 @@ function regRefHtml(field, keys) {
   const head = spec.cols.map(([, l]) => `<th>${esc(l)}</th>`).join("");
   const rows = entries.map((e, i) => "<tr>" + spec.cols.map(([f, l], j) =>
     j === 0 ? `<td data-label="${esc(l)}"><a href="${registryHref(spec.registry, keys[i])}">${esc(keys[i])}</a></td>`
-            : `<td data-label="${esc(l)}">${regCell(e[f], f)}</td>`).join("") + "</tr>").join("");
+            : `<td data-label="${esc(l)}"${f === "message" ? ' class="multiline"' : ""}>${regCell(e[f], f)}</td>`).join("") + "</tr>").join("");
   // Parameters are looked up by value, so they stay a comparison
   // table; errors, log events and metric events are mostly
   // explanation, so they stack on a phone (#582).
@@ -951,10 +987,12 @@ function sectionText(item, k, v) {
       return cleanText(`${v}（${parts.join("／")}）`);
     }
   }
-  if (k === "layout" && v && v.file) {
-    // The embedded layout SVG's labels are displayed text too.
-    const asset = DATA.assets && (DATA.assets[v.file] || DATA.assets["_project/" + v.file]);
-    const drawn = asset && asset.trimStart().startsWith("<") ? diagramText(asset) : "";
+  if (k === "layout" && v && (v.file || Array.isArray(v))) {
+    // The embedded layout SVGs' labels are displayed text too.
+    const drawn = layoutEntries(v).map(e => {
+      const asset = DATA.assets && (DATA.assets[e.file] || DATA.assets["_project/" + e.file]);
+      return asset && asset.trimStart().startsWith("<") ? diagramText(asset) : "";
+    }).join(" ");
     return cleanText(`${drawn} ${flattenText(v)}`);
   }
   if (k === "rules" && v && typeof v === "object" && !Array.isArray(v))
@@ -1026,7 +1064,7 @@ function itemSections(item) {
     const body = k === "rules" ? rulesHtml(v)
       : REG_REF[k] ? (regRefHtml(k, v) ?? valueHtml(v, k))
       : k === "calendar_ref" && typeof v === "string" ? (calendarRefHtml(v) ?? `<p class="body">${esc(v)}</p>`)
-      : k === "layout" && v && v.file ? imageHtml(v.file) + valueHtml(v)
+      : k === "layout" && v && (v.file || Array.isArray(v)) ? layoutHtml(v)
       : (typeof v === "string"
           ? `<p class="body">${k === "description" || k === "rationale" ? glossHtml(v, usedTerms) : esc(valueLabel(k, v))}</p>`
           : valueHtml(v, k));
@@ -1190,7 +1228,7 @@ function homePage() {
   return h;
 }
 
-const REGISTRY_LABEL = {glossary:"用語集",params:"共通パラメータ",errors:"エラー一覧",logs:"ログイベント",systems:"システム一覧",metrics:"計測イベント",calendars:"カレンダー",design:"デザイントークン"};
+const REGISTRY_LABEL = {glossary:"用語集",params:"共通パラメータ",errors:"エラー一覧",logs:"ログイベント",systems:"システム一覧",metrics:"計測イベント",calendars:"カレンダー",design:"デザイントークン",notifications:"通知一覧"};
 
 function digestData() {
   const pending = items.filter(i => ["draft", "review"].includes(i.status))
@@ -1445,7 +1483,7 @@ function changePage(stem) {
     ["理由の種別", REASON_KIND_JA[c.reason_kind] || c.reason_kind],
     ["期限", c.expires_at],
     ["例外の終了", c.waiver_closed_at],
-    ["正本", `specs/yaml/_plans/${p._stem}.change.yaml`]]
+    ["正本", `specs/yaml/_plans/${p._archived ? "archive/" : ""}${p._stem}.change.yaml`]]
     .filter(([, v]) => v !== null && v !== undefined && v !== "");
   h += `<dl class="kv">` + meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("") + `</dl>`;
   if (c.reason) h += `<section><h3>理由</h3><p class="body">${esc(String(c.reason).trim())}</p></section>`;
@@ -1541,12 +1579,12 @@ function registryPage(name, entry, ordinal) {
           && (ordinal === undefined || ordinal === count);
         if (isTarget) targetDone = true;
         return `<tr data-reg-entry="${esc(x[keyField] ?? "")}"${isTarget ? ' class="reg-target"' : ""}>`
-          + cols.map(c => `<td data-label="${esc(label(c, null, k))}">${valueHtml(x[c], c)}</td>`).join("") + "</tr>";
+          + cols.map(c => `<td data-label="${esc(label(c, null, k))}"${name === "notifications" && c === "message" ? ' class="multiline"' : ""}>${valueHtml(x[c], c)}</td>`).join("") + "</tr>";
       }).join("");
       // Glossary definitions, errors, log events and metric
       // events are explanation; parameters, systems, calendars
       // and design tokens are looked up across rows (#582).
-      const kind = ["glossary", "errors", "logs", "metrics"].includes(name)
+      const kind = ["glossary", "errors", "logs", "metrics", "notifications"].includes(name)
         ? "table-stack" : "table-compare";
       h += `<section><h3>${esc(label(k))}</h3>`
         + tableHtml(kind, cols.map(c => `<th>${esc(label(c, null, k))}</th>`).join(""), rows)
@@ -1573,18 +1611,21 @@ function renderMenu() {
   }
   const groups = {};
   for (const h of hit) (groups[prefix(h.item.id)] ||= []).push(h);
+  // Menu labels are "title (ID)" and a long title truncates the
+  // ID away, so each item link also carries the full name as its
+  // title attribute for hover (#633).
   document.getElementById("menu").innerHTML = commonMenu() + (TYPE_ORDER.filter(t => groups[t]).map(t =>
     `<h3>${esc(TYPE_LABEL[t])}（${groups[t].length}）</h3>` +
     groups[t].map(({item: i, matches}) =>
-      `<a href="#${esc(i.id)}" data-id="${esc(i.id)}">${esc(itemName(i))}</a>`
+      `<a href="#${esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemName(i))}</a>`
       + matches.slice(0, 3).map(m =>
-          `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}">`
+          `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">`
           + `<span class="hit-section">${m.labelHtml}</span>`
           + `<span class="hit-excerpt">${m.excerpt}</span></a>`).join("")
       + (matches.length > 3
           ? `<details class="hit-more"><summary>ほか${matches.length - 3}節でも一致</summary>`
             + matches.slice(3).map(m =>
-                `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}">`
+                `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">`
                 + `<span class="hit-section">${m.labelHtml}</span>`
                 + `<span class="hit-excerpt">${m.excerpt}</span></a>`).join("")
             + `</details>`
@@ -1952,27 +1993,41 @@ def collect(source):
     # (an empty change:, a date used as a key) is listed here.
     changes, changes_broken = [], []
     plans = source / "_plans"
-    if plans.is_dir():
-        for path in sorted(plans.glob("*.change.yaml")):
+    seen_stems = set()
+    # _plans/archive/ holds applied and rejected proposals (#640);
+    # both folders are read so the history stays complete.
+    for sub in ("", "archive"):
+        folder = plans / sub if sub else plans
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.change.yaml")):
+            rel = f"{sub}/{path.name}" if sub else path.name
+            stem = path.name[: -len(".change.yaml")]
+            if stem in seen_stems:
+                changes_broken.append(rel)
+                continue
+            seen_stems.add(stem)
             try:
                 data = load_yaml(path)
             except Exception:
-                changes_broken.append(path.name)
+                changes_broken.append(rel)
                 continue
             if isinstance(data, dict) and isinstance(data.get("change"), dict):
                 entry = _normalize_keys(data)
-                entry["_stem"] = path.name[: -len(".change.yaml")]
+                entry["_stem"] = stem
+                entry["_archived"] = bool(sub)
                 try:
                     # A date used as a mapping key parses as YAML
                     # but cannot be serialized for the page; list
                     # the file instead of stopping the build.
                     json.dumps(entry, ensure_ascii=False, default=str)
                 except (TypeError, ValueError):
-                    changes_broken.append(path.name)
+                    changes_broken.append(rel)
                     continue
                 changes.append(entry)
             else:
-                changes_broken.append(path.name)
+                changes_broken.append(rel)
+    changes.sort(key=lambda e: e["_stem"])
     registries = {}
     for name in REGISTRIES:
         path = source / "_project" / f"{name}.yaml"
@@ -1980,21 +2035,34 @@ def collect(source):
             data = load_yaml(path)
             registries[name] = data if isinstance(data, dict) else {}
     assets = {}
+    def _read_asset(path):
+        if path.suffix.lower() == ".svg":
+            text = path.read_text(encoding="utf-8")
+            text = re.sub(r"<\?xml[^>]*\?>", "", text)
+            text = re.sub(r"<!DOCTYPE[^>]*>", "", text)
+            return text.strip()
+        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
     for path in sorted(source.rglob("*")):
         if not (path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES):
             continue
         if "assets" not in path.relative_to(source).parts[:-1]:
             continue
         key = path.relative_to(source).as_posix()
-        if path.suffix.lower() == ".svg":
-            # Inline SVG markup: some embedded browsers block data: URIs.
-            text = path.read_text(encoding="utf-8")
-            text = re.sub(r"<\?xml[^>]*\?>", "", text)
-            text = re.sub(r"<!DOCTYPE[^>]*>", "", text)
-            assets[key] = text.strip()
-        else:
-            mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-            assets[key] = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
+        # Inline SVG markup: some embedded browsers block data: URIs.
+        assets[key] = _read_asset(path)
+    # Layout figures an item references are collected under the exact
+    # path the item wrote, wherever inside the source tree they live
+    # (validate allows any in-tree path, e.g. ./assets/...).
+    for _it in items:
+        _lay = _it.get("layout")
+        for _entry in (_lay if isinstance(_lay, list) else [_lay]):
+            if not (isinstance(_entry, dict) and isinstance(_entry.get("file"), str)):
+                continue
+            _target = (source / _entry["file"]).resolve()
+            if source.resolve() in _target.parents and _target.is_file() \
+                    and _target.suffix.lower() in IMAGE_SUFFIXES:
+                assets.setdefault(_entry["file"], _read_asset(_target))
     return project, items, registries, assets, changes, changes_broken
 
 

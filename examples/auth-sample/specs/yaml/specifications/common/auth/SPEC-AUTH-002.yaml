@@ -7,9 +7,10 @@ status: approved
 uses_params: [auth.max_login_attempts, auth.lock_minutes]
 error_codes: [E-AUTH-003]
 log_events: [auth.lock_released]
+notification_events: [auth.account_locked_mail]
 approved_by: sample-reviewer
 approved_at: 2026-11-20
-approved_hash: "08154ac148de8cc8"
+approved_hash: "d4703945bbbb3748"
 version: 1.1
 owner: sample-owner
 created: 2026-11-20
@@ -32,7 +33,7 @@ outputs:
   - { name: result, type: enum, values: [AUTH_LOCKED] }
 rules:
   event-driven:
-    - { id: E1, text: 失敗回数が5に達したとき、システムは locked_until に現在時刻+30分を設定する }
+    - { id: E1, text: 失敗回数が5に達したとき、システムは locked_until に現在時刻+30分を設定し、auth.account_locked_mail を本人へ送信する }
     - { id: E2, text: ロック期間が過ぎたとき、システムは失敗回数を0に戻す }
   state-driven:
     - { id: S1, text: アカウントがロックされている間、システムはパスワード照合を行わず AUTH_LOCKED を返す }

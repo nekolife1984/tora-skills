@@ -70,7 +70,7 @@ def load_yaml(path):
 
 
 SKIP_DIRS = {"_project", "_schemas", "_templates", "tools", "generated", "_plans"}
-SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 
 # Fields that do not carry the item's meaning, or that change as part
 # of routine operation after approval. Everything else (title, body

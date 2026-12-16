@@ -6,7 +6,7 @@ component: frontend
 status: approved
 approved_by: sample-reviewer
 approved_at: 2026-11-20
-approved_hash: 08fda9b7b785ec02
+approved_hash: "74bf42653690030d"
 version: 1.0
 owner: sample-owner
 created: 2026-11-20
@@ -20,8 +20,12 @@ description: |
   メールアドレスとパスワードを入力し、ログインを実行する画面。
   エラー表示にはエラー表示色を使い、文字サイズは基準文字サイズを基準とする。画面幅の区切り（小）未満の幅では1段組みにする。
 layout:
-  file: assets/layout-login.svg
-  binding: 項目の順序とグループ分けは仕様。色・間隔・縮尺は参考
+  - state: 通常時
+    file: assets/layout-login.svg
+    binding: 項目の順序とグループ分けは仕様。色・間隔・縮尺は参考
+  - state: エラー時
+    file: assets/layout-login-error.svg
+    binding: エラーメッセージの表示位置（入力欄の上）は仕様。色・間隔・縮尺は参考
 rationale: |
   ログインに失敗しても画面を離れないのは、利用者がその場で資格情報を入れ直せるようにするためである。
 fields:

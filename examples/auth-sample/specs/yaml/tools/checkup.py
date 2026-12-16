@@ -65,7 +65,7 @@ if not (root / "yaml").is_dir():
 _src = root / "yaml"
 
 SKIP_DIRS = {"_schemas", "_templates", "_project", "tools", "generated", "_plans"}
-SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 items = {}
 origin: dict = {}
 skipped = []
@@ -635,7 +635,7 @@ lines += _table_or_empty(["ID", "タイトル", "最新実行日", "結果", "�
 lines += ["## 変更提案の期限の状態", ""]
 expiry_rows = []
 expiry_problems = []
-for proposal in sorted((_src / "_plans").glob("*.change.yaml")):
+for proposal in sorted((_src / "_plans").glob("*.change.yaml")) + sorted((_src / "_plans" / "archive").glob("*.change.yaml")):
     try:
         doc = yaml.safe_load(proposal.read_text(encoding="utf-8"))
     except (OSError, ValueError, yaml.YAMLError):
@@ -673,6 +673,7 @@ registry_references = (
     ("errors.yaml", "errors", "code", "エラーコード", "error_codes"),
     ("logs.yaml", "logs", "event", "ログイベント", "log_events"),
     ("metrics.yaml", "metrics", "name", "計測イベント", "metric_events"),
+    ("notifications.yaml", "notifications", "event", "通知イベント", "notification_events"),
 )
 for fname, key, idkey, title, field in registry_references:
     lines += [f"### {title}", ""]

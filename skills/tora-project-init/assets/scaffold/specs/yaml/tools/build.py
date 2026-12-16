@@ -118,7 +118,7 @@ if out_md.exists():
 out_md.mkdir(parents=True)
 
 SKIP_DIRS = {"_project", "_schemas", "_templates", "tools", "generated", "_plans"}
-SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SKIP_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 
 items = {}
 item_dirs: dict[str, pathlib.Path] = {}
@@ -136,17 +136,28 @@ for p in sorted(specs.rglob("*.yaml")):
         items[data["id"]] = data
         item_dirs[data["id"]] = pathlib.Path(*rel_dirs) if rel_dirs else pathlib.Path(".")
 
+def _layout_line(entry, dest):
+    _state = str(entry["state"]).strip() if isinstance(entry.get("state"), str) and entry["state"].strip() else ""
+    _dest = f"<{dest}>" if re.search(r"[\s()<>]", dest) else dest
+    return f"![レイアウト図（{_state}）]({_dest})" if _state else f"![レイアウト図]({_dest})"
+
+def _layout_entries(it):
+    # layout is one mapping (the original single-figure form) or a list of
+    # mappings, one per state ({state, file, binding}); normalize to a list
+    _lay = it.get("layout")
+    _entries = _lay if isinstance(_lay, list) else [_lay]
+    return [e for e in _entries if isinstance(e, dict) and e.get("file")]
+
 # layout figures are copied into the generated output at the path the item
 # references, so the generated output is self-contained and the figures an
 # approved item shows do not change when the source figure is later edited
 # (the copy is refreshed only when the output is regenerated)
 for _it in items.values():
-    _lay = _it.get("layout")
-    if isinstance(_lay, dict) and _lay.get("file"):
-        _srcf = (specs / str(_lay["file"])).resolve()
+    for _entry in _layout_entries(_it):
+        _srcf = (specs / str(_entry["file"])).resolve()
         if specs.resolve() not in _srcf.parents or not _srcf.is_file():
-            print(f"ERROR: layout file not found inside the source tree: {_lay['file']}"); sys.exit(1)
-        _dstf = out_md / str(_lay["file"])
+            print(f"ERROR: layout file not found inside the source tree: {_entry['file']}"); sys.exit(1)
+        _dstf = out_md / str(_entry["file"])
         _dstf.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(_srcf, _dstf)
 
@@ -269,7 +280,7 @@ FIELD_LABELS = {
     "content_type": "コンテンツタイプ", "automation": "自動化", "components": "構成要素",
     "decisions": "関連する決定", "examples": "例", "functions": "機能", "inputs": "入力",
     "messages": "メッセージ", "outputs": "出力", "protocol": "プロトコル", "retention": "保持期間",
-    "description_ref": "説明の参照先", "error_codes": "エラーコード", "log_events": "ログイベント", "metric_events": "計測イベント", "calendar_ref": "営業日カレンダー", "target_scope": "対象範囲", "cutoff": "締め境界", "reprocess_input": "再処理時に使う入力", "zero_handling": "0件のときの扱い", "rerun": "再実行", "resume_unit": "再開単位", "output_handling": "再実行時の出力の扱い", "completion_check": "業務上の完了判定", "refs": "照合先", "criteria": "照合内容", "on_mismatch": "差異があるときの扱い", "job_dependencies": "先行ジョブと起動条件", "job_ref": "先行ジョブ", "wait_for": "待つ対象", "channels": "配布経路", "platform": "プラットフォーム", "store_review": "審査", "availability": "取得開始", "rollout": "段階公開", "recovery": "停止後の回復策", "os_permissions": "OS のアクセス許可", "permission_kind": "許可の種類", "request_trigger": "要求する契機", "permission_scope": "許可範囲", "when_denied": "拒否・限定許可時の操作", "recheck_trigger": "再判定の契機", "device_storage": "端末保存", "migration": "旧版からの移行", "restore": "復元", "erasure": "消去対象", "table_refs": "参照する表", "ref": "参照先", "fixed_at": "版の確定時点", "table_version": "表の版", "applied_versions": "適用版", "subject": "対象", "client_version": "クライアント版", "server_version": "サーバー版", "content_version": "コンテンツ版", "audience": "適用対象者", "period": "適用期間", "granted_handling": "配布済みの扱い", "save_format": "セーブ形式", "format_version": "形式の版", "readable_versions": "読める版", "written_version": "書き込む版", "realtime": "リアルタイム同期", "decider": "確定主体", "tick": "ティック", "late_arrival": "遅着時の扱い", "resync": "再同期の条件", "entity": "対象エンティティ",
+    "description_ref": "説明の参照先", "error_codes": "エラーコード", "log_events": "ログイベント", "metric_events": "計測イベント", "notification_events": "通知イベント", "notifications": "通知", "channel": "送信先", "calendar_ref": "営業日カレンダー", "target_scope": "対象範囲", "cutoff": "締め境界", "reprocess_input": "再処理時に使う入力", "zero_handling": "0件のときの扱い", "rerun": "再実行", "resume_unit": "再開単位", "output_handling": "再実行時の出力の扱い", "completion_check": "業務上の完了判定", "refs": "照合先", "criteria": "照合内容", "on_mismatch": "差異があるときの扱い", "job_dependencies": "先行ジョブと起動条件", "job_ref": "先行ジョブ", "wait_for": "待つ対象", "channels": "配布経路", "platform": "プラットフォーム", "store_review": "審査", "availability": "取得開始", "rollout": "段階公開", "recovery": "停止後の回復策", "os_permissions": "OS のアクセス許可", "permission_kind": "許可の種類", "request_trigger": "要求する契機", "permission_scope": "許可範囲", "when_denied": "拒否・限定許可時の操作", "recheck_trigger": "再判定の契機", "device_storage": "端末保存", "migration": "旧版からの移行", "restore": "復元", "erasure": "消去対象", "table_refs": "参照する表", "ref": "参照先", "fixed_at": "版の確定時点", "table_version": "表の版", "applied_versions": "適用版", "subject": "対象", "client_version": "クライアント版", "server_version": "サーバー版", "content_version": "コンテンツ版", "audience": "適用対象者", "period": "適用期間", "granted_handling": "配布済みの扱い", "save_format": "セーブ形式", "format_version": "形式の版", "readable_versions": "読める版", "written_version": "書き込む版", "realtime": "リアルタイム同期", "decider": "確定主体", "tick": "ティック", "late_arrival": "遅着時の扱い", "resync": "再同期の条件", "entity": "対象エンティティ",
     "initial_state": "初期状態", "states": "状態一覧", "transitions": "状態遷移", "from": "遷移元", "to": "遷移先", "on": "きっかけ",
     "start_condition": "開始条件", "end_condition": "終了条件", "stages": "段階", "stage": "段階", "actor": "担当者", "handoff": "引渡し条件",
     "targets": "対象", "promotion_path": "昇格経路", "env_differences": "環境別の差分", "release_strategy": "リリース方式", "gate": "進行・停止条件",
@@ -1058,7 +1069,7 @@ _FIELD_ORDER = [
 ]
 _FIELD_RANK = {name: i for i, name in enumerate(_FIELD_ORDER)}
 _REF_RANK = {name: i for i, name in enumerate(
-    ("uses_params", "error_codes", "log_events", "metric_events"))}
+    ("uses_params", "error_codes", "log_events", "metric_events", "notification_events"))}
 
 
 def _ordered_fields(it):
@@ -1088,11 +1099,11 @@ def render(it):
     lines = [f"### {it['id']} {it['title']}", ""]
     if it.get("description"):
         lines += [str(it["description"]).strip(), ""]
-    _lay = it.get("layout")
-    if isinstance(_lay, dict) and _lay.get("file"):
-        lines += [f"![レイアウト図]({_lay['file']})", ""]
-        if _lay.get("binding"):
-            lines += [f"拘束範囲: {str(_lay['binding']).strip()}", ""]
+    for _entry in _layout_entries(it):
+        _state = str(_entry["state"]).strip() if isinstance(_entry.get("state"), str) and _entry["state"].strip() else ""
+        lines += [_layout_line(_entry, str(_entry["file"])), ""]
+        if _entry.get("binding"):
+            lines += [f"拘束範囲（{_state}）: {str(_entry['binding']).strip()}" if _state else f"拘束範囲: {str(_entry['binding']).strip()}", ""]
     _ordered = _ordered_fields(it)
     # Short scalar values (one line, up to 60 characters once
     # formatted) are gathered into a single basic-information table
@@ -1443,8 +1454,8 @@ def _logs_appendix():
             return ["", "## ログ一覧", "", f"共通項目（全イベントに記録する）: {'、'.join(_cf)}"]
         return None
     lines = _registry_appendix(
-        "logs.yaml", "logs", "ログ一覧", ["イベント", "説明", "レベル", "記録項目", "保持期間", "監査"],
-        lambda _l: f"| {_l.get('event')} | {_l.get('description', '')} | {_l.get('level', '')} | {_join_or_str(_l.get('fields'))} | {_l.get('retention', '')} | {'対象' if _l.get('audit') else ''} |",
+        "logs.yaml", "logs", "ログ一覧", ["イベント", "説明", "メッセージ", "レベル", "記録項目", "保持期間", "監査"],
+        lambda _l: f"| {_l.get('event')} | {_l.get('description', '')} | {str(_l.get('message') or '').replace('|', '｜').replace(chr(13), ' ').replace(chr(10), ' ').strip()} | {_l.get('level', '')} | {_join_or_str(_l.get('fields'))} | {_l.get('retention', '')} | {'対象' if _l.get('audit') else ''} |",
         users_field="log_events", users_key="event", key_field="event")
     if _cf:
         lines += ["", f"共通項目（全イベントに記録する）: {'、'.join(_cf)}"]
@@ -1537,6 +1548,18 @@ _add_appendix("calendars.yaml", _registry_appendix(
     lambda _c: f"| {_c.get('calendar_id')} | {_c.get('version', '')} | {_c.get('name', '')} | {_c.get('holidays', '')} | {_c.get('exceptions', '')} | {_c.get('valid_from', '')} | {_c.get('valid_to', '')} |",
     key_field="calendar_id"))
 
+# notifications registry, for the _project output. The subject and
+# message are templates; newlines and pipes are flattened for the
+# table cell, as with the log message (#635).
+def _ntf_cell(v):
+    return str(v or "").replace("|", "｜").replace(chr(13), " ").replace(chr(10), " ").strip()
+
+
+_add_appendix("notifications.yaml", _registry_appendix(
+    "notifications.yaml", "notifications", "通知一覧", ["イベント", "説明", "送信先", "件名", "文面", "埋め込み項目"],
+    lambda _n: f"| {_ntf_cell(_n.get('event'))} | {_ntf_cell(_n.get('description'))} | {_ntf_cell(_n.get('channel'))} | {_ntf_cell(_n.get('subject'))} | {_ntf_cell(_n.get('message'))} | {_ntf_cell(_join_or_str(_n.get('fields')))} |",
+    users_field="notification_events", users_key="event", key_field="event"))
+
 # design tokens registry, for the _project output
 _add_appendix("design.yaml", _registry_appendix(
     "design.yaml", "tokens", "デザイントークン", ["名前", "種類", "値", "説明"],
@@ -1556,10 +1579,12 @@ _REG_REF_TABLES = {
                     lambda _p: [_p.get("name"), _p.get("value"), _p.get("unit", ""), _p.get("description", "")]),
     "error_codes": ("errors.yaml", "errors", "code", ["コード", "説明", "メッセージ", "HTTP状態", "重要度", "対応"],
                     lambda _e: [_e.get("code"), _e.get("description", ""), _e.get("message", ""), _e.get("http_status", ""), _e.get("severity", ""), _e.get("handling", "")]),
-    "log_events": ("logs.yaml", "logs", "event", ["イベント", "説明", "レベル", "記録項目", "保持期間", "監査"],
-                   lambda _l: [_l.get("event"), _l.get("description", ""), _l.get("level", ""), _join_or_str(_l.get("fields")), _l.get("retention", ""), "対象" if _l.get("audit") else ""]),
+    "log_events": ("logs.yaml", "logs", "event", ["イベント", "説明", "メッセージ", "レベル", "記録項目", "保持期間", "監査"],
+                   lambda _l: [_l.get("event"), _l.get("description", ""), str(_l.get("message") or "").replace("|", "｜").replace(chr(13), " ").replace(chr(10), " ").strip(), _l.get("level", ""), _join_or_str(_l.get("fields")), _l.get("retention", ""), "対象" if _l.get("audit") else ""]),
     "metric_events": ("metrics.yaml", "metrics", "name", ["名前", "業務上の意味", "発火条件", "発生元", "属性", "重複時の数え方"],
                       lambda _m: [_m.get("name"), _m.get("meaning", ""), _m.get("trigger", ""), _m.get("source", ""), _join_or_str(_m.get("properties")), _m.get("counting", "")]),
+    "notification_events": ("notifications.yaml", "notifications", "event", ["イベント", "説明", "送信先", "件名", "文面", "埋め込み項目"],
+                            lambda _n: [_ntf_cell(_n.get("event")), _ntf_cell(_n.get("description")), _ntf_cell(_n.get("channel")), _ntf_cell(_n.get("subject")), _ntf_cell(_n.get("message")), _ntf_cell(_join_or_str(_n.get("fields")))]),
 }
 
 
@@ -1604,10 +1629,9 @@ def _write_generated_items(items_dir) -> None:
     """
     items_dir.mkdir(parents=True, exist_ok=True)
     for _it in items.values():
-        _lay = _it.get("layout")
-        if isinstance(_lay, dict) and _lay.get("file"):
-            _srcf = (specs / str(_lay["file"])).resolve()
-            _dstf = items_dir / str(_lay["file"])
+        for _entry in _layout_entries(_it):
+            _srcf = (specs / str(_entry["file"])).resolve()
+            _dstf = items_dir / str(_entry["file"])
             _dstf.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(_srcf, _dstf)
     pat = re.compile(
@@ -1648,6 +1672,7 @@ def _write_generated_items(items_dir) -> None:
         ("errors.yaml", "errors", "code", "エラーコード"),
         ("logs.yaml", "logs", "event", "ログイベント"),
         ("metrics.yaml", "metrics", "name", "計測イベント"),
+        ("notifications.yaml", "notifications", "event", "通知イベント"),
     ):
         _keys = [str(_r[_key]) for _r in _registry(_fname, _section) if isinstance(_r, dict) and _r.get(_key)]
         if _keys:
@@ -1738,10 +1763,9 @@ def _write_generated_items(items_dir) -> None:
                           "> このファイルは現在の項目のみを載せており、全仕様ではない。", "",
                           f"[← 仕様目次へ戻る]({_back})", ""]
         _header_len = len(out)
-        _lay = it.get("layout")
-        _lay_link = None
-        if isinstance(_lay, dict) and _lay.get("file"):
-            _lay_link = os.path.relpath(items_dir / str(_lay["file"]), dest_dir).replace(os.sep, "/")
+        _lay_links = {_layout_line(_e, str(_e["file"])):
+                      _layout_line(_e, os.path.relpath(items_dir / str(_e["file"]), dest_dir).replace(os.sep, "/"))
+                      for _e in _layout_entries(it)}
 
         def _md_link(m, _from=dest_dir):
             _t = m.group(0)
@@ -1808,9 +1832,13 @@ def _write_generated_items(items_dir) -> None:
                     in_fence = False
                 out.append(line)
                 continue
-            if _lay_link is not None and line == f"![レイアウト図]({_lay['file']})":
-                line = f"![レイアウト図]({_lay_link})"
-            if line.startswith("![レイアウト図]") or line.startswith("拘束範囲:"):
+            if line in _lay_links:
+                # A layout image line is final: the auto-link passes
+                # below must not rewrite an item id inside its path.
+                _in_prose = False
+                out.append(_lay_links[line])
+                continue
+            if line.startswith("拘束範囲:") or line.startswith("拘束範囲（"):
                 _in_prose = False
             if line.startswith("##### "):
                 _in_prose = False
@@ -2030,18 +2058,31 @@ def _load_change_proposals():
     second list so the generated page can say it was left out.
     """
     plans = specs / "_plans"
-    props, broken = [], []
-    if plans.is_dir():
-        for p in sorted(plans.glob("*.change.yaml")):
+    props, broken, seen = [], [], set()
+    # Active proposals sit in _plans/ itself; applied and rejected
+    # ones move to _plans/archive/ (#640). Both are read so the
+    # generated pages keep the whole change history either way.
+    for sub in ("", "archive"):
+        folder = plans / sub if sub else plans
+        if not folder.is_dir():
+            continue
+        for p in sorted(folder.glob("*.change.yaml")):
+            rel = f"{sub}/{p.name}" if sub else p.name
+            stem = p.name[: -len(".change.yaml")]
+            if stem in seen:
+                broken.append(rel)
+                continue
+            seen.add(stem)
             try:
                 data = load_yaml(p)
             except Exception:
-                broken.append(p.name)
+                broken.append(rel)
                 continue
             if isinstance(data, dict) and isinstance(data.get("change"), dict):
-                props.append((p.name[: -len(".change.yaml")], data))
+                props.append((stem, data, rel))
             else:
-                broken.append(p.name)
+                broken.append(rel)
+    props.sort(key=lambda t: t[0])
     return props, broken
 
 
@@ -2200,7 +2241,7 @@ def _write_generated_project(items_dir) -> None:
         if _props:
             _lines.append("| 提案 | 状態 | 作成 | 変更対象 |")
             _lines.append("|---|---|---|---|")
-            for _stem, _p in _props:
+            for _stem, _p, _rel in _props:
                 _c = _p.get("change") or {}
                 _title = _c.get('title') or _c.get('name') or _stem
                 _n = len([_e for _e in (_p.get("changes") or []) if isinstance(_e, dict)])
@@ -2211,10 +2252,10 @@ def _write_generated_project(items_dir) -> None:
 
         if _props:
             changes_dir.mkdir(parents=True, exist_ok=True)
-        for _stem, _p in _props:
+        for _stem, _p, _rel in _props:
             _c = _p.get("change") or {}
             _lines = [f"# {_c.get('title') or _c.get('name') or _stem}", "",
-                      f"> 生成物につき編集禁止。正本は specs/yaml/_plans/{_stem}.change.yaml である。", "",
+                      f"> 生成物につき編集禁止。正本は specs/yaml/_plans/{_rel} である。", "",
                       "[← 仕様目次へ戻る](../../index.md)", ""]
             _meta = f"- 状態: {_CHANGE_STATUS_LABELS.get(str(_c.get('status')), _c.get('status') or '')}"
             if _c.get("created"):
@@ -2338,11 +2379,13 @@ def _write_generated_index(items_dir) -> None:
             _reg_count = {"glossary": ("terms", "語"), "params": ("parameters", "件"),
                           "errors": ("errors", "件"), "logs": ("logs", "件"),
                           "systems": ("systems", "件"), "metrics": ("metrics", "件"),
-                          "calendars": ("calendars", "件"), "design": ("tokens", "件")}
+                          "calendars": ("calendars", "件"), "design": ("tokens", "件"),
+                          "notifications": ("notifications", "件")}
             _reg_desc = {"glossary": "プロジェクトで使う用語の定義", "params": "項目をまたいで使うパラメータの定義",
                          "errors": "エラーコードとメッセージの定義", "logs": "ログイベントと記録項目の定義",
                          "systems": "連携先システムの情報", "metrics": "計測イベントの定義",
-                         "calendars": "営業日と休日の定義", "design": "色や余白などのデザインの共通値"}
+                         "calendars": "営業日と休日の定義", "design": "色や余白などのデザインの共通値",
+                         "notifications": "通知の送信先と文面の定義"}
             for _name, _title in _reg_entries:
                 _sec, _unit = _reg_count.get(_name, (None, "件"))
                 _rows = _registry(_name + ".yaml", _sec) if _sec else []

@@ -82,6 +82,7 @@ REGISTRY_FILES = {
     "metrics.yaml": "metrics: []\n",
     "calendars.yaml": "calendars: []\n",
     "design.yaml": "tokens: []\n",
+    "notifications.yaml": "notifications: []\n",
 }
 
 
@@ -190,6 +191,7 @@ def main() -> None:
     # demand when the first item of that type is placed, so a project only
     # carries the folders it actually uses.
     dirs = ["specs/yaml/_project", "specs/yaml/tools", "specs/yaml/_plans",
+            "specs/yaml/_plans/archive",
             "specs/markdown"]
     for d in dirs:
         p = root / d

@@ -35,7 +35,7 @@ TYPE_ORDER = {"requirement": 0, "specification": 1, "flow": 2, "screen": 3, "int
 IMPL_TYPES = {"specification", "flow", "screen", "interface", "data", "design", "test", "permission", "state", "job", "deployment", "operation"}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "generated", ".venv", "venv", "dist", "build"}
 STATUSES = ("pending", "in_progress", "done", "blocked", "context")
-SPEC_METADATA_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml"}
+SPEC_METADATA_FILES = {"project.yaml", "glossary.yaml", "params.yaml", "errors.yaml", "logs.yaml", "systems.yaml", "metrics.yaml", "calendars.yaml", "design.yaml", "notifications.yaml"}
 SPEC_SKIP_DIRS = {"_templates", "_project", "_schemas", "tools", "generated", "_plans"}
 
 
@@ -238,6 +238,8 @@ def create_plan(root, code_dir, name, scope_args):
 
 def show_status(root, code_dir, name):
     pf = plan_path(root, name)
+    if not pf.exists() and (root / "_plans" / "archive" / f"{name}.plan.yaml").exists():
+        pf = root / "_plans" / "archive" / f"{name}.plan.yaml"
     if not pf.exists():
         print(f"PLAN STATUS: no plan file ({pf}). Run create first.")
         sys.exit(1)

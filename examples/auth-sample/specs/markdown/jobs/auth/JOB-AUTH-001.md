@@ -56,9 +56,9 @@ downstream:
 | [auth.lock_minutes](../../_project/params.md#auth-lock_minutes) | 30 | 分 | アカウントロックの継続時間 |
 
 ## ログイベント
-| イベント | 説明 | レベル | 記録項目 | 保持期間 | 監査 |
-|---|---|---|---|---|---|
-| [auth.lock_released](../../_project/logs.md#auth-lock_released) | アカウントのロックが解除されたときに記録する | 情報 | ユーザーID, 日時, 解除方法 | 3年 | 対象 |
+| イベント | 説明 | メッセージ | レベル | 記録項目 | 保持期間 | 監査 |
+|---|---|---|---|---|---|---|
+| [auth.lock_released](../../_project/logs.md#auth-lock_released) | アカウントのロックが解除されたときに記録する |  | 情報 | ユーザーID, 日時, 解除方法 | 3年 | 対象 |
 
 ## ジョブ依存フロー図
 ```mermaid

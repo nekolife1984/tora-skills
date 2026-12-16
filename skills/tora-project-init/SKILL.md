@@ -146,9 +146,9 @@ applicability の decision は apply（作る）／skip（作らない。reason 
 後から方針を入れた場合の、既存の仕様と実装への効力の扱いは、tora-author の方針適用の流れ（`references/policy-application.md`）に従う。
 既に同じIDの方針がある場合はスキップされ、選んでも承認済みにはならないため、その旨を報告し、必要なら振り直す。
 
-展開される内容は、フォルダ構成とスキーマとテンプレートとツールと、空の `project.yaml` と `glossary.yaml` と `params.yaml` と `errors.yaml` と `logs.yaml` と `systems.yaml` と `metrics.yaml` と `calendars.yaml` と `design.yaml` である。
+展開される内容は、フォルダ構成とスキーマとテンプレートとツールと、空の `project.yaml` と `glossary.yaml` と `params.yaml` と `errors.yaml` と `logs.yaml` と `systems.yaml` と `metrics.yaml` と `calendars.yaml` と `design.yaml` と `notifications.yaml` である。
 展開時に `specs/yaml/tools/tora-distribution.json` が無ければ、配布物の版と配布元に一致するファイルのハッシュを記録するマニフェストを作る。
-`project.yaml` と登録簿（glossary、params、errors、logs、systems、metrics、calendars、design）は `specs/yaml/_project/` へ置き、ツールの依存メモ（requirements.txt）は `specs/yaml/tools/` へ置く。道具が読むのは `_project/` だけであり、旧配置（yaml 直下）のプロジェクトはファイルを移す必要がある。
+`project.yaml` と登録簿（glossary、params、errors、logs、systems、metrics、calendars、design、notifications）は `specs/yaml/_project/` へ置き、ツールの依存メモ（requirements.txt）は `specs/yaml/tools/` へ置く。道具が読むのは `_project/` だけであり、旧配置（yaml 直下）のプロジェクトはファイルを移す必要がある。
 生成されるフォルダとファイルは、すべてプロジェクト直下の `specs/` フォルダの中にまとめる。
 初期化で作るフォルダは、土台（`specs/yaml/_project`、`specs/yaml/tools`、`specs/yaml/_plans`、`specs/markdown`）だけである。
 スターター方針を展開する場合は `specs/yaml/policies/` も作る。

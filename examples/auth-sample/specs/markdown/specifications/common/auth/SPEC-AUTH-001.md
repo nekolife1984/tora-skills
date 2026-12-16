@@ -97,11 +97,11 @@ downstream:
 | [E-AUTH-002](../../../_project/errors.md#e-auth-002) | ロック中のアカウントでログインが試行されたときに発生する | アカウントがロックされています | 423 | 警告 | ロック解除までの目安を案内する |
 
 ## ログイベント
-| イベント | 説明 | レベル | 記録項目 | 保持期間 | 監査 |
-|---|---|---|---|---|---|
-| [auth.login_success](../../../_project/logs.md#auth-login_success) | ログインが成功したときに記録する | 情報 | ユーザーID, 日時, IPアドレス | 1年 | 対象 |
-| [auth.login_failure](../../../_project/logs.md#auth-login_failure) | ログインが失敗したときに記録する | 警告 | ユーザーID, 日時, IPアドレス, 失敗回数 | 1年 | 対象 |
-| [auth.account_locked](../../../_project/logs.md#auth-account_locked) | 連続した失敗でアカウントがロックされたときに記録する | 警告 | ユーザーID, 日時, ロック理由 | 3年 | 対象 |
+| イベント | 説明 | メッセージ | レベル | 記録項目 | 保持期間 | 監査 |
+|---|---|---|---|---|---|---|
+| [auth.login_success](../../../_project/logs.md#auth-login_success) | ログインが成功したときに記録する |  | 情報 | ユーザーID, 日時, IPアドレス | 1年 | 対象 |
+| [auth.login_failure](../../../_project/logs.md#auth-login_failure) | ログインが失敗したときに記録する | ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}） | 警告 | ユーザーID, 日時, IPアドレス, 失敗回数 | 1年 | 対象 |
+| [auth.account_locked](../../../_project/logs.md#auth-account_locked) | 連続した失敗でアカウントがロックされたときに記録する |  | 警告 | ユーザーID, 日時, ロック理由 | 3年 | 対象 |
 
 ## 計測イベント
 | 名前 | 業務上の意味 | 発火条件 | 発生元 | 属性 | 重複時の数え方 |

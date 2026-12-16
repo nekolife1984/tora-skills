@@ -40,6 +40,7 @@ python3 <skill>/scripts/plan.py status <specs-folder> <code> <plan-name>
 ```
 
 計画ファイル（`yaml/_plans/<plan-name>.plan.yaml`）が既にある場合は再開であり、後述の中断と再開の手順に従う。
+計画が完了したら計画ファイルと生成された計画Markdownを `yaml/_plans/archive/` へ移す（削除しない。同じ名前が既にある場合はファイル名の先頭に完了日を付けて上書きを避ける）。
 無い場合は計画を作る。
 計画の対象範囲に未解決の確認事項（open_questions）が残っている項目がある場合は、計画を作る前に、tora-author の `references/resolve-open-questions.md` の解決フローで解決を試みる。
 未決事項が残る項目は計画で blocked になるためである。

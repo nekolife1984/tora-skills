@@ -369,11 +369,16 @@ try:
     check("policy type", ok1 and ok2)
     # 50. evidence records: semantic-check locations use the fixed notation and are verified
     EVDIR = SKILLS / "tora-implement" / "scripts"
-    evrep = (EXAMPLE / "specs/yaml/_plans/auth-semantic-check.md").read_text(encoding="utf-8")
+    evrep = (EXAMPLE / "specs/yaml/_plans/archive/auth-semantic-check.md").read_text(encoding="utf-8")
     ok1 = "根拠箇所" in evrep and "src/auth/login.py: login()" in evrep and "src/auth/unlock_job.py: run_unlock_job()" in evrep
-    r = run(EVDIR / "evidence_check.py", EXAMPLE / "specs", EXAMPLE / "impl")
+    _ev50 = tmp / "evidence-sample"; shutil.copytree(EXAMPLE, _ev50, ignore=shutil.ignore_patterns("__pycache__"))
+    # the sample report is archived (#640); the check reads the
+    # current round in _plans/ itself, so bring it back for the check
+    shutil.move(_ev50 / "specs/yaml/_plans/archive/auth-semantic-check.md",
+                _ev50 / "specs/yaml/_plans/auth-semantic-check.md")
+    r = run(EVDIR / "evidence_check.py", _ev50 / "specs", _ev50 / "impl")
     ok2 = r.returncode == 0 and "EVIDENCE CHECK: OK" in r.stdout and "conditions: 5" in r.stdout and "locations checked: 6" in r.stdout
-    c = tmp / "evidence"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
+    c = tmp / "evidence"; shutil.copytree(_ev50, c, ignore=shutil.ignore_patterns("__pycache__"))
     lf = c / "impl/src/auth/login.py"
     lforig = lf.read_text(encoding="utf-8")
     lf.write_text(lforig.replace("def login", "def sign_in"), encoding="utf-8")
@@ -773,7 +778,7 @@ try:
     ok2 = "（該当なし）" in secs.get("長く止まっている項目", "") and "（該当なし）" in secs.get("未解決の確認事項がある項目", "") \
         and all(x in secs.get("承認済みで下流のない項目", "") for x in ("POL-0001", "TEST-AUTH-001", "TEST-AUTH-006")) \
         and "JOB-AUTH-001" not in secs.get("承認済みで下流のない項目", "") and "PERM-AUTH-001" not in secs.get("承認済みで下流のない項目", "") \
-        and secs.get("参照されていない登録簿", "").count("（なし）") == 7 and "（該当なし）" in secs.get("廃止済みの項目", "")
+        and secs.get("参照されていない登録簿", "").count("（なし）") == 8 and "（該当なし）" in secs.get("廃止済みの項目", "")
     c = tmp / "checkup"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     rf = c / "specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
     rf.write_text(rf.read_text(encoding="utf-8").replace("status: approved", "status: draft").replace("updated: 2026-11-20", "updated: 2020-01-01")
@@ -803,7 +808,7 @@ try:
     proj = tmp / "init6"; run(INIT, proj)
     ok6 = (proj / "specs/yaml/tools/checkup.py").exists()
     r = run(proj / "specs/yaml/tools/checkup.py", proj / "specs")
-    ok6 = ok6 and r.returncode == 0 and "項目数: 0" in r.stdout and _sections(r.stdout).get("参照されていない登録簿", "").count("（登録値なし）") == 7
+    ok6 = ok6 and r.returncode == 0 and "項目数: 0" in r.stdout and _sections(r.stdout).get("参照されていない登録簿", "").count("（登録値なし）") == 8
     c = tmp / "checkup3"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     (c / "specs/yaml/_project/params.yaml").write_text("parameters: {}\n", encoding="utf-8")
     ef = c / "specs/yaml/_project/errors.yaml"
@@ -830,7 +835,7 @@ try:
     ok1 = set(_types) == {"REQ", "SPEC", "FLOW", "SCR", "IF", "DATA", "PDATA", "NFR", "PERM", "STATE", "JOB", "DEP", "OPS", "DES", "DDES", "DEC", "TEST", "POL"}
     _schemas = {f.name.split(".")[0] for f in (SKILLS / "tora-project-init" / "assets/scaffold/specs/yaml/_schemas").glob("*.schema.json")}
     ok2 = _schemas == {"requirement", "specification", "flow", "screen", "interface", "data", "nonfunctional", "permission", "state", "job", "deployment", "operation", "design", "decision", "test", "policy",
-                       "registry-glossary", "registry-params", "registry-errors", "registry-logs", "registry-systems", "registry-metrics", "registry-calendars", "registry-design", "project"}
+                       "registry-glossary", "registry-params", "registry-errors", "registry-logs", "registry-systems", "registry-metrics", "registry-calendars", "registry-design", "registry-notifications", "project"}
     ok3 = "全16種" in (SKILLS / "tora-validate" / "SKILL.md").read_text(encoding="utf-8")
     check("type lists consistent", ok1 and ok2 and ok3)
     # 44. field labels are type-aware at the item top level; nested keys keep global labels
@@ -1873,7 +1878,7 @@ try:
     c = tmp / "layoutfig"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     r = run(BLD / "build.py", c / "specs")
     b2 = (c / "specs" / "markdown" / "specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
-    ok1 = r.returncode == 0 and "![レイアウト図](../../../assets/layout-login.svg)" in b2 and "拘束範囲: 項目の順序とグループ分けは仕様" in b2
+    ok1 = r.returncode == 0 and "![レイアウト図（通常時）](../../../assets/layout-login.svg)" in b2 and "拘束範囲（通常時）: 項目の順序とグループ分けは仕様" in b2
     ok2 = (c / "specs" / "markdown" / "assets" / "layout-login.svg").exists()
     (c / "specs" / "yaml" / "assets" / "layout-login.svg").unlink()
     r = run(VAL / "validate.py", c / "specs")
@@ -2150,7 +2155,7 @@ try:
     scr131p = idir / "specifications" / "frontend" / "auth" / "SCR-AUTH-001.md"
     scr131 = scr131p.read_text(encoding="utf-8") if scr131p.exists() else ""
     ok4 = "[SPEC-AUTH-001](../../specifications/common/auth/SPEC-AUTH-001.md)" in body131 and (idir / "assets" / "layout-login.svg").exists() \
-        and "![レイアウト図](../../../assets/layout-login.svg)" in scr131
+        and "![レイアウト図（通常時）](../../../assets/layout-login.svg)" in scr131
     probe_src = c / "specs" / "yaml" / "specifications" / "common" / "auth" / "SPEC-AUTH-002.yaml"
     probe = _yaml.safe_load(probe_src.read_text(encoding="utf-8"))
     probe["description"] = "関連は SPEC-AUTH-001 を参照する。コードでは `SPEC-AUTH-001` と書く。リンクは [SPEC-AUTH-001](https://example.com) とする。\n\n```\nSPEC-AUTH-001\n#### フェンス内の見出し\n```"
@@ -2176,9 +2181,9 @@ try:
     # 132. generated output includes _project settings and registries (#325)
     pdir = idir / "_project"
     pfiles = sorted(p.name for p in pdir.glob("*.md")) if pdir.exists() else []
-    ok1 = r.returncode == 0 and "project files written: 14" in r.stdout and pfiles == [
+    ok1 = r.returncode == 0 and "project files written: 15" in r.stdout and pfiles == [
         "calendars.md", "changes.md", "data-relations.md", "design.md", "errors.md", "glossary.md", "logs.md",
-        "metrics.md", "params.md", "project.md", "screen-transitions.md", "systems.md"]
+        "metrics.md", "notifications.md", "params.md", "project.md", "screen-transitions.md", "systems.md"]
     proj132 = (pdir / "project.md").read_text(encoding="utf-8") if (pdir / "project.md").exists() else ""
     err132 = (pdir / "errors.md").read_text(encoding="utf-8") if (pdir / "errors.md").exists() else ""
     log132 = (pdir / "logs.md").read_text(encoding="utf-8") if (pdir / "logs.md").exists() else ""
@@ -2198,7 +2203,7 @@ try:
     (c / "specs" / "yaml" / "_project" / "project.yaml").unlink()
     r = run(BLD / "build.py", c / "specs")
     log132b = (pdir / "logs.md").read_text(encoding="utf-8") if (pdir / "logs.md").exists() else ""
-    ok4 = r.returncode == 0 and "project files written: 12" in r.stdout \
+    ok4 = r.returncode == 0 and "project files written: 13" in r.stdout \
         and "共通項目（全イベントに記録する）" in log132b and "| イベント |" not in log132b \
         and not (pdir / "design.md").exists() and not (pdir / "project.md").exists()
     check("generated project output", ok1 and ok2 and ok3 and ok4)
@@ -2966,7 +2971,7 @@ if True:
     ok1 = "- [概要](#概要)" in sp152 \
         and sp152.index("## 概要") < sp152.index("メールアドレスとパスワードを受け取り") < sp152.index("**理由**:") < sp152.index("## 事前条件")
     scr152 = (EXAMPLE / "specs/markdown/specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
-    ok2 = scr152.index("## 概要") < scr152.index("![レイアウト図]") < scr152.index("## 項目")
+    ok2 = scr152.index("## 概要") < scr152.index("![レイアウト図（通常時）]") < scr152.index("## 項目")
     check("description section 376: description under its own heading", ok1 and ok2, sp152[:200])
     c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-152-"))
     try:
@@ -3050,7 +3055,7 @@ if True:
 if True:
     sp155 = (EXAMPLE / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
     ok1 = "| [E-AUTH-001](../../../_project/errors.md#e-auth-001) | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません | 401 | 警告 |" in sp155 \
-        and "| [auth.login_failure](../../../_project/logs.md#auth-login_failure) | ログインが失敗したときに記録する | 警告 |" in sp155 \
+        and "| [auth.login_failure](../../../_project/logs.md#auth-login_failure) | ログインが失敗したときに記録する | ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}） | 警告 |" in sp155 \
         and "| [auth.login_succeeded](../../../_project/metrics.md#auth-login_succeeded) | ログインが成功したこと |" in sp155
     jb155 = (EXAMPLE / "specs/markdown/jobs/auth/JOB-AUTH-001.md").read_text(encoding="utf-8")
     ok1 = ok1 and "| [auth.lock_minutes](../../_project/params.md#auth-lock_minutes) | 30 | 分 |" in jb155
@@ -3140,6 +3145,7 @@ if True:
         and "| 登録簿 | [計測イベント一覧](_project/metrics.md) | 計測イベントの定義（2件） |" in idx157 \
         and "| 登録簿 | [営業日カレンダー一覧](_project/calendars.md) | 営業日と休日の定義（1件） |" in idx157 \
         and "| 登録簿 | [デザイントークン](_project/design.md) | 色や余白などのデザインの共通値（3件） |" in idx157 \
+        and "| 登録簿 | [通知一覧](_project/notifications.md) | 通知の送信先と文面の定義（1件） |" in idx157 \
         and "| 図 | [データ関連図](_project/data-relations.md) | データ項目全体の参照関係 |" in idx157 \
         and idx157.index("| 設定 |") < idx157.index("| 登録簿 |") < idx157.index("| 図 |") < idx157.index("## 要件")
     c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-157-")); shutil.copytree(EXAMPLE, c / "ex")
@@ -3149,7 +3155,7 @@ if True:
     ok2 = r.returncode == 0 and "params.md" not in idx157b and "| 登録簿 |" in idx157b and "errors.md" in idx157b
     shutil.rmtree(c, ignore_errors=True)
     c = pathlib.Path(tempfile.mkdtemp(prefix="tora-tests-157b-")); shutil.copytree(EXAMPLE, c / "ex")
-    for _f157 in ("glossary", "params", "errors", "logs", "systems", "metrics", "calendars", "design"):
+    for _f157 in ("glossary", "params", "errors", "logs", "systems", "metrics", "calendars", "design", "notifications"):
         (c / f"ex/specs/yaml/_project/{_f157}.yaml").unlink()
     shutil.rmtree(c / "ex/specs/markdown")
     r = run(BLD / "build.py", c / "ex/specs", "--no-validate")
@@ -3501,7 +3507,7 @@ if True:
     # no link from the index or the guide (kept after #428 put real
     # proposals into the sample itself)
     c165n = tmp / "proposals165n"; shutil.copytree(EXAMPLE, c165n / "ex")
-    for _pf in (c165n / "ex/specs/yaml/_plans").glob("*.change.yaml"):
+    for _pf in (c165n / "ex/specs/yaml/_plans").rglob("*.change.yaml"):
         _pf.unlink()
     shutil.rmtree(c165n / "ex/specs/markdown")
     r = run(BLD / "build.py", c165n / "ex/specs")
@@ -4196,8 +4202,8 @@ if True:
     _sys188 = (EXAMPLE / "specs/markdown/_project/systems.md").read_text(encoding="utf-8")
     ok1 = "| コード | 説明 | メッセージ | HTTP状態 | 重要度 | 対応 | 使っている項目 |" in _err188 \
         and "| <a id=\"e-auth-001\"></a>E-AUTH-001 | ログインの資格情報が一致しないときに発生する | メールアドレスまたはパスワードが正しくありません |" in _err188
-    ok2 = "| イベント | 説明 | レベル | 記録項目 | 保持期間 | 監査 | 使っている項目 |" in _log188 \
-        and "| <a id=\"auth-login_success\"></a>auth.login_success | ログインが成功したときに記録する | 情報 |" in _log188
+    ok2 = "| イベント | 説明 | メッセージ | レベル | 記録項目 | 保持期間 | 監査 | 使っている項目 |" in _log188 \
+        and "| <a id=\"auth-login_success\"></a>auth.login_success | ログインが成功したときに記録する |  | 情報 |" in _log188
     ok3 = "| システムID | 名称 | 説明 | 提供組織 |" in _sys188 \
         and "| <a id=\"auth-web\"></a>auth-web | ログイン画面（フロントエンド） | 利用者がログイン操作を行う画面 |" in _sys188
     _wo188 = (SKILLS / "tora-author/references/writing-others.md").read_text(encoding="utf-8")
@@ -4212,7 +4218,7 @@ if True:
     _err188b = (c / "specs/markdown/_project/errors.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
     _log188b = (c / "specs/markdown/_project/logs.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
     ok5 = r.returncode == 0 and "| <a id=\"e-auth-002\"></a>E-AUTH-002 |  | アカウントがロックされています |" in _err188b \
-        and "| <a id=\"auth-login_failure\"></a>auth.login_failure |  | 警告 |" in _log188b
+        and "| <a id=\"auth-login_failure\"></a>auth.login_failure |  | ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}） | 警告 |" in _log188b
     check("registry descriptions 469: description columns on registry pages and item tables", ok1 and ok2 and ok3 and ok4 and ok5, f"{ok1} {ok2} {ok3} {ok4} {ok5}")
 
 
@@ -5115,7 +5121,7 @@ if True:
     check("test execution records 303", ok1 and ok2 and ok3 and ok4 and ok5,
           f"{ok1} {ok2} {ok3} {ok4} {ok5}")
 
-# 225. Registry and project schemas (issue #558): the eight
+# 225. Registry and project schemas (issue #558): the nine
 # registries and project.yaml carry JSON schemas next to the item
 # schemas (registry- prefix, so design does not collide with the
 # design item schema), validate checks the _project files against
@@ -5127,6 +5133,7 @@ if True:
                  "errors.yaml": "registry-errors", "logs.yaml": "registry-logs",
                  "systems.yaml": "registry-systems", "metrics.yaml": "registry-metrics",
                  "calendars.yaml": "registry-calendars", "design.yaml": "registry-design",
+                 "notifications.yaml": "registry-notifications",
                  "project.yaml": "project"}
     _ex225 = EXAMPLE / "specs/yaml/_schemas"
     ok2 = True
@@ -5201,7 +5208,7 @@ scaffold_files227, example_files227 = [
     for directory in (scaffold_schemas227, example_schemas227)
 ]
 check("schema file sets in sync 564",
-      scaffold_files227 == example_files227 and len(scaffold_files227) == 25,
+      scaffold_files227 == example_files227 and len(scaffold_files227) == 26,
       f"counts: scaffold={len(scaffold_files227)}, example={len(example_files227)}; "
       f"scaffold only: {sorted(map(str, scaffold_files227 - example_files227))}; "
       f"example only: {sorted(map(str, example_files227 - scaffold_files227))}")
@@ -5572,7 +5579,7 @@ with tempfile.TemporaryDirectory(prefix="tora-display-names-") as tmp572:
         check("572 HTML item labels in navigation, cards, links and graph",
               all(fragment in html572 for fragment in (
                   'return title ? `${title}（${id}）` : id;',
-                  'data-id="${esc(i.id)}">${esc(itemName(i))}</a>',
+                  'data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemName(i))}</a>',
                   '<div class="t">${esc(itemName(i))}</div>',
                   '>${esc(itemName(item))}</a>',
                   'list.map(itemLink)',
@@ -5588,7 +5595,7 @@ with tempfile.TemporaryDirectory(prefix="tora-display-names-") as tmp572:
     r = run(BLD / "build.py", specs572, "--no-html")
     check("572 build special-character titles", r.returncode == 0, r.stdout + r.stderr if r.returncode else "")
     if r.returncode == 0:
-        proposal572 = (specs572 / "markdown/_project/changes/ears-pattern-introduction.md").read_text(encoding="utf-8")
+        proposal572 = (specs572 / "markdown/_project/changes/2026-11-21-ears-pattern-introduction.md").read_text(encoding="utf-8")
         changes572, _, remaining572 = proposal572.partition("\n変えない範囲:\n")
         unchanged572, _, impacts572 = remaining572.partition("\n影響候補:\n")
         label572 = r"\[任意\] \| 出力（補足）"
@@ -6588,7 +6595,7 @@ check("581 markdown files link back to the table of contents",
       and "[← 仕様目次へ戻る](../index.md)" in
           (_gen581 / "_project/params.md").read_text(encoding="utf-8")
       and "[← 仕様目次へ戻る](../../index.md)" in
-          (_gen581 / "_project/changes/lock-policy-review.md").read_text(encoding="utf-8")
+          (_gen581 / "_project/changes/2026-11-20-lock-policy-review.md").read_text(encoding="utf-8")
       and "仕様目次へ戻る" not in (_gen581 / "index.md").read_text(encoding="utf-8"),
       str(_back581))
 
@@ -7446,9 +7453,9 @@ const html = fs.readFileSync(process.argv[2], "utf-8");
 const script = html.split("<script>")[1].split("</script>")[0];
 console.log(eval(script + "\n;JSON.stringify({"
   + "menu: commonMenu(), list: changesPage(),"
-  + "detail: changePage(process.argv[3] || 'lock-policy-review'),"
+  + "detail: changePage(process.argv[3] || '2026-11-20-lock-policy-review'),"
   + "missing: changePage('no-such-proposal'),"
-  + "routed: (() => { location.hash = '#_changes/lock-policy-review'; route();"
+  + "routed: (() => { location.hash = '#_changes/2026-11-20-lock-policy-review'; route();"
   + " return els.main.innerHTML; })()})"));
 """, encoding="utf-8")
 
@@ -7475,7 +7482,7 @@ shutil.copytree(EXAMPLE, _e598, ignore=shutil.ignore_patterns("__pycache__", "ht
 _pages598 = _render598(_e598)
 _e598b = tmp / "changes598-none"
 shutil.copytree(EXAMPLE, _e598b, ignore=shutil.ignore_patterns("__pycache__", "html"))
-for _p598 in (_e598b / "specs/yaml/_plans").glob("*.change.yaml"):
+for _p598 in (_e598b / "specs/yaml/_plans").rglob("*.change.yaml"):
     _p598.unlink()
 _pages598b = _render598(_e598b)
 _e598c = tmp / "changes598-broken"
@@ -7502,7 +7509,7 @@ else:
     _d598 = _pages598["detail"]
     check("598 change proposals listed and readable in the viewing HTML",
           "変更提案（2件）" in _pages598["menu"]
-          and 'href="#_changes/lock-policy-review"' in _pages598["list"]
+          and 'href="#_changes/2026-11-20-lock-policy-review"' in _pages598["list"]
           and "アカウントロックの閾値と時間の見直し" in _pages598["list"]
           and "反映済み" in _pages598["list"]
           and "運用で得た知見" in _d598
@@ -7895,8 +7902,8 @@ check("605 mixed proposal keeps new-item approval",
       and "それらに依存する実装はその最終承認後に進む" in _hb605
       and "新規項目と下書き・レビュー中の追随項目は、最終承認の対象として残す" in _ap605
       and "改訂案を提示し直すときは、提案の status を proposed に戻し、approved_by と approved_at を空に戻す" in _cp605
-      and "反映と記録が終わったら、提案の status を applied にしてから、最終の検証と再生成を行う" in _cp605
-      and "提案の状態を applied にし、最終の終了チェックで検証と再生成を行って" in _cf605
+      and "反映と記録が終わったら、提案の status を applied にし、提案ファイルを削除せず _plans/archive/ へ移してから、最終の検証と再生成を行う" in _cp605
+      and "提案の状態を applied にし、提案ファイルを _plans/archive/ へ移してから、最終の終了チェックで検証と再生成を行って" in _cf605
       and "提案で確定する対象に未決事項（open_questions）が残っている場合は、承認を依頼する前に解消するか、該当する差分を承認対象から外す" in _cp605
       and "内容や範囲が提案を超えて変わった場合は、項目単体の再承認で済ませず、変更提案を更新して再承認を得るか、超過分を取り消してから進める" in _cf605
       and "すでに一部を反映した場合は、同じ提案を proposed に戻さない" in _cp605
@@ -8704,6 +8711,374 @@ check("628 non-string due warns, not an error",
       _r628.returncode == 0
       and "pending confirmation due must be a date or non-empty string" in _r628.stdout,
       _r628.stdout[-500:])
+
+# 277. Issue #632: a screen item can carry one layout figure per
+# state. layout is a list of {state, file, binding}; the original
+# single mapping form stays readable so existing projects keep
+# working without a migration.
+_c632 = tmp / "layout-multiple"
+shutil.copytree(EXAMPLE, _c632, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_r632 = run(BLD / "build.py", _c632 / "specs")
+_md632 = (_c632 / "specs/markdown/specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+check("632 markdown shows every layout figure with its state",
+      _r632.returncode == 0
+      and "![レイアウト図（通常時）](../../../assets/layout-login.svg)" in _md632
+      and "![レイアウト図（エラー時）](../../../assets/layout-login-error.svg)" in _md632
+      and "拘束範囲（エラー時）: エラーメッセージの表示位置" in _md632
+      and (_c632 / "specs/markdown/assets/layout-login.svg").exists()
+      and (_c632 / "specs/markdown/assets/layout-login-error.svg").exists(),
+      _r632.stdout[-500:])
+_html632 = (_c632 / "specs/html/index.html").read_text(encoding="utf-8")
+check("632 html carries every layout figure and state",
+      "layoutEntries" in _html632 and "layout-login-error.svg" in _html632
+      and "エラー時" in _html632 and 'state:"状態"' in _html632)
+_scr632p = _c632 / "specs/yaml/specifications/frontend/auth/SCR-AUTH-001.yaml"
+_scr632 = _scr632p.read_text(encoding="utf-8")
+# A missing second figure is a validation error, like the first.
+_scr632p.write_text(_scr632.replace("assets/layout-login-error.svg", "assets/no-such-error.svg"), encoding="utf-8")
+_r632 = run(VAL / "validate.py", _c632 / "specs")
+check("632 validate rejects a missing layout figure in the list",
+      _r632.returncode != 0 and "layout file not found: assets/no-such-error.svg" in (_r632.stdout + _r632.stderr),
+      (_r632.stdout + _r632.stderr)[-500:])
+# An entry without a binding note warns, naming the figure.
+_scr632p.write_text(_scr632.replace(
+    "    binding: エラーメッセージの表示位置（入力欄の上）は仕様。色・間隔・縮尺は参考\n", ""), encoding="utf-8")
+_r632 = run(VAL / "validate.py", _c632 / "specs")
+check("632 validate warns on a layout figure without a binding note",
+      "layout has no binding note" in _r632.stdout
+      and "assets/layout-login-error.svg" in _r632.stdout,
+      _r632.stdout[-500:])
+# An empty list and a non-string state are errors.
+_scr632p.write_text(_scr632.replace(
+    "layout:\n  - state: 通常時\n    file: assets/layout-login.svg\n    binding: 項目の順序とグループ分けは仕様。色・間隔・縮尺は参考\n  - state: エラー時\n    file: assets/layout-login-error.svg\n    binding: エラーメッセージの表示位置（入力欄の上）は仕様。色・間隔・縮尺は参考",
+    "layout: []"), encoding="utf-8")
+_r632 = run(VAL / "validate.py", _c632 / "specs")
+check("632 validate rejects an empty layout list",
+      _r632.returncode != 0 and "non-empty list" in (_r632.stdout + _r632.stderr),
+      (_r632.stdout + _r632.stderr)[-500:])
+_scr632p.write_text(_scr632.replace("state: エラー時", "state: 123"), encoding="utf-8")
+_r632 = run(VAL / "validate.py", _c632 / "specs")
+check("632 validate rejects a non-string layout state",
+      _r632.returncode != 0 and "layout state must be a string" in (_r632.stdout + _r632.stderr),
+      (_r632.stdout + _r632.stderr)[-500:])
+# The original single mapping form still validates and renders.
+_scr632p.write_text(_scr632.replace(
+    "layout:\n  - state: 通常時\n    file: assets/layout-login.svg\n    binding: 項目の順序とグループ分けは仕様。色・間隔・縮尺は参考\n  - state: エラー時\n    file: assets/layout-login-error.svg\n    binding: エラーメッセージの表示位置（入力欄の上）は仕様。色・間隔・縮尺は参考",
+    "layout:\n  file: assets/layout-login.svg\n  binding: 項目の順序とグループ分けは仕様。色・間隔・縮尺は参考"), encoding="utf-8")
+_r632 = run(BLD / "build.py", _c632 / "specs", "--no-html")
+_md632 = (_c632 / "specs/markdown/specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+check("632 the single mapping layout form still renders",
+      _r632.returncode == 0
+      and "![レイアウト図](../../../assets/layout-login.svg)" in _md632
+      and "拘束範囲: 項目の順序とグループ分けは仕様" in _md632,
+      _r632.stdout[-500:])
+_guide632 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+_tpl632 = (SKILLS / "tora-author/templates/screen.yaml").read_text(encoding="utf-8")
+_schema632 = (SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_schemas/screen.schema.json").read_text(encoding="utf-8")
+check("632 guide, template and schema describe the list form",
+      "layout をリストにして状態ごとに図を置く" in _guide632
+      and "状態ごとに複数枚置ける" in _tpl632
+      and '"layout"' in _schema632 and '"state"' in _schema632)
+# Review fixes: a state name with parentheses still gets its
+# relative path rewritten; a ./-prefixed figure reaches the HTML;
+# an unnamed list entry warns; layout: (null) stays valid; the
+# template's layout example is commented out.
+_scr632p.write_text(_scr632.replace("state: エラー時", "state: エラー時（再試行）")
+                    .replace("file: assets/layout-login-error.svg", "file: ./assets/layout-login-error.svg"),
+                    encoding="utf-8")
+_r632 = run(BLD / "build.py", _c632 / "specs")
+_md632 = (_c632 / "specs/markdown/specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+_html632 = (_c632 / "specs/html/index.html").read_text(encoding="utf-8")
+check("632 parenthesised state and ./ figure path still resolve",
+      _r632.returncode == 0
+      and "![レイアウト図（エラー時（再試行））](../../../assets/layout-login-error.svg)" in _md632
+      and '"./assets/layout-login-error.svg"' in _html632
+      and "namespaceSvg" in _html632,
+      _r632.stdout[-500:])
+_scr632p.write_text(_scr632.replace("  - state: エラー時\n", "  - file: assets/layout-login-error.svg\n")
+                    .replace("    file: assets/layout-login-error.svg\n    binding: エラーメッセージ",
+                             "    binding: エラーメッセージ"), encoding="utf-8")
+_r632 = run(VAL / "validate.py", _c632 / "specs")
+check("632 validate warns on a list figure without a state name",
+      "layout figure has no state name" in _r632.stdout, _r632.stdout[-500:])
+_scr632p.write_text(_scr632.replace(
+    "layout:\n  - state: 通常時\n    file: assets/layout-login.svg\n    binding: 項目の順序とグループ分けは仕様。色・間隔・縮尺は参考\n  - state: エラー時\n    file: assets/layout-login-error.svg\n    binding: エラーメッセージの表示位置（入力欄の上）は仕様。色・間隔・縮尺は参考",
+    "layout:"), encoding="utf-8")
+_r632 = run(VAL / "validate.py", _c632 / "specs")
+check("632 a blank layout stays valid",
+      _r632.returncode == 0 and "layout" not in _r632.stdout, _r632.stdout[-500:])
+check("632 template layout example is commented out",
+      "# layout:" in _tpl632 and "\nlayout:" not in _tpl632)
+
+# 278. Issue #633: menu labels are "title (ID)" and a long title
+# truncates the ID away, so menu item links (and search-result
+# links) carry the full name as a title attribute for hover.
+_html633 = (BLD / "build_html.py").read_text(encoding="utf-8")
+check("633 menu and search links carry the full name as title",
+      _html633.count('title="${esc(itemName(i))}"') == 3
+      and 'data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemName(i))}</a>' in _html633
+      and _html633.count('class="search-hit"') == 2)
+
+# 279. Issue #635: a log event may carry an optional message
+# template, so projects that fix the log wording in the spec have
+# a place to write it. Events without a message keep working.
+_c635 = tmp / "logs-message"
+shutil.copytree(EXAMPLE, _c635, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_r635 = run(BLD / "build.py", _c635 / "specs")
+_logs635 = (_c635 / "specs/markdown/_project/logs.md").read_text(encoding="utf-8")
+_spec635 = (_c635 / "specs/markdown/specifications/common/auth/SPEC-AUTH-001.md").read_text(encoding="utf-8")
+_html635 = (_c635 / "specs/html/index.html").read_text(encoding="utf-8")
+check("635 markdown and html show the log message template",
+      _r635.returncode == 0
+      and "| イベント | 説明 | メッセージ | レベル |" in _logs635
+      and "ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}）" in _logs635
+      and "ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}）" in _spec635
+      and '["message","メッセージ"]' in _html635
+      and "ログインに失敗しました" in _html635,
+      _r635.stdout[-500:])
+_logs635p = _c635 / "specs/yaml/_project/logs.yaml"
+_logs635y = _logs635p.read_text(encoding="utf-8")
+# A placeholder outside fields/common_fields warns but does not fail.
+_logs635p.write_text(_logs635y.replace("{失敗回数}", "{失敗回数X}"), encoding="utf-8")
+_r635 = run(VAL / "validate.py", _c635 / "specs")
+check("635 validate warns on a message placeholder outside fields",
+      _r635.returncode == 0
+      and "embeds {失敗回数X}" in _r635.stdout,
+      _r635.stdout[-500:])
+# A common_fields placeholder is fine, and a non-string message errors.
+_logs635p.write_text(_logs635y.replace("{失敗回数}", "{実行ID}"), encoding="utf-8")
+_r635 = run(VAL / "validate.py", _c635 / "specs")
+check("635 a common_fields placeholder in the message is fine",
+      _r635.returncode == 0 and "embeds" not in _r635.stdout,
+      _r635.stdout[-500:])
+_logs635p.write_text(_logs635y.replace(
+    'message: "ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}）"',
+    "message: 123"), encoding="utf-8")
+_r635 = run(VAL / "validate.py", _c635 / "specs")
+check("635 validate rejects a non-string log message",
+      _r635.returncode != 0
+      and "message of auth.login_failure must be a string" in (_r635.stdout + _r635.stderr),
+      (_r635.stdout + _r635.stderr)[-500:])
+# Without any message the registry still validates and builds.
+_logs635p.write_text(_logs635y.replace(
+    'message: "ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}）", ', ""),
+    encoding="utf-8")
+_r635 = run(BLD / "build.py", _c635 / "specs", "--no-html")
+check("635 logs without a message still build",
+      _r635.returncode == 0, _r635.stdout[-500:])
+# Review fixes: a multi-line message stays inside its table cell,
+# and a blank message: (null) is an error while omitting the key
+# stays fine.
+_logs635p.write_text(_logs635y.replace(
+    'message: "ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}）"',
+    'message: "ログインに失敗しました\\r\\n再試行してください（ユーザーID: {ユーザーID}）"'),
+    encoding="utf-8")
+_r635 = run(BLD / "build.py", _c635 / "specs", "--no-html")
+_logs635b = (_c635 / "specs/markdown/_project/logs.md").read_text(encoding="utf-8")
+check("635 a multi-line message stays in one table row",
+      _r635.returncode == 0
+      and "ログインに失敗しました  再試行してください（ユーザーID: {ユーザーID}） | 警告 |" in _logs635b,
+      _r635.stdout[-500:])
+_logs635p.write_text(_logs635y.replace(
+    'message: "ログインに失敗しました（ユーザーID: {ユーザーID}、失敗回数: {失敗回数}）"',
+    "message:"), encoding="utf-8")
+_r635 = run(VAL / "validate.py", _c635 / "specs")
+check("635 validate rejects a blank log message",
+      _r635.returncode != 0
+      and "message of auth.login_failure must be a string" in (_r635.stdout + _r635.stderr),
+      (_r635.stdout + _r635.stderr)[-500:])
+_guide635 = (SKILLS / "tora-author/references/writing-others.md").read_text(encoding="utf-8")
+_schema635 = (SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_schemas/registry-logs.schema.json").read_text(encoding="utf-8")
+check("635 guide and schema describe the optional message",
+      "任意で message に文面テンプレートを書く" in _guide635
+      and '"message"' in _schema635)
+
+
+# 280. Issue #636: a notifications registry holds mail / push /
+# chat notification wording (channel, subject, message template,
+# embedded fields), items reference it with notification_events,
+# and a project without the file keeps working.
+_c636 = tmp / "notifications"
+shutil.copytree(EXAMPLE, _c636, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_r636 = run(BLD / "build.py", _c636 / "specs")
+_ntf636p = _c636 / "specs/markdown/_project/notifications.md"
+_ntf636 = _ntf636p.read_text(encoding="utf-8") if _ntf636p.exists() else ""
+_spec636 = (_c636 / "specs/markdown/specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+_html636 = (_c636 / "specs/html/index.html").read_text(encoding="utf-8")
+check("636 markdown and html show the notifications registry",
+      _r636.returncode == 0
+      and _ntf636.startswith("# 通知一覧\n")
+      and "| イベント | 説明 | 送信先 | 件名 | 文面 | 埋め込み項目 | 使っている項目 |" in _ntf636
+      and "auth.account_locked_mail" in _ntf636
+      and "アカウントをロックしました" in _spec636
+      and "## 通知イベント" in _spec636
+      and "notification_events" in _html636
+      and "auth.account_locked_mail" in _html636,
+      _r636.stdout[-500:])
+_sf636 = next((_c636 / "specs/yaml").rglob("SPEC-AUTH-002.yaml"))
+_sf636y = _sf636.read_text(encoding="utf-8")
+_sf636.write_text(_sf636y.replace("auth.account_locked_mail", "auth.unknown_mail"), encoding="utf-8")
+_r636 = run(VAL / "validate.py", _c636 / "specs")
+check("636 validate rejects an unknown notification reference",
+      _r636.returncode == 1 and "unknown notification" in _r636.stdout,
+      _r636.stdout[-500:])
+_sf636.write_text(_sf636y, encoding="utf-8")
+_nf636 = _c636 / "specs/yaml/_project/notifications.yaml"
+_nf636y = _nf636.read_text(encoding="utf-8")
+_nf636.write_text(_nf636y + "  - { event: auth.unused_mail, description: 使われていない通知, channel: メール, message: 未使用です, fields: [] }\n", encoding="utf-8")
+_r636 = run(VAL / "checkup.py", _c636 / "specs")
+check("636 checkup reports an unreferenced notification",
+      _r636.returncode == 0
+      and "auth.unused_mail" in _sections(_r636.stdout).get("参照されていない登録簿", ""),
+      _r636.stdout[-500:])
+_nf636.write_text(_nf636y.replace("{ロック解除予定日時}", "{解除日時X}"), encoding="utf-8")
+_r636 = run(VAL / "validate.py", _c636 / "specs")
+check("636 validate warns on a message placeholder outside fields",
+      _r636.returncode == 0 and "embeds {解除日時X}" in _r636.stdout,
+      _r636.stdout[-500:])
+_nf636.write_text(_nf636y + "  - { event: auth.account_locked_mail, description: 重複, channel: メール, message: 重複です, fields: [] }\n", encoding="utf-8")
+_r636 = run(VAL / "validate.py", _c636 / "specs")
+check("636 validate rejects a duplicate notification event",
+      _r636.returncode == 1 and "duplicate notification event" in _r636.stdout,
+      _r636.stdout[-500:])
+# Without the registry file (and without references) the project
+# still validates and builds; init deploys the empty registry.
+_nf636.unlink()
+_sf636.write_text(_sf636y.replace("notification_events: [auth.account_locked_mail]\n", ""), encoding="utf-8")
+_r636 = run(BLD / "build.py", _c636 / "specs", "--no-html")
+check("636 a project without notifications.yaml still builds",
+      _r636.returncode == 0
+      and not (_c636 / "specs/markdown/_project/notifications.md").exists(),
+      _r636.stdout[-500:])
+_proj636 = tmp / "init636"; run(INIT, _proj636)
+check("636 init deploys the notifications registry and schema",
+      (_proj636 / "specs/yaml/_project/notifications.yaml").exists()
+      and (_proj636 / "specs/yaml/_schemas/registry-notifications.schema.json").exists())
+# Review fixes: references without the registry file are unknown,
+# a pipe in the description does not shift the table columns, and
+# the HTML keeps the subject label and multi-line message.
+_c636b = tmp / "notifications-review"
+shutil.copytree(EXAMPLE, _c636b, ignore=shutil.ignore_patterns("__pycache__", "html"))
+(_c636b / "specs/yaml/_project/notifications.yaml").unlink()
+_r636 = run(VAL / "validate.py", _c636b / "specs")
+check("636 validate rejects notification references without the registry file",
+      _r636.returncode == 1 and "unknown notification auth.account_locked_mail" in _r636.stdout,
+      _r636.stdout[-500:])
+_nf636b = _c636b / "specs/yaml/_project/notifications.yaml"
+_nf636b.write_text(
+    "notifications:\n"
+    "  - event: auth.account_locked_mail\n"
+    "    description: 管理者 | 本人に送信\n"
+    "    channel: メール\n"
+    "    subject: アカウントをロックしました\n"
+    "    message: |\n"
+    "      1行目です。\n"
+    "      2行目です。\n"
+    "    fields: []\n", encoding="utf-8")
+_r636 = run(BLD / "build.py", _c636b / "specs")
+_ntf636b = (_c636b / "specs/markdown/_project/notifications.md").read_text(encoding="utf-8")
+_html636b = (_c636b / "specs/html/index.html").read_text(encoding="utf-8")
+check("636 a pipe in the description stays in one table cell",
+      _r636.returncode == 0
+      and "| auth.account_locked_mail | 管理者 ｜ 本人に送信 | メール |" in _ntf636b.replace("<a id=\"auth-account_locked_mail\"></a>", "")
+      and "1行目です。 2行目です。" in _ntf636b,
+      _r636.stdout[-500:])
+check("636 html labels the subject as 件名 and keeps message lines",
+      'notifications:{event:"イベント",channel:"送信先",subject:"件名",message:"文面",fields:"埋め込み項目"}' in _html636b
+      and 'class="multiline"' in _html636b
+      and "td.multiline { white-space:pre-wrap; }" in _html636b)
+_guide636 = (SKILLS / "tora-author/references/writing-others.md").read_text(encoding="utf-8")
+check("636 guide describes the notifications registry",
+      "## 通知登録簿" in _guide636 and "notification_events" in _guide636)
+
+# 281. Issue #640: _plans filing convention. Active proposals sit in
+# _plans/ with a date-prefixed name; applied and rejected ones move to
+# _plans/archive/. Tools read both, the convention is a warning.
+_c640 = tmp / "plans-archive"
+shutil.copytree(EXAMPLE, _c640, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_plans640 = _c640 / "specs/yaml/_plans"
+check("640 sample proposals are archived with date-prefixed names",
+      sorted(x.name for x in (_plans640 / "archive").glob("*.change.yaml"))
+      == ["2026-11-20-lock-policy-review.change.yaml",
+          "2026-11-21-ears-pattern-introduction.change.yaml"]
+      and not list(_plans640.glob("*.change.yaml")))
+_r640 = run(BLD / "build.py", _c640 / "specs")
+_ch640 = (_c640 / "specs/markdown/_project/changes.md").read_text(encoding="utf-8")
+_html640 = (_c640 / "specs/html/index.html").read_text(encoding="utf-8")
+check("640 archived proposals stay in the generated list and html",
+      _r640.returncode == 0
+      and "changes/2026-11-20-lock-policy-review.md" in _ch640
+      and "_plans/archive/2026-11-20-lock-policy-review.change.yaml"
+          in (_c640 / "specs/markdown/_project/changes/2026-11-20-lock-policy-review.md").read_text(encoding="utf-8")
+      and '"_archived": true' in _html640,
+      _r640.stdout[-500:])
+# A finished proposal left in _plans and an undated name warn, not error.
+(_plans640 / "old-style.change.yaml").write_text(
+    "change:\n  name: old-style\n  title: 旧形式\n  status: applied\n"
+    "  created: 2026-11-01\n  reason: 旧配置の互換確認\nchanges: []\n",
+    encoding="utf-8")
+_r640 = run(VAL / "validate.py", _c640 / "specs")
+check("640 validate warns on undated name and unarchived finished proposal",
+      _r640.returncode == 0
+      and "old-style.change.yaml: change proposal file name has no date prefix" in _r640.stdout
+      and "old-style.change.yaml: applied change proposal still in _plans" in _r640.stdout,
+      _r640.stdout[-800:])
+(_plans640 / "old-style.change.yaml").unlink()
+# An active proposal filed in archive warns; expiry monitoring and
+# impact lookup still reach archived proposals.
+(_plans640 / "archive/2026-12-01-active.change.yaml").write_text(
+    "change:\n  name: active\n  title: 進行中\n  status: proposed\n"
+    "  created: 2026-12-01\n  expires_at: 2020-01-01\n  reason: 確認\n"
+    "changes:\n  - { item: SPEC-AUTH-001, kind: modify, before: a, after: b, summary: c }\n",
+    encoding="utf-8")
+_r640 = run(VAL / "validate.py", _c640 / "specs")
+check("640 validate warns on an active proposal in archive",
+      _r640.returncode == 0
+      and "archive/2026-12-01-active.change.yaml: proposed change proposal in _plans/archive" in _r640.stdout,
+      _r640.stdout[-800:])
+_r640 = run(VAL / "checkup.py", _c640 / "specs")
+check("640 checkup expiry monitoring reaches archived proposals",
+      _r640.returncode == 0 and "active" in _sections(_r640.stdout).get("変更提案の期限の状態", ""),
+      _r640.stdout[-800:])
+_r640 = run(VAL / "proposal_impact.py", _c640 / "specs", "2026-12-01-active")
+check("640 proposal_impact finds an archived proposal",
+      _r640.returncode == 0 and "2026-12-01-active:" in _r640.stdout
+      and "impacts:" in (_plans640 / "archive/2026-12-01-active.change.yaml").read_text(encoding="utf-8"),
+      _r640.stdout[-500:])
+# The same stem in both folders is an error.
+(_plans640 / "2026-12-01-active.change.yaml").write_text(
+    "change:\n  name: active\n  title: 重複\n  status: proposed\n"
+    "  created: 2026-12-01\n  reason: 確認\nchanges: []\n", encoding="utf-8")
+_r640 = run(VAL / "validate.py", _c640 / "specs")
+check("640 validate rejects a duplicate proposal name across folders",
+      _r640.returncode == 1 and "duplicate change proposal name 2026-12-01-active" in _r640.stdout,
+      _r640.stdout[-800:])
+(_plans640 / "2026-12-01-active.change.yaml").unlink()
+# The short change name resolves to the dated archived file, and a
+# file-name date that is not real or differs from created warns.
+_r640 = run(VAL / "proposal_impact.py", _c640 / "specs", "active")
+check("640 proposal_impact resolves the short change name",
+      _r640.returncode == 0 and "active: " in _r640.stdout and "impact candidates attached" in _r640.stdout,
+      _r640.stdout[-500:])
+(_plans640 / "2026-11-31-typo.change.yaml").write_text(
+    "change:\n  name: typo\n  title: 日付誤り\n  status: proposed\n"
+    "  created: 2026-12-02\n  reason: 確認\nchanges: []\n", encoding="utf-8")
+_r640 = run(VAL / "validate.py", _c640 / "specs")
+check("640 validate warns on an unreal file-name date",
+      "2026-11-31-typo.change.yaml: change proposal file name date 2026-11-31 is not a real date" in _r640.stdout,
+      _r640.stdout[-800:])
+(_plans640 / "2026-11-31-typo.change.yaml").rename(_plans640 / "2026-12-01-typo.change.yaml")
+_r640 = run(VAL / "validate.py", _c640 / "specs")
+check("640 validate warns when the file-name date differs from created",
+      "2026-12-01-typo.change.yaml: change proposal file name date 2026-12-01 differs from change.created 2026-12-02" in _r640.stdout,
+      _r640.stdout[-800:])
+_proj640 = tmp / "init640"; run(INIT, _proj640)
+check("640 init creates the archive folder",
+      (_proj640 / "specs/yaml/_plans/archive").is_dir())
+_guide640 = (SKILLS / "tora-router/references/change-proposal.md").read_text(encoding="utf-8")
+check("640 guide describes the filing convention",
+      "_plans/archive/" in _guide640 and "<YYYY-MM-DD>-<change-name>.change.yaml" in _guide640)
+
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

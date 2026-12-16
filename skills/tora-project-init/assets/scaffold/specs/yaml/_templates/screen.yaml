@@ -16,6 +16,8 @@ links:
   downstream: []
 description: |
   <画面の概要>
+# layout:  # レイアウト図（付ける場合だけ有効化する。状態ごとに複数枚置ける。1枚だけなら file と binding を直接書く形でもよい）
+#   - { state: 通常時, file: assets/<図のファイル>.svg, binding: <図の何が仕様で何が参考か> }
 rationale: |
   <画面固有の理由>
 fields:
@@ -34,6 +36,7 @@ uses_params: []  # 参照する共通パラメータ名（params.yaml に登録�
 error_codes: []  # 関係するエラーコード（errors.yaml に登録したコード）
 log_events: []  # 出力するログイベント（logs.yaml に登録したイベント名）
 metric_events: []  # 発火させる計測イベント（metrics.yaml に登録した名前）
+notification_events: []  # 送信する通知（notifications.yaml に登録したイベント名）
 approved_by: null  # 承認者（ユーザーの承認時に記録する。未承認の間は null）
 approved_at: null  # 承認日 YYYY-MM-DD（ユーザーの承認時に記録する）
 approved_hash: null  # 承認時の意味欄ハッシュ（承認時に approval.py record で記録する。手では書かない）

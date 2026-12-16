@@ -8,5 +8,5 @@
 
 | 提案 | 状態 | 作成 | 変更対象 |
 |---|---|---|---|
-| [機能仕様のルールへの EARS pattern の導入](changes/ears-pattern-introduction.md) | 反映済み | 2026-11-21 | 2件 |
-| [アカウントロックの閾値と時間の見直し](changes/lock-policy-review.md) | 反映済み | 2026-11-20 | 1件 |
+| [アカウントロックの閾値と時間の見直し](changes/2026-11-20-lock-policy-review.md) | 反映済み | 2026-11-20 | 1件 |
+| [機能仕様のルールへの EARS pattern の導入](changes/2026-11-21-ears-pattern-introduction.md) | 反映済み | 2026-11-21 | 2件 |

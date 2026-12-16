@@ -126,6 +126,12 @@
         "type": "string"
       }
     },
+    "notification_events": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "pending_confirmations": {
       "type": "array",
       "items": {
