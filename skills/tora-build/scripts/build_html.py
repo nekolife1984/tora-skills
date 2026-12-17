@@ -178,7 +178,9 @@ TEMPLATE = '''
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px; }
   .tile { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; text-decoration:none; color:var(--text); }
   .tile:hover { border-color:var(--accent); }
-  .tile .t { font-weight:700; margin:5px 0; line-height:1.5; }
+  /* Card titles are never clamped (#652): only summaries are.
+     overflow-wrap keeps even an unbroken long title inside. */
+  .tile .t { font-weight:700; margin:5px 0; line-height:1.5; overflow-wrap:anywhere; }
   /* The card summary is clamped to two lines (#647): the full
      summary or description used to stretch long cards (and,
      through the grid row, their neighbours). The item page
@@ -191,11 +193,14 @@ TEMPLATE = '''
   .home-switch button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:999px; padding:7px 16px; font-size:14px; cursor:pointer; }
   .home-switch button.on { background:var(--ink); border-color:var(--ink); color:var(--card); font-weight:700; }
   .home-list { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
-  .home-row { display:flex; align-items:center; gap:10px; padding:10px 14px; text-decoration:none; color:var(--text); border-top:1px solid var(--border); }
+  .home-row { display:flex; align-items:flex-start; gap:10px; padding:10px 14px; text-decoration:none; color:var(--text); border-top:1px solid var(--border); }
   .home-row:first-child { border-top:none; }
   .home-row:hover { background:var(--hover); }
   .home-row .badge { margin-right:0; flex:none; }
-  .home-row .rt { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  /* The list title is the heading that identifies the item, so
+     it wraps in full (#652); only the summary is ellipsized.
+     The width cap leaves room for the ID and summary. */
+  .home-row .rt { font-weight:700; line-height:1.5; flex:0 1 auto; max-width:55%; min-width:0; overflow-wrap:anywhere; }
   .home-row .rid { color:var(--muted); font-size:12.5px; white-space:nowrap; font-family:ui-monospace,monospace; }
   .home-row .rs { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1 1 auto; }
   #theme-toggle { margin-left:auto; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
@@ -218,6 +223,7 @@ TEMPLATE = '''
     /* List rows (#647) wrap on a phone: badge, title and ID on
        the first line, the summary below clamped to two lines. */
     .home-row{flex-wrap:wrap; row-gap:3px; padding:10px 12px}
+    .home-row .rt{flex:1 1 0; max-width:none}
     .home-row .rs{flex-basis:100%; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
     .kv{grid-template-columns:1fr; gap:2px 0}
     .kv dt{margin-top:10px; font-weight:600}
@@ -255,7 +261,6 @@ TEMPLATE = '''
     /* Paper has no hover or item-page jump, so the clamped
        summaries print in full (#647). */
     .tile .s { display:block; overflow:visible; }
-    .home-row .rt { white-space:normal; overflow:visible; text-overflow:clip; }
     .home-row .rs { display:block; white-space:normal; overflow:visible; }
     body { background:#fff; }
     :root, :root[data-theme="dark"], :root:not([data-theme="light"]) { --bg:#fff; --card:#fff; --text:#222; --muted:#667; --border:#dde1e8; --hover:#eef1f6; --active:#fdeee2; --panel:#fff; --badge:#e8edf5; --ok-bg:#e2f3e5; --ok:#1c6b34; --warn-bg:#fdf3d8; --warn:#8a6d1a; --ng-bg:#f3e2e2; --ng:#8a2a2a; --ink:#1b2a4a; --g0:#1b2a4a; --g0-bg:#e8ecf4; --g1:#2c5f8a; --g1-bg:#e6f0f8; --g2:#7a5c2e; --g2-bg:#f7efdd; --g3:#6b4a8a; --g3-bg:#f0e8f8; --g4:#8a4a2c; --g4-bg:#f8ece6; --g5:#1c6b34; --g5-bg:#e2f3e5; color-scheme:light; }
@@ -1867,6 +1872,18 @@ function matrixPage() {
 // of truth. Nothing here is written by an AI at build time; the
 // three-line summary is composed from pending requirements'
 // summary fields and the pending/open-question counts.
+// Digest lists group by type in menu order (#646, #654) so the
+// per-type counts are visible at a glance; the grouping is shown
+// even for a single type, so the layout does not change shape as
+// items are added or cleared.
+function digestGroupedList(list, renderItem) {
+  const groups = {};
+  for (const i of list) (groups[prefix(i.id)] ||= []).push(i);
+  const types = [...TYPE_ORDER.filter(t => groups[t]),
+    ...Object.keys(groups).filter(t => !TYPE_LABEL[t]).sort()];
+  return types.map(t => `<h4>${esc(TYPE_LABEL[t] || t)}（${groups[t].length}件）</h4><ul>`
+    + groups[t].map(renderItem).join("") + "</ul>").join("");
+}
 function digestPage() {
   const {pending, questioned, qCount, changed} = digestData();
   const head = `<div class="card"><span class="badge">プロジェクト共通</span>`
@@ -1891,10 +1908,11 @@ function digestPage() {
   lines.push(qCount ? `決まっていないのは未決事項${qCount}件です。` : "未決事項はありません。");
   if (changed.length) lines.push(`承認後に意味が変わった項目が${changed.length}件あります。承認済みの変更提案の差分どおりの反映か確認してください。`);
   let h = head + `<section><h3>まずここだけ</h3><p class="body">${lines.map(esc).join("<br>")}</p></section>`;
-  // 決まったこと: what the pending items propose.
+  // 決まったこと: what the pending items propose, grouped by
+  // type like the changed list below (#654).
   h += `<section><h3>決まったこと</h3>`;
   h += pending.length
-    ? "<ul>" + pending.map(i => `<li>${itemLink(i)}${i.summary && i.summary !== i.title ? ` — ${esc(i.summary)}` : ""}</li>`).join("") + "</ul>"
+    ? digestGroupedList(pending, i => `<li>${itemLink(i)}${i.summary && i.summary !== i.title ? ` — ${esc(i.summary)}` : ""}</li>`)
     : `<p class="body">承認待ちの項目はありません。</p>`;
   h += `</section>`;
   // おまかせで決めたこと: no field records delegation, so show
@@ -1922,22 +1940,11 @@ function digestPage() {
     : `<p class="body">未決事項はありません。</p>`;
   h += `</section>`;
   // 承認後に変わった項目: approved items whose meaning no longer
-  // matches the approved_hash recorded at approval (#560). Grouped
-  // by type in menu order (#646) so the per-type counts are visible
-  // at a glance; the grouping is shown even for a single type, so
-  // the layout does not change shape as items are added or cleared.
+  // matches the approved_hash recorded at approval (#560).
   h += `<section><h3>⚠ 承認後に変わった項目（${changed.length}件）</h3>`;
   if (changed.length) {
     h += `<p class="body">承認時に記録したハッシュ（approved_hash）と現在の内容が食い違う項目です。承認済みの変更提案の差分どおりの反映であれば、反映後の仕様レビューで範囲内と確認してから、承認者と承認日を更新し、再承認なしで記録し直し、緊急修正の追いつかせであれば事後承認を得てから承認者と承認日を更新して記録し直し、そうでなければ変更提案を更新する（まだ何も反映していないか、反映した分を戻した場合に限る）か、追加の差分は別の変更提案として承認を得るか、超過分を取り消してから記録し直してください。</p>`;
-    const changedGroups = {};
-    for (const i of changed) (changedGroups[prefix(i.id)] ||= []).push(i);
-    const changedTypes = [...TYPE_ORDER.filter(t => changedGroups[t]),
-      ...Object.keys(changedGroups).filter(t => !TYPE_LABEL[t]).sort()];
-    for (const t of changedTypes) {
-      const list = changedGroups[t];
-      h += `<h4>${esc(TYPE_LABEL[t] || t)}（${list.length}件）</h4><ul>`
-        + list.map(i => `<li>${itemLink(i)}</li>`).join("") + "</ul>";
-    }
+    h += digestGroupedList(changed, i => `<li>${itemLink(i)}</li>`);
   } else {
     h += `<p class="body">承認後に変わった項目はありません。</p>`;
   }
@@ -2164,13 +2171,16 @@ function renderMenu() {
   }
   const groups = {};
   for (const h of hit) (groups[prefix(h.item.id)] ||= []).push(h);
-  // Menu labels are "title (ID)" and a long title truncates the
-  // ID away, so each item link also carries the full name as its
-  // title attribute for hover (#633).
+  // Menu labels are the title only (#656); the ID is shown on
+  // hover through the title attribute, which carries the full
+  // "title (ID)" name (#633). An item without a title falls back
+  // to its ID so the label is never empty. Search still matches
+  // IDs (searchMatches includes item.id), and the section hits
+  // below keep their section label and excerpt.
   document.getElementById("menu").innerHTML = commonMenu() + (TYPE_ORDER.filter(t => groups[t]).map(t =>
     `<h3>${esc(TYPE_LABEL[t])}（${groups[t].length}）</h3>` +
     groups[t].map(({item: i, matches}) =>
-      `<a href="#${esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemName(i))}</a>`
+      `<a href="#${esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemTitle(i) || i.id)}</a>`
       + matches.slice(0, 3).map(m =>
           `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">`
           + `<span class="hit-section">${m.labelHtml}</span>`

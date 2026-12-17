@@ -5579,7 +5579,7 @@ with tempfile.TemporaryDirectory(prefix="tora-display-names-") as tmp572:
         check("572 HTML item labels in navigation, cards, links and graph",
               all(fragment in html572 for fragment in (
                   'return title ? `${title}（${id}）` : id;',
-                  'data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemName(i))}</a>',
+                  'data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemTitle(i) || i.id)}</a>',
                   '<div class="t">${esc(itemName(i))}</div>',
                   '>${esc(itemName(item))}</a>',
                   'list.map(itemLink)',
@@ -8810,13 +8810,13 @@ check("632 a blank layout stays valid",
 check("632 template layout example is commented out",
       "# layout:" in _tpl632 and "\nlayout:" not in _tpl632)
 
-# 278. Issue #633: menu labels are "title (ID)" and a long title
-# truncates the ID away, so menu item links (and search-result
-# links) carry the full name as a title attribute for hover.
+# 278. Issue #633: menu item links (and search-result links)
+# carry the full "title (ID)" name as a title attribute for
+# hover; since #656 the menu label itself is the title only.
 _html633 = (BLD / "build_html.py").read_text(encoding="utf-8")
 check("633 menu and search links carry the full name as title",
       _html633.count('title="${esc(itemName(i))}"') == 3
-      and 'data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemName(i))}</a>' in _html633
+      and 'data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemTitle(i) || i.id)}</a>' in _html633
       and _html633.count('class="search-hit"') == 2)
 
 # 279. Issue #635: a log event may carry an optional message
@@ -9646,9 +9646,9 @@ if True:
     check("646 digest groups changed items by type in menu order",
           _r646.returncode == 0
           and _html646.count('"_approval_changed": true') == 6
-          and "changedGroups[prefix(i.id)]" in _html646
-          and "TYPE_ORDER.filter(t => changedGroups[t])" in _html646
-          and "（${list.length}件）</h4>" in _html646)
+          and "digestGroupedList(changed" in _html646
+          and "TYPE_ORDER.filter(t => groups[t])" in _html646
+          and "（${groups[t].length}件）</h4>" in _html646)
     # a single changed type still gets its subheading
     _c646b = tmp / "changed646b"
     shutil.copytree(EXAMPLE, _c646b, ignore=shutil.ignore_patterns("__pycache__"))
@@ -9770,6 +9770,188 @@ if True:
           _r650.returncode == 0 and "outside assets" not in (_r650.stdout + _r650.stderr))
     shutil.rmtree(_c650)
 
+
+
+# 287. Home list titles in full (issue #652): the list row title
+# wraps instead of ellipsizing, because it identifies the item;
+# only the summary stays ellipsized. Card titles were never
+# clamped and gain overflow-wrap for unbroken long titles.
+if True:
+    _c652 = tmp / "home652"
+    shutil.copytree(EXAMPLE, _c652, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _long652 = ("メールアドレスとパスワードによるログインに加えて、"
+                "二要素認証と端末確認を組み合わせた場合でも利用者が迷わず完了できること")
+    _req652 = _c652 / "specs" / "yaml" / "requirements" / "auth" / "REQ-AUTH-001.yaml"
+    _req652.write_text(_req652.read_text(encoding="utf-8").replace(
+        "title: メールアドレスとパスワードでログインできる",
+        f"title: {_long652}"), encoding="utf-8")
+    _out652 = tmp / "home652.html"
+    _r652 = run(BLD / "build_html.py", _c652 / "specs", _out652)
+    _html652 = _out652.read_text(encoding="utf-8") if _out652.exists() else ""
+    check("652 list title wraps in full while the summary ellipsizes",
+          _r652.returncode == 0
+          and ".home-row .rt { font-weight:700; line-height:1.5; flex:0 1 auto; "
+              "max-width:55%; min-width:0; overflow-wrap:anywhere; }" in _html652
+          and ".home-row .rt{flex:1 1 0; max-width:none}" in _html652
+          and ".home-row .rs { color:var(--muted); font-size:13px; white-space:nowrap; "
+              "overflow:hidden; text-overflow:ellipsis;" in _html652
+          and ".tile .t { font-weight:700; margin:5px 0; line-height:1.5; "
+              "overflow-wrap:anywhere; }" in _html652)
+    _node652 = shutil.which("node")
+    if not _node652:
+        check("652 long title rendering (node unavailable, structural only)",
+              _long652 in _html652)
+    else:
+        _harness652 = tmp / "html-home652-harness.js"
+        _harness652.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;const card652 = homePage(); homeView = 'list';"
+  + "JSON.stringify({card: card652, list: homePage()})"));
+""", encoding="utf-8")
+        _rn652 = subprocess.run([_node652, str(_harness652), str(_out652)],
+                                capture_output=True, text=True)
+        try:
+            _pages652 = json.loads(_rn652.stdout)
+        except ValueError:
+            _pages652 = {"card": "", "list": ""}
+        check("652 long title renders in full in list and card",
+              _rn652.returncode == 0
+              and f'<span class="rt">{_long652}</span>' in _pages652["list"]
+              and f'<div class="t">{_long652}（REQ-AUTH-001）</div>' in _pages652["card"],
+              _rn652.stderr[-300:])
+    shutil.rmtree(_c652)
+
+
+# 288. Digest decided list grouped by type (issue #654): the
+# 決まったこと list splits by type in menu order with per-type
+# counts, like the changed list (#646), keeping the summary
+# suffix and the zero-pending wording.
+if True:
+    _c654 = tmp / "digest654"
+    shutil.copytree(EXAMPLE, _c654, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    for _rel654 in ("requirements/auth/REQ-AUTH-001.yaml",
+                    "requirements/auth/REQ-AUTH-002.yaml",
+                    "specifications/common/auth/SPEC-AUTH-001.yaml",
+                    "tests/auth/TEST-AUTH-001.yaml"):
+        _p654 = _c654 / "specs/yaml" / _rel654
+        _p654.write_text(_p654.read_text(encoding="utf-8").replace(
+            "status: approved", "status: draft", 1), encoding="utf-8")
+    _out654 = tmp / "digest654.html"
+    _r654 = run(BLD / "build_html.py", _c654 / "specs", _out654)
+    _html654 = _out654.read_text(encoding="utf-8") if _out654.exists() else ""
+    check("654 decided list uses the shared grouping with zero wording kept",
+          _r654.returncode == 0
+          and "digestGroupedList(pending" in _html654
+          and "digestGroupedList(changed" in _html654
+          and "承認待ちの項目はありません。" in _html654)
+    _node654 = shutil.which("node")
+    if not _node654:
+        check("654 decided grouping rendering (node unavailable, structural only)",
+              "（${groups[t].length}件）</h4>" in _html654)
+    else:
+        _harness654 = tmp / "html-digest654-harness.js"
+        _harness654.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;digestPage()"));
+""", encoding="utf-8")
+        _rn654 = subprocess.run([_node654, str(_harness654), str(_out654)],
+                                capture_output=True, text=True)
+        _seg654 = _rn654.stdout.split("<h3>決まったこと</h3>", 1)[-1] \
+            .split("<h3>おまかせで決めたこと</h3>", 1)[0]
+        check("654 decided list groups by type in menu order with counts",
+              _rn654.returncode == 0
+              and "<h4>要件（2件）</h4>" in _seg654
+              and "<h4>機能仕様（1件）</h4>" in _seg654
+              and "<h4>テスト仕様（1件）</h4>" in _seg654
+              and _seg654.index("要件（2件）") < _seg654.index("機能仕様（1件）")
+                  < _seg654.index("テスト仕様（1件）")
+              and " — 登録済みの利用者がメールアドレスとパスワードでログインできること。" in _seg654,
+              _rn654.stderr[-300:])
+    shutil.rmtree(_c654)
+
+# 289. Menu labels title-only (issue #656): the nav item link
+# shows the title alone, the ID stays reachable on hover via the
+# title attribute, and a title-less item falls back to its ID.
+if True:
+    _c656 = tmp / "menu656"
+    shutil.copytree(EXAMPLE, _c656, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _p656 = _c656 / "specs/yaml/requirements/auth/REQ-AUTH-002.yaml"
+    _p656.write_text(re.sub(r"(?m)^title: .+$", 'title: ""',
+                            _p656.read_text(encoding="utf-8"), count=1),
+                     encoding="utf-8")
+    _out656 = tmp / "menu656.html"
+    _r656 = run(BLD / "build_html.py", _c656 / "specs", _out656)
+    _html656 = _out656.read_text(encoding="utf-8") if _out656.exists() else ""
+    check("656 menu label is title only with ID fallback",
+          _r656.returncode == 0
+          and 'title="${esc(itemName(i))}">${esc(itemTitle(i) || i.id)}</a>' in _html656
+          and "searchMatches" in _html656)
+    _node656 = shutil.which("node")
+    if not _node656:
+        check("656 menu rendering (node unavailable, structural only)",
+              '>${esc(itemTitle(i) || i.id)}</a>' in _html656)
+    else:
+        _harness656 = tmp / "html-menu656-harness.js"
+        _harness656.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+eval(script + "\n;renderMenu()");
+console.log(els.menu.innerHTML);
+""", encoding="utf-8")
+        _rn656 = subprocess.run([_node656, str(_harness656), str(_out656)],
+                                capture_output=True, text=True)
+        _menu656 = _rn656.stdout
+        check("656 menu shows title only, ID on hover, fallback for no title",
+              _rn656.returncode == 0
+              and 'title="メールアドレスとパスワードでログインできる（REQ-AUTH-001）">メールアドレスとパスワードでログインできる</a>' in _menu656
+              and 'title="REQ-AUTH-002">REQ-AUTH-002</a>' in _menu656
+              and "（REQ-AUTH-001）</a>" not in _menu656,
+              _rn656.stderr[-300:])
+    shutil.rmtree(_c656)
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
