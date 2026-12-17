@@ -687,6 +687,13 @@ for iid, item in items.items():
         if _target.suffix != ".svg":
             errors.append(f"{iid}: layout file must be an SVG: {_rel}")
             continue
+        # Figures belong under assets/ (the guide's canonical place);
+        # older deployed tools only collect images from assets/, so a
+        # figure elsewhere could silently vanish from the viewing
+        # HTML. Warn, do not error: existing projects keep working.
+        _parts = _target.relative_to(specs.resolve()).parts
+        if _parts[0] != "assets" and _parts[:2] != ("_project", "assets"):
+            warnings.append(f"{iid}: layout figure is outside assets （図は specs/yaml/assets/ に置く）: {_rel}")
         if not _entry.get("binding"):
             warnings.append(f"{iid}: layout has no binding note （拘束範囲）: {_rel}")
         _svg = _target.read_text(encoding="utf-8", errors="ignore")
@@ -1348,7 +1355,7 @@ print("by type:", dict(Counter(it['data'].get('type') for it in items.values()))
 # notes about the written form that only affect how the generated
 # pages render (unknown fields, rows outside a table shape, layout
 # notes). Judgment warnings print first so they are not buried.
-_DISPLAY_MARKERS = ("layout has no binding note",
+_DISPLAY_MARKERS = ("layout has no binding note", "layout figure is outside assets",
                     "references external resources", "is not a known ",
                     "fall outside the table shape")
 def _warn_kind(w):

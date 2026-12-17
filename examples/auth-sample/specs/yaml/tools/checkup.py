@@ -477,7 +477,21 @@ def _approval_hash(data):
 
 lines += ["## 承認後の変更", "",
           "（承認時に記録した approved_hash と、現在の意味欄（運用欄を除く全欄）から計算した値が食い違う承認済み項目。承認済みの変更提案の差分どおりの反映であれば、反映後の仕様レビューで範囲内と確認してから、承認者と承認日を更新し、再承認なしで approval.py record で記録し直し、緊急修正の追いつかせであれば事後承認を得てから承認者と承認日を更新して記録し直し、そうでなければ変更提案を更新する（まだ何も反映していないか、反映した分を戻した場合に限る）か、追加の差分は別の変更提案として承認を得るか、超過分を取り消してから記録し直す）", ""]
-changed_rows = []
+# Grouped by type (#646), by ID prefix in the same labels and
+# order as the viewing HTML menu, so the per-type counts are
+# visible at a glance and the two reports line up (logical and
+# physical data, basic and detailed design stay separate). The
+# subheading is shown even for a single type, so the layout does
+# not change shape as items are added or cleared.
+_CHANGED_TYPE_LABEL = {"REQ": "要件", "SPEC": "機能仕様", "FLOW": "業務フロー",
+                       "SCR": "画面仕様", "IF": "インターフェース",
+                       "DATA": "データ（論理）", "PDATA": "データ（物理）",
+                       "NFR": "非機能要件", "PERM": "権限マトリクス",
+                       "STATE": "状態遷移", "JOB": "バッチ・ジョブ",
+                       "DEP": "デプロイ・環境", "OPS": "運用仕様",
+                       "DES": "設計", "DDES": "詳細設計", "DEC": "決定記録",
+                       "TEST": "テスト仕様", "POL": "方針"}
+changed_groups = {}
 unrecorded_count = 0
 for k, d in sorted(items.items()):
     if _status(d) != "approved":
@@ -486,8 +500,17 @@ for k, d in sorted(items.items()):
     if recorded is None:
         unrecorded_count += 1
     elif recorded != _approval_hash(d):
-        changed_rows.append([k, _type_ja(d), d.get("title"), str(d.get("approved_at") or "")])
-lines += _table_or_empty(["ID", "種類", "タイトル", "承認日"], changed_rows)
+        changed_groups.setdefault(k.split("-", 1)[0], []).append(
+            [k, d.get("title"), str(d.get("approved_at") or "")])
+if changed_groups:
+    changed_types = [t for t in _CHANGED_TYPE_LABEL if t in changed_groups] \
+        + sorted(t for t in changed_groups if t not in _CHANGED_TYPE_LABEL)
+    for t in changed_types:
+        rows = changed_groups[t]
+        lines += [f"### {_CHANGED_TYPE_LABEL.get(t, t)}（{len(rows)}件）", ""]
+        lines += _table_or_empty(["ID", "タイトル", "承認日"], rows)
+else:
+    lines += _table_or_empty(["ID", "タイトル", "承認日"], [])
 if unrecorded_count:
     lines += [f"- approved_hash が未記録の承認済み項目: {unrecorded_count}件（approval.py record で記録すると、以後は承認後の変更を検出できる）", ""]
 

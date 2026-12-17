@@ -16,7 +16,7 @@ links:
   downstream: []
 description: |
   <画面の概要>
-# layout:  # レイアウト図（付ける場合だけ有効化する。状態ごとに複数枚置ける。1枚だけなら file と binding を直接書く形でもよい）
+# layout:  # レイアウト図（付ける場合だけ有効化する。図は specs/yaml/assets/ に置く。状態ごとに複数枚置ける。1枚だけなら file と binding を直接書く形でもよい）
 #   - { state: 通常時, file: assets/<図のファイル>.svg, binding: <図の何が仕様で何が参考か> }
 rationale: |
   <画面固有の理由>

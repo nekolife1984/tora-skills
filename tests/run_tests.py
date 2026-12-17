@@ -5383,7 +5383,7 @@ ok2 = r.returncode == 0 and "unrecorded: REQ-AUTH-001" in r.stdout and "changed 
 r = run(VAL / "validate.py", c / "specs")
 ok3 = r.returncode == 0 and "approved_hash" not in r.stdout
 rc560 = run(VAL / "checkup.py", c / "specs")
-seg560 = rc560.stdout.split("## 承認後の変更", 1)[-1].split("## ", 1)[0] if "## 承認後の変更" in rc560.stdout else ""
+seg560 = rc560.stdout.split("## 承認後の変更", 1)[-1].split("\n## ", 1)[0] if "## 承認後の変更" in rc560.stdout else ""
 ok3b = "（該当なし）" in seg560 and "approved_hash が未記録の承認済み項目: 1件" in seg560
 r = run(VAL / "approval.py", c / "specs", "record", "REQ-AUTH-001")
 text560 = req560.read_text(encoding="utf-8")
@@ -5410,7 +5410,7 @@ r = run(VAL / "validate.py", c / "specs")
 ok8 = (r.returncode == 0
        and "WARN (judgment): REQ-AUTH-001: meaning changed after approval (approved_hash mismatch)" in r.stdout)
 rc560 = run(VAL / "checkup.py", c / "specs")
-seg560 = rc560.stdout.split("## 承認後の変更", 1)[-1].split("## ", 1)[0]
+seg560 = rc560.stdout.split("## 承認後の変更", 1)[-1].split("\n## ", 1)[0]
 ok9 = "| REQ-AUTH-001 |" in seg560 and "未記録" not in seg560
 out560 = tmp / "approval560.html"
 r = run(BLD / "build_html.py", c / "specs", out560)
@@ -6795,7 +6795,7 @@ check("582 mobile card padding and stacked-table CSS",
       and "overflow-wrap:anywhere" in _h582
       and 'addEventListener("toggle", enhanceTables, true)' in _h582
       and "table.table-stack { display:table; }" in _h582
-      and ".diagram-zoom, .table-scroll-hint { display:none !important; }" in _h582)
+      and ".diagram-zoom, .table-scroll-hint, .home-switch { display:none !important; }" in _h582)
 
 _node582 = shutil.which("node")
 _harness582 = tmp / "html-mobile582-harness.js"
@@ -7388,14 +7388,14 @@ else:
           len(_state_paths) == 3 and len(set(_state_paths)) == 3
           and all(m for m in _state_labels)
           and len({m.group(1) for m in _state_labels}) == 3
-          # no label baseline within text height of the centre
-          # line y=95, so no arrow crosses its text
-          and all(abs(float(m.group(1)) - 95) > 7 for m in _state_labels)
-          # neighbouring labels keep a text height apart, so a
-          # parallel curve between them crosses neither
-          and min(abs(float(a.group(1)) - float(b.group(1)))
+          # labels do not overlap each other in the layered
+          # layout (#642): any pair close in height is apart
+          # in width (forward label left, return labels right)
+          and all(abs(float(a.group(1)) - float(b.group(1))) >= 19
+                  or abs(float(a.group(0).split('x="')[1].split('"')[0])
+                         - float(b.group(0).split('x="')[1].split('"')[0])) > 40
                   for i, a in enumerate(_state_labels)
-                  for b in _state_labels[i + 1:]) > 20
+                  for b in _state_labels[i + 1:])
           and len(_par_paths) == 3 and len(set(_par_paths)) == 3
           and len(_loop_paths) == 2 and len(set(_loop_paths)) == 2
           and all(m for m in _loop_labels)
@@ -9078,6 +9078,697 @@ check("640 init creates the archive folder",
 _guide640 = (SKILLS / "tora-router/references/change-proposal.md").read_text(encoding="utf-8")
 check("640 guide describes the filing convention",
       "_plans/archive/" in _guide640 and "<YYYY-MM-DD>-<change-name>.change.yaml" in _guide640)
+
+
+# 282. Issue #642: the viewing-HTML state diagram uses a layered
+# top-to-bottom layout instead of the circular graphSvg layout.
+# Layers follow transitions from the initial state, same-layer
+# edges go sideways, returns are dashed around the right in
+# separate lanes, self loops stack above their box, and states
+# the initial state cannot reach sit in one final layer.
+_node642 = shutil.which("node")
+_harness642 = tmp / "html-state642-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness642.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + `
+;(() => {
+  const states = ["受付中（初期）","審査中","承認済み","発送準備中","発送済み","配達完了","キャンセル","返品受付"];
+  const idx = Object.fromEntries(states.map((s,i)=>[s.replace("（初期）",""),i]));
+  const trans = [["受付中","審査中","申込を受け付けた"],["審査中","承認済み","審査に合格した"],
+    ["審査中","キャンセル","審査に不合格だった"],["承認済み","発送準備中","在庫を確保した"],
+    ["発送準備中","発送済み","出荷した"],["発送済み","配達完了","配達が完了した"],
+    ["受付中","キャンセル","顧客が取り消した"],["承認済み","キャンセル","顧客が取り消した"],
+    ["配達完了","返品受付","返品を申し込んだ"],["返品受付","配達完了","返品を取り下げた"],
+    ["発送準備中","承認済み","在庫不足で差し戻した"],["審査中","受付中","書類不備で差し戻した"]];
+  return JSON.stringify({
+    sample: stateSvg(states, trans.map(([f,t,l]) => ({from: idx[f], to: idx[t], label: l})), 0),
+    self: stateSvg(["通常（初期）","ロック中"],
+      [{from:0,to:0,label:"失敗を記録した"},{from:0,to:0,label:"再試行した"},
+       {from:0,to:1,label:"上限に達した"},{from:1,to:0,label:"解除した"}], 0),
+    unreached: stateSvg(["開始（初期）","処理中","完了","孤立A","孤立B"],
+      [{from:0,to:1,label:"始めた"},{from:1,to:2,label:"終えた"},
+       {from:3,to:4,label:"孤立遷移"}], 0),
+    noinit: stateSvg(["A","B","C"],
+      [{from:0,to:1,label:"ab"},{from:1,to:2,label:"bc"},{from:2,to:0,label:"ca"}], -1),
+    reverse: stateSvg(["A（初期）","B","C","D"],
+      [{from:0,to:1,label:"ab"},{from:0,to:2,label:"ac"},{from:0,to:3,label:"ad"},
+       {from:1,to:2,label:"bc"},{from:2,to:1,label:"cb"},
+       {from:1,to:3,label:"bd"},{from:3,to:1,label:"db"}], 0),
+    parallel: stateSvg(["A（初期）","B"],
+      [{from:0,to:1,label:"一つ目"},{from:0,to:1,label:"二つ目"},
+       {from:0,to:1,label:"三つ目"}], 0),
+    longself: stateSvg(["A（初期）"],
+      [{from:0,to:0,label:"担当者が確認期限までに確認結果を登録した"}], 0),
+    side4: stateSvg(["A（初期）","B","C"],
+      [{from:0,to:1,label:"ab"},{from:0,to:2,label:"ac"},
+       {from:1,to:2,label:"手動で進めた"},{from:1,to:2,label:"自動で進めた"},
+       {from:2,to:1,label:"手動で戻した"},{from:2,to:1,label:"自動で戻した"}], 0),
+    backarrow: stateSvg(["A（初期）","B"],
+      [{from:0,to:1,label:"進んだ"},{from:1,to:0,label:"戻った"}], 0),
+    longside: stateSvg(["A（初期）","B","C"],
+      [{from:0,to:1,label:"ab"},{from:0,to:2,label:"ac"},
+       {from:1,to:2,label:"担当者が以前に登録した内容を確認し、入力された申請情報に不足がある場合は申請者に差し戻す"}], 0),
+    self4: stateSvg(["編集中（初期）"],
+      [{from:0,to:0,label:"保存した"},{from:0,to:0,label:"自動保存した"},
+       {from:0,to:0,label:"添付を追加した"},{from:0,to:0,label:"添付を削除した"}], 0),
+    converge: stateSvg(["受付（初期）","審査","保留","承認"],
+      [{from:0,to:1,label:"a"},{from:0,to:2,label:"b"},{from:0,to:3,label:"c"},
+       {from:1,to:3,label:"審査を終えた"},{from:2,to:3,label:"保留を解いた"}], 0),
+    hop4: stateSvg(["A（初期）","審査","保留","承認"],
+      [{from:0,to:1,label:"a"},{from:0,to:2,label:"b"},{from:0,to:3,label:"c"},
+       {from:1,to:3,label:"手動で進めた"},{from:1,to:3,label:"自動で進めた"},
+       {from:3,to:1,label:"手動で戻した"},{from:3,to:1,label:"自動で戻した"}], 0),
+  });
+})()`));
+""", encoding="utf-8")
+
+_e642 = tmp / "state642-example"
+shutil.copytree(EXAMPLE, _e642, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages642 = None
+if _node642:
+    _rh642 = run(BLD / "build_html.py", _e642 / "specs")
+    _page642 = _e642 / "specs/html/index.html"
+    if _rh642.returncode == 0 and _page642.is_file():
+        _rn642 = subprocess.run([_node642, str(_harness642), str(_page642)],
+                                capture_output=True, text=True)
+        if _rn642.returncode == 0:
+            try:
+                _pages642 = json.loads(_rn642.stdout)
+            except ValueError:
+                _pages642 = None
+        else:
+            print("  node render failed:", _rn642.stderr[-300:])
+if _pages642 is None:
+    check("642 layered state diagram (node unavailable, structural only)",
+          _node642 is None
+          and "function stateSvg" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+else:
+    def _boxes642(svg):
+        return [(float(m.group(1)) + 75, float(m.group(2)) + 23)
+                for m in re.finditer(
+                    r'<rect x="([\d.-]+)" y="([\d.-]+)" width="150" height="46"', svg)]
+    def _labels642(svg):
+        out = []
+        for m in re.finditer(
+                r'<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="(start|middle|end)"'
+                r' font-size="11.5"[^>]*>([^<]*)</text>', svg):
+            w = sum(11.5 if ord(c) > 0x2e7f else 6.5 for c in m.group(4))
+            x = float(m.group(1))
+            x0 = x if m.group(3) == "start" else x - w if m.group(3) == "end" else x - w / 2
+            out.append((x0, x0 + w, float(m.group(2)), m.group(4)))
+        return out
+    def _clean642(svg):
+        vb = re.search(r'viewBox="([\d.-]+) ([\d.-]+) ([\d.]+) ([\d.]+)"', svg)
+        min_x, min_y = float(vb.group(1)), float(vb.group(2))
+        width = min_x + float(vb.group(3))
+        height = min_y + float(vb.group(4))
+        boxes = _boxes642(svg)
+        labels = _labels642(svg)
+        for i, a in enumerate(labels):
+            if a[0] < min_x or a[1] > width or a[2] < min_y + 11 or a[2] > height:
+                return False
+            for b in labels[i + 1:]:
+                if a[0] < b[1] and b[0] < a[1] and abs(a[2] - b[2]) < 19:
+                    return False
+            for bx, by in boxes:
+                if by - 19 < a[2] < by + 21 and a[0] < bx + 69 and a[1] > bx - 69:
+                    return False
+        if not all(min_x <= bx - 75 and bx + 75 <= width
+                   and min_y <= by - 23 and by + 23 <= height for bx, by in boxes):
+            return False
+        # No drawn line passes through a box interior: sample
+        # every path segment (lines, quadratic and cubic curves).
+        for m in re.finditer(
+                r'<line x1="([\d.-]+)" y1="([\d.-]+)"'
+                r' x2="([\d.-]+)" y2="([\d.-]+)"', svg):
+            x1, y1, x2, y2 = (float(v) for v in m.groups())
+            for t in range(25):
+                x = x1 + (x2 - x1) * t / 24
+                y = y1 + (y2 - y1) * t / 24
+                if any(bx - 74 < x < bx + 74 and by - 22 < y < by + 22
+                       for bx, by in boxes):
+                    return False
+                if any(lx0 - 2 < x < lx1 + 2 and ly - 11 < y < ly + 3
+                       for lx0, lx1, ly, _t in labels):
+                    return False
+            # both endpoints land on a box side
+            for x, y in ((x1, y1), (x2, y2)):
+                if not any(abs(abs(x - bx) - 75) < 1 and abs(y - by) <= 23
+                           for bx, by in boxes):
+                    return False
+        for d in re.findall(r'<path d="([^"]+)" fill="none"', svg):
+            tokens = re.findall(r"[MLQC]|-?[\d.]+", d)
+            i, cur = 0, (0.0, 0.0)
+            all_pts = []
+            while i < len(tokens):
+                cmd = tokens[i]; i += 1
+                if cmd == "M":
+                    cur = (float(tokens[i]), float(tokens[i + 1])); i += 2
+                    pts = [cur]
+                elif cmd == "L":
+                    nxt = (float(tokens[i]), float(tokens[i + 1])); i += 2
+                    pts = [(cur[0] + (nxt[0] - cur[0]) * t / 24,
+                            cur[1] + (nxt[1] - cur[1]) * t / 24)
+                           for t in range(25)]
+                    cur = nxt
+                elif cmd == "Q":
+                    c = (float(tokens[i]), float(tokens[i + 1]))
+                    nxt = (float(tokens[i + 2]), float(tokens[i + 3])); i += 4
+                    pts = [((1 - t / 24) ** 2 * cur[0]
+                            + 2 * (1 - t / 24) * (t / 24) * c[0]
+                            + (t / 24) ** 2 * nxt[0],
+                            (1 - t / 24) ** 2 * cur[1]
+                            + 2 * (1 - t / 24) * (t / 24) * c[1]
+                            + (t / 24) ** 2 * nxt[1]) for t in range(25)]
+                    cur = nxt
+                else:  # C
+                    c1 = (float(tokens[i]), float(tokens[i + 1]))
+                    c2 = (float(tokens[i + 2]), float(tokens[i + 3]))
+                    nxt = (float(tokens[i + 4]), float(tokens[i + 5])); i += 6
+                    pts = [((1 - t / 24) ** 3 * cur[0]
+                            + 3 * (1 - t / 24) ** 2 * (t / 24) * c1[0]
+                            + 3 * (1 - t / 24) * (t / 24) ** 2 * c2[0]
+                            + (t / 24) ** 3 * nxt[0],
+                            (1 - t / 24) ** 3 * cur[1]
+                            + 3 * (1 - t / 24) ** 2 * (t / 24) * c1[1]
+                            + 3 * (1 - t / 24) * (t / 24) ** 2 * c2[1]
+                            + (t / 24) ** 3 * nxt[1]) for t in range(25)]
+                    cur = nxt
+                all_pts.extend(pts)
+            # Arrow tips land just inside the frame; exempt the
+            # few pixels at each end of the path.
+            for x, y in all_pts:
+                if min((x - all_pts[0][0]) ** 2 + (y - all_pts[0][1]) ** 2,
+                       (x - all_pts[-1][0]) ** 2
+                       + (y - all_pts[-1][1]) ** 2) < 49:
+                    continue
+                if any(bx - 74 < x < bx + 74 and by - 22 < y < by + 22
+                       for bx, by in boxes):
+                    return False
+                # no line crosses a label's text box either
+                if any(lx0 - 2 < x < lx1 + 2 and ly - 11 < y < ly + 3
+                       for lx0, lx1, ly, _t in labels):
+                    return False
+        return True
+    _sample642 = _pages642["sample"]
+    _pos642 = _boxes642(_sample642)
+    check("642 state diagram layers run top to bottom from the initial state",
+          len(_pos642) == 8
+          # main chain 受付中->審査中->承認済み->発送準備中->発送済み
+          # ->配達完了->返品受付 stays in one column, descending
+          and len({_pos642[i][0] for i in (0, 1, 2, 3, 4, 5, 7)}) == 1
+          and [_pos642[i][1] for i in (0, 1, 2, 3, 4, 5, 7)]
+              == sorted(_pos642[i][1] for i in (0, 1, 2, 3, 4, 5, 7))
+          # キャンセル shares 審査中's layer, to its right, joined
+          # by the one straight sideways arrow
+          and _pos642[6][1] == _pos642[1][1] and _pos642[6][0] > _pos642[1][0]
+          and _sample642.count("<line ") == 1
+          # the four returns (審査->受付, 承認->キャンセル,
+          # 発送準備->承認, 返品->配達) are dashed
+          and _sample642.count("stroke-dasharray") == 4,
+          str(_pos642))
+    check("642 state diagram labels and boxes do not overlap",
+          _clean642(_sample642) and len(_labels642(_sample642)) == 12)
+    _self642 = _pages642["self"]
+    _self_paths642 = re.findall(r'<path d="([^"]+)" fill="none"', _self642)
+    check("642 self loops stack above their box in the layered layout",
+          len(_self_paths642) == 4 and len(set(_self_paths642)) == 4
+          and _clean642(_self642))
+    _un642 = _boxes642(_pages642["unreached"])
+    check("642 unreachable states sit in one final layer",
+          len(_un642) == 5 and _un642[3][1] == _un642[4][1] > _un642[2][1]
+          and _clean642(_pages642["unreached"]))
+    _rev642 = _pages642["reverse"]
+    _rev_lines642 = re.findall(r'<line x1="([\d.-]+)" y1="([\d.-]+)"', _rev642)
+    check("642 same-layer there-and-back edges draw as two lines",
+          len(_rev_lines642) == 2
+          and _rev_lines642[0][1] != _rev_lines642[1][1]
+          and _clean642(_rev642))
+    _par642 = _pages642["parallel"]
+    _par_labels642 = _labels642(_par642)
+    _par_starts642 = [float(m.group(1)) for m in re.finditer(
+        r'<path d="M ([\d.-]+) ', _par642)]
+    check("642 parallel forward labels sit beside the rightmost line",
+          len(_par_labels642) == 3 and len(_par_starts642) == 3
+          and all(lab[0] > max(_par_starts642) for lab in _par_labels642)
+          and _clean642(_par642))
+    check("642 a long self-loop label is not cut off at the left edge",
+          _clean642(_pages642["longself"]))
+    _css642 = (BLD / "build_html.py").read_text(encoding="utf-8")
+    check("642 tall state diagrams are capped by aspect in print and zoom",
+          "svg.state-diagram { max-width:min(760px, var(--state-maxw, 760px)); }"
+              in _css642
+          and "svg.state-diagram{min-width:min(760px, var(--diagram-w, 0px));width:auto;max-height:90vh}"
+              in _css642
+          and "max-height:245mm" in _css642)
+    check("642 four same-layer edges all connect to their boxes",
+          _clean642(_pages642["side4"]))
+    _back642 = re.findall(r'<path d="([^"]+)" fill="none"[^>]*stroke-dasharray',
+                           _pages642["backarrow"])
+    _back_nums642 = [float(v) for v in re.findall(r"-?[\d.]+", _back642[0])] \
+        if _back642 else []
+    check("642 the return arrow ends pointing into its box",
+          len(_back642) == 1 and len(_back_nums642) >= 4
+          and _back_nums642[-1] < _back_nums642[-3]
+          and _clean642(_pages642["backarrow"]))
+    check("642 hop-over edges clear the box in between",
+          _clean642(_pages642["hop4"]))
+    check("642 a long same-layer label is not cut off at the left edge",
+          _clean642(_pages642["longside"]))
+    check("642 four self loops keep their endpoints on the box",
+          _clean642(_pages642["self4"]))
+    check("642 converging same-layer arrows land at distinct points",
+          _clean642(_pages642["converge"]))
+    _no642 = _boxes642(_pages642["noinit"])
+    check("642 a state item without an initial state still layers",
+          len(_no642) == 3
+          and _no642[0][1] < _no642[1][1] < _no642[2][1]
+          and _pages642["noinit"].count("stroke-dasharray") == 1
+          and _clean642(_pages642["noinit"]))
+
+
+# 283. Issue #643: the viewing-HTML design component diagram
+# uses the same layered top-to-bottom layout as the state
+# diagram (#642) instead of the circular graphSvg layout.
+# Layers follow the longest dependency chain, so the dependent
+# side reads from the top and foundations sit at the bottom;
+# a dependency cycle closes with one dashed return.
+_node643 = shutil.which("node")
+_harness643 = tmp / "html-design643-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness643.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + `
+;(() => {
+  const names = ["ApiController","AuthService","OrderService","UserRepository",
+    "OrderRepository","Mailer","Database","Cache"];
+  const idx = Object.fromEntries(names.map((s,i)=>[s,i]));
+  const deps = [["ApiController","AuthService"],["ApiController","OrderService"],
+    ["AuthService","UserRepository"],["OrderService","OrderRepository"],
+    ["OrderService","Mailer"],["OrderService","AuthService"],
+    ["UserRepository","Database"],["OrderRepository","Database"],
+    ["AuthService","Cache"],["Mailer","Cache"]];
+  return JSON.stringify({
+    sample: componentSvg(names,
+      deps.map(([f,t]) => ({from: idx[f], to: idx[t], label: "依存"}))),
+    cycle: componentSvg(["部品A","部品B","部品C","部品D"],
+      [{from:0,to:1,label:"依存"},{from:1,to:2,label:"依存"},
+       {from:2,to:0,label:"依存"},{from:3,to:0,label:"依存"}]),
+    shared: componentSvg(["画面","業務","基盤"],
+      [{from:0,to:2,label:"依存"},{from:0,to:1,label:"依存"},
+       {from:1,to:2,label:"依存"}]),
+    selfdep: componentSvg(["単独","補助"],
+      [{from:0,to:0,label:"依存"},{from:0,to:1,label:"依存"}]),
+    isolated: componentSvg(["甲","乙","丙"], []),
+    chain: componentSvg(
+      ["Controller","Service","Repository","Driver","Database"],
+      [{from:0,to:1,label:"依存"},{from:1,to:2,label:"依存"},
+       {from:2,to:3,label:"依存"},{from:3,to:4,label:"依存"},
+       {from:0,to:4,label:"依存"}]),
+    worker: componentSvg(["UI","Service","DB","Worker"],
+      [{from:0,to:1,label:"依存"},{from:1,to:2,label:"依存"},
+       {from:3,to:2,label:"依存"}]),
+    workers: componentSvg(
+      ["UI","Service","DB","Worker1","Worker2","Worker3","Worker4","Worker5"],
+      [{from:0,to:1,label:"依存"},{from:1,to:2,label:"依存"},
+       {from:3,to:2,label:"依存"},{from:4,to:2,label:"依存"},
+       {from:5,to:2,label:"依存"},{from:6,to:2,label:"依存"},
+       {from:7,to:2,label:"依存"}]),
+    topcycle: componentSvg(["部品A","部品B","部品C"],
+      [{from:0,to:1,label:"依存"},{from:1,to:2,label:"依存"},
+       {from:2,to:0,label:"依存"}]),
+    scc: componentSvg(["部品A","部品B","Database","独立"],
+      [{from:0,to:1,label:"依存"},{from:1,to:0,label:"依存"},
+       {from:1,to:2,label:"依存"}]),
+  });
+})()`));
+""", encoding="utf-8")
+
+_e643 = tmp / "design643-example"
+shutil.copytree(EXAMPLE, _e643, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages643 = None
+if _node643:
+    _rh643 = run(BLD / "build_html.py", _e643 / "specs")
+    _page643 = _e643 / "specs/html/index.html"
+    if _rh643.returncode == 0 and _page643.is_file():
+        _rn643 = subprocess.run([_node643, str(_harness643), str(_page643)],
+                                capture_output=True, text=True)
+        if _rn643.returncode == 0:
+            try:
+                _pages643 = json.loads(_rn643.stdout)
+            except ValueError:
+                _pages643 = None
+        else:
+            print("  node render failed:", _rn643.stderr[-300:])
+if _pages643 is None:
+    check("643 layered component diagram (node unavailable, structural only)",
+          _node643 is None
+          and "function componentSvg" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+else:
+    def _boxes643(svg):
+        return [(float(m.group(1)) + 75, float(m.group(2)) + 23)
+                for m in re.finditer(
+                    r'<rect x="([\d.-]+)" y="([\d.-]+)" width="150" height="46"', svg)]
+    def _labels643(svg):
+        out = []
+        for m in re.finditer(
+                r'<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="(start|middle|end)"'
+                r' font-size="11.5"[^>]*>([^<]*)</text>', svg):
+            w = sum(11.5 if ord(c) > 0x2e7f else 6.5 for c in m.group(4))
+            x = float(m.group(1))
+            x0 = x if m.group(3) == "start" else x - w if m.group(3) == "end" else x - w / 2
+            out.append((x0, x0 + w, float(m.group(2)), m.group(4)))
+        return out
+    def _clean643(svg):
+        vb = re.search(r'viewBox="([\d.-]+) ([\d.-]+) ([\d.]+) ([\d.]+)"', svg)
+        min_x, min_y = float(vb.group(1)), float(vb.group(2))
+        width = min_x + float(vb.group(3))
+        height = min_y + float(vb.group(4))
+        boxes = _boxes643(svg)
+        labels = _labels643(svg)
+        for i, a in enumerate(labels):
+            if a[0] < min_x or a[1] > width or a[2] < min_y + 11 or a[2] > height:
+                return False
+            for b in labels[i + 1:]:
+                if a[0] < b[1] and b[0] < a[1] and abs(a[2] - b[2]) < 19:
+                    return False
+            for bx, by in boxes:
+                if by - 19 < a[2] < by + 21 and a[0] < bx + 69 and a[1] > bx - 69:
+                    return False
+        if not all(min_x <= bx - 75 and bx + 75 <= width
+                   and min_y <= by - 23 and by + 23 <= height for bx, by in boxes):
+            return False
+        for m in re.finditer(
+                r'<line x1="([\d.-]+)" y1="([\d.-]+)"'
+                r' x2="([\d.-]+)" y2="([\d.-]+)"', svg):
+            x1, y1, x2, y2 = (float(v) for v in m.groups())
+            for t in range(25):
+                x = x1 + (x2 - x1) * t / 24
+                y = y1 + (y2 - y1) * t / 24
+                if any(bx - 74 < x < bx + 74 and by - 22 < y < by + 22
+                       for bx, by in boxes):
+                    return False
+                if any(lx0 - 2 < x < lx1 + 2 and ly - 11 < y < ly + 3
+                       for lx0, lx1, ly, _t in labels):
+                    return False
+        for d in re.findall(r'<path d="([^"]+)" fill="none"', svg):
+            tokens = re.findall(r"[MLQC]|-?[\d.]+", d)
+            i, cur = 0, (0.0, 0.0)
+            all_pts = []
+            while i < len(tokens):
+                cmd = tokens[i]; i += 1
+                if cmd == "M":
+                    cur = (float(tokens[i]), float(tokens[i + 1])); i += 2
+                    pts = [cur]
+                elif cmd == "L":
+                    nxt = (float(tokens[i]), float(tokens[i + 1])); i += 2
+                    pts = [(cur[0] + (nxt[0] - cur[0]) * t / 24,
+                            cur[1] + (nxt[1] - cur[1]) * t / 24)
+                           for t in range(25)]
+                    cur = nxt
+                elif cmd == "Q":
+                    c = (float(tokens[i]), float(tokens[i + 1]))
+                    nxt = (float(tokens[i + 2]), float(tokens[i + 3])); i += 4
+                    pts = [((1 - t / 24) ** 2 * cur[0]
+                            + 2 * (1 - t / 24) * (t / 24) * c[0]
+                            + (t / 24) ** 2 * nxt[0],
+                            (1 - t / 24) ** 2 * cur[1]
+                            + 2 * (1 - t / 24) * (t / 24) * c[1]
+                            + (t / 24) ** 2 * nxt[1]) for t in range(25)]
+                    cur = nxt
+                else:  # C
+                    c1 = (float(tokens[i]), float(tokens[i + 1]))
+                    c2 = (float(tokens[i + 2]), float(tokens[i + 3]))
+                    nxt = (float(tokens[i + 4]), float(tokens[i + 5])); i += 6
+                    pts = [((1 - t / 24) ** 3 * cur[0]
+                            + 3 * (1 - t / 24) ** 2 * (t / 24) * c1[0]
+                            + 3 * (1 - t / 24) * (t / 24) ** 2 * c2[0]
+                            + (t / 24) ** 3 * nxt[0],
+                            (1 - t / 24) ** 3 * cur[1]
+                            + 3 * (1 - t / 24) ** 2 * (t / 24) * c1[1]
+                            + 3 * (1 - t / 24) * (t / 24) ** 2 * c2[1]
+                            + (t / 24) ** 3 * nxt[1]) for t in range(25)]
+                    cur = nxt
+                all_pts.extend(pts)
+            for x, y in all_pts:
+                if min((x - all_pts[0][0]) ** 2 + (y - all_pts[0][1]) ** 2,
+                       (x - all_pts[-1][0]) ** 2
+                       + (y - all_pts[-1][1]) ** 2) < 49:
+                    continue
+                if any(bx - 74 < x < bx + 74 and by - 22 < y < by + 22
+                       for bx, by in boxes):
+                    return False
+                if any(lx0 - 2 < x < lx1 + 2 and ly - 11 < y < ly + 3
+                       for lx0, lx1, ly, _t in labels):
+                    return False
+        return True
+    _sample643 = _pages643["sample"]
+    _pos643 = _boxes643(_sample643)
+    # ApiController, AuthService, OrderService, UserRepository,
+    # OrderRepository, Mailer, Database, Cache: every part sits
+    # below all of its users, foundations at the bottom.
+    check("643 component diagram layers by longest dependency chain",
+          len(_pos643) == 8
+          and _pos643[0][1] < _pos643[2][1] < _pos643[1][1]
+          and _pos643[1][1] == _pos643[4][1] == _pos643[5][1]
+          and _pos643[3][1] == _pos643[7][1] < _pos643[6][1]
+          and _sample643.count("stroke-dasharray") == 0,
+          str(_pos643))
+    check("643 component diagram labels and boxes do not overlap",
+          _clean643(_sample643) and len(_labels643(_sample643)) == 10)
+    _cyc643 = _boxes643(_pages643["cycle"])
+    check("643 a dependency cycle shares one layer, drawn sideways",
+          len(_cyc643) == 4
+          and _cyc643[3][1] < _cyc643[0][1] == _cyc643[1][1] == _cyc643[2][1]
+          and _pages643["cycle"].count("stroke-dasharray") == 0
+          and _clean643(_pages643["cycle"]))
+    _shr643 = _boxes643(_pages643["shared"])
+    check("643 a shared foundation sits below all of its users",
+          len(_shr643) == 3
+          and _shr643[0][1] < _shr643[1][1] < _shr643[2][1]
+          and _clean643(_pages643["shared"]))
+    check("643 a self dependency draws as a loop above its box",
+          _clean643(_pages643["selfdep"]))
+    _iso643 = _boxes643(_pages643["isolated"])
+    check("643 a layer-skipping dependency clears the parts between",
+          _clean643(_pages643["chain"]) and _clean643(_pages643["worker"])
+          and _clean643(_pages643["workers"]))
+    _scc643 = _boxes643(_pages643["scc"])
+    check("643 a cycle in the top layer keeps its label in view",
+          _clean643(_pages643["topcycle"]))
+    check("643 a cycle shares one layer and keeps its target below",
+          len(_scc643) == 4
+          and _scc643[0][1] == _scc643[1][1] < _scc643[2][1]
+          and _pages643["scc"].count("stroke-dasharray") == 0
+          and _clean643(_pages643["scc"]))
+    _css643 = (BLD / "build_html.py").read_text(encoding="utf-8")
+    check("643 enlarged component diagrams draw at natural size",
+          ".figure-block:has(svg.layered-diagram) .diagram-zoom { display:block; }"
+              in _css643
+          and "svg.layered-diagram { min-width:var(--diagram-w, 0px); width:auto; max-width:none; max-height:none; }"
+              in _css643
+          and ".figure-block.expanded .diagram svg.layered-diagram { min-width:0; }"
+              in _css643)
+    check("643 parts without dependencies share the top layer",
+          len(_iso643) == 3
+          and len({p[1] for p in _iso643}) == 1
+          and _clean643(_pages643["isolated"]))
+
+
+# 284. Changed-after-approval items grouped by type (issue #646):
+# the digest list and the checkup table split by type in menu
+# order with per-type counts, shown even for a single type.
+if True:
+    c646 = tmp / "changed646"
+    shutil.copytree(EXAMPLE, c646, ignore=shutil.ignore_patterns("__pycache__"))
+    for _rel646 in ("requirements/auth/REQ-AUTH-001.yaml",
+                    "requirements/auth/REQ-AUTH-002.yaml",
+                    "specifications/common/auth/SPEC-AUTH-001.yaml",
+                    "data/logical/DATA-AUTH-001.yaml",
+                    "data/physical/PDATA-USER-001.yaml",
+                    "tests/auth/TEST-AUTH-001.yaml"):
+        _p646 = c646 / "specs/yaml" / _rel646
+        _p646.write_text("".join(
+            _l646.rstrip("\n") + "（改訂）\n" if _l646.startswith("title:") else _l646
+            for _l646 in _p646.read_text(encoding="utf-8").splitlines(True)),
+            encoding="utf-8")
+    _rc646 = run(VAL / "checkup.py", c646 / "specs")
+    _seg646 = _rc646.stdout.split("## 承認後の変更", 1)[-1].split("\n## ", 1)[0]
+    check("646 checkup groups changed items by type with counts",
+          _rc646.returncode == 0
+          and "### 要件（2件）" in _seg646
+          and "### 機能仕様（1件）" in _seg646
+          and "### データ（論理）（1件）" in _seg646
+          and "### データ（物理）（1件）" in _seg646
+          and "### テスト仕様（1件）" in _seg646
+          and _seg646.index("### 要件") < _seg646.index("### 機能仕様")
+              < _seg646.index("### データ（論理）")
+              < _seg646.index("### データ（物理）")
+              < _seg646.index("### テスト仕様")
+          and "| REQ-AUTH-001 |" in _seg646 and "| TEST-AUTH-001 |" in _seg646
+          and "| 種類 |" not in _seg646)
+    _out646 = tmp / "changed646.html"
+    _r646 = run(BLD / "build_html.py", c646 / "specs", _out646)
+    _html646 = _out646.read_text(encoding="utf-8") if _out646.exists() else ""
+    check("646 digest groups changed items by type in menu order",
+          _r646.returncode == 0
+          and _html646.count('"_approval_changed": true') == 6
+          and "changedGroups[prefix(i.id)]" in _html646
+          and "TYPE_ORDER.filter(t => changedGroups[t])" in _html646
+          and "（${list.length}件）</h4>" in _html646)
+    # a single changed type still gets its subheading
+    _c646b = tmp / "changed646b"
+    shutil.copytree(EXAMPLE, _c646b, ignore=shutil.ignore_patterns("__pycache__"))
+    _p646b = _c646b / "specs/yaml/requirements/auth/REQ-AUTH-001.yaml"
+    _p646b.write_text("".join(
+        _l646.rstrip("\n") + "（改訂）\n" if _l646.startswith("title:") else _l646
+        for _l646 in _p646b.read_text(encoding="utf-8").splitlines(True)),
+        encoding="utf-8")
+    _rc646b = run(VAL / "checkup.py", _c646b / "specs")
+    _seg646b = _rc646b.stdout.split("## 承認後の変更", 1)[-1].split("\n## ", 1)[0]
+    check("646 a single changed type keeps its subheading",
+          "### 要件（1件）" in _seg646b and "| REQ-AUTH-001 |" in _seg646b)
+    shutil.rmtree(c646); shutil.rmtree(_c646b)
+
+
+# 285. Home list view and card summary clamp (issue #647): the
+# home item list switches between cards (default) and one row
+# per item, remembered in localStorage; card summaries clamp
+# to two lines so long summaries stop stretching the grid.
+if True:
+    _c647 = tmp / "home647"
+    shutil.copytree(EXAMPLE, _c647, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _out647 = tmp / "home647.html"
+    _r647 = run(BLD / "build_html.py", _c647 / "specs", _out647)
+    _html647 = _out647.read_text(encoding="utf-8") if _out647.exists() else ""
+    check("647 card summary clamps to two lines and switch hides in print",
+          _r647.returncode == 0
+          and ".tile .s {" in _html647 and "-webkit-line-clamp:2" in _html647
+          and ".home-switch button.on" in _html647
+          and ".home-row .rs{flex-basis:100%" in _html647
+          and ".table-scroll-hint, .home-switch { display:none !important; }" in _html647
+          and 'localStorage.getItem("tora-home-view")' in _html647
+          and 'localStorage.setItem("tora-home-view", homeView)' in _html647)
+    _node647 = shutil.which("node")
+    if not _node647:
+        check("647 home card/list rendering (node unavailable, structural only)",
+              "data-home-view" in _html647 and "home-row" in _html647)
+    else:
+        _harness647 = tmp / "html-home647-harness.js"
+        _harness647.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + "\n;const card647 = homePage(); homeView = 'list';"
+  + "JSON.stringify({card: card647, list: homePage()})"));
+""", encoding="utf-8")
+        _rn647 = subprocess.run([_node647, str(_harness647), str(_out647)],
+                                capture_output=True, text=True)
+        try:
+            _pages647 = json.loads(_rn647.stdout)
+        except ValueError:
+            _pages647 = {"card": "", "list": ""}
+        _card647, _list647 = _pages647["card"], _pages647["list"]
+        check("647 home defaults to cards with the switch above the groups",
+              _rn647.returncode == 0
+              and 'data-home-view="card" class="on" aria-pressed="true">カード</button>' in _card647
+              and 'data-home-view="list" class="" aria-pressed="false">リスト</button>' in _card647
+              and _card647.count('class="tile"') == 31
+              and 'class="home-row"' not in _card647
+              and _card647.index("home-switch") < _card647.index("要件（2件）"),
+              _rn647.stderr[-300:])
+        check("647 home list view is one row per item under the same group heads",
+              _list647.count('class="home-row"') == 28
+              and 'data-home-view="list" class="on" aria-pressed="true">リスト</button>' in _list647
+              and "要件（2件）" in _list647 and "テスト仕様（6件）" in _list647
+              and '<a class="home-row" href="#REQ-AUTH-001"><span class="badge approved">承認済み</span>'
+                  '<span class="rt">メールアドレスとパスワードでログインできる</span>'
+                  '<span class="rid">REQ-AUTH-001</span>' in _list647
+              and _list647.count('class="tile"') == 3)
+    shutil.rmtree(_c647)
+
+
+
+# 286. Layout figure placement (issue #650): the guide names
+# specs/yaml/assets/ as the place for layout figures, and validate
+# warns (display kind, not an error) when a figure sits elsewhere,
+# because older deployed tools only collect images from assets/.
+if True:
+    _guide650 = (SKILLS / "tora-author" / "references" / "writing-specification.md").read_text(encoding="utf-8")
+    check("650 guide names assets as the layout figure place",
+          "図のファイルは SVG で作って `specs/yaml/assets/` に置き" in _guide650
+          and "assets 以外の場所に置くと" in _guide650)
+    _c650 = tmp / "layout650"
+    shutil.copytree(EXAMPLE, _c650, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _r650 = run(VAL / "validate.py", _c650 / "specs")
+    check("650 figures under assets draw no placement warning",
+          _r650.returncode == 0 and "outside assets" not in (_r650.stdout + _r650.stderr))
+    _fig650 = _c650 / "specs" / "yaml" / "figures"
+    _fig650.mkdir()
+    shutil.copyfile(_c650 / "specs" / "yaml" / "assets" / "layout-login.svg",
+                    _fig650 / "layout-login.svg")
+    _scr650 = _c650 / "specs" / "yaml" / "specifications" / "frontend" / "auth" / "SCR-AUTH-001.yaml"
+    _scr650.write_text(_scr650.read_text(encoding="utf-8").replace(
+        "assets/layout-login.svg", "figures/layout-login.svg"), encoding="utf-8")
+    _r650 = run(VAL / "validate.py", _c650 / "specs")
+    check("650 figure outside assets warns as display, not error",
+          _r650.returncode == 0
+          and "WARN (display): SCR-AUTH-001: layout figure is outside assets" in _r650.stdout
+          and "specs/yaml/assets/" in _r650.stdout)
+    _scr650.write_text(_scr650.read_text(encoding="utf-8").replace(
+        "figures/layout-login.svg", "_project/assets/layout-login.svg"), encoding="utf-8")
+    shutil.copyfile(_fig650 / "layout-login.svg",
+                    _c650 / "specs" / "yaml" / "_project" / "assets" / "layout-login.svg")
+    _r650 = run(VAL / "validate.py", _c650 / "specs")
+    check("650 figure under _project/assets draws no placement warning",
+          _r650.returncode == 0 and "outside assets" not in (_r650.stdout + _r650.stderr))
+    shutil.rmtree(_c650)
 
 
 failed = [n for n, ok, _ in results if not ok]

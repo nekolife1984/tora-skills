@@ -151,6 +151,7 @@ TEMPLATE = '''
   .kv dd { margin:0; white-space:pre-wrap; }
   .diagram { overflow-x:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px; }
   .diagram svg { display:block; margin:0 auto; width:100%; max-width:760px; height:auto; }
+  .diagram svg.state-diagram { max-width:min(760px, var(--state-maxw, 760px)); }
   .figure-block { margin:0; }
   /* The enlarge control and the scroll hint are phone-width
      aids (#582); the PC layout stays as it was. */
@@ -167,11 +168,36 @@ TEMPLATE = '''
      phone-only control. */
   .figure-block:has(#graph) .diagram-zoom { display:block; }
   .figure-block.expanded #graph svg { min-width:max(900px, var(--graph-w, 900px)) !important; }
+  /* A wide or tall component diagram shrinks to the column
+     like the graph, so its enlarge control is not phone-only
+     either, and enlarged it draws at natural size with
+     scrolling instead of the state diagram's aspect cap (#643). */
+  .figure-block:has(svg.layered-diagram) .diagram-zoom { display:block; }
+  .figure-block.expanded:has(svg.layered-diagram) .diagram { overflow-x:auto; }
+  .figure-block.expanded .diagram svg.layered-diagram { min-width:var(--diagram-w, 0px); width:auto; max-width:none; max-height:none; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px; }
   .tile { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; text-decoration:none; color:var(--text); }
   .tile:hover { border-color:var(--accent); }
   .tile .t { font-weight:700; margin:5px 0; line-height:1.5; }
-  .tile .s { color:var(--muted); font-size:13px; line-height:1.6; }
+  /* The card summary is clamped to two lines (#647): the full
+     summary or description used to stretch long cards (and,
+     through the grid row, their neighbours). The item page
+     carries the full text; hovering shows it here too. */
+  .tile .s { color:var(--muted); font-size:13px; line-height:1.6; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  /* Home list view (#647): one row per item, for scanning many
+     items at once. The card/list choice is remembered in
+     localStorage like the theme and the menu. */
+  .home-switch { display:flex; gap:8px; margin:18px 0 2px; }
+  .home-switch button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:999px; padding:7px 16px; font-size:14px; cursor:pointer; }
+  .home-switch button.on { background:var(--ink); border-color:var(--ink); color:var(--card); font-weight:700; }
+  .home-list { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .home-row { display:flex; align-items:center; gap:10px; padding:10px 14px; text-decoration:none; color:var(--text); border-top:1px solid var(--border); }
+  .home-row:first-child { border-top:none; }
+  .home-row:hover { background:var(--hover); }
+  .home-row .badge { margin-right:0; flex:none; }
+  .home-row .rt { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .home-row .rid { color:var(--muted); font-size:12.5px; white-space:nowrap; font-family:ui-monospace,monospace; }
+  .home-row .rs { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1 1 auto; }
   #theme-toggle { margin-left:auto; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
   #menu-toggle { display:block; margin-left:8px; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
   nav.closed { display:none; }
@@ -189,6 +215,10 @@ TEMPLATE = '''
     h2.title{font-size:21px}
     section.section-target{margin-left:-10px; margin-right:-10px; padding:10px}
     .tile{padding:12px}
+    /* List rows (#647) wrap on a phone: badge, title and ID on
+       the first line, the summary below clamped to two lines. */
+    .home-row{flex-wrap:wrap; row-gap:3px; padding:10px 12px}
+    .home-row .rs{flex-basis:100%; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
     .kv{grid-template-columns:1fr; gap:2px 0}
     .kv dt{margin-top:10px; font-weight:600}
     .kv dt:first-child{margin-top:0}
@@ -200,6 +230,8 @@ TEMPLATE = '''
        of shrinking the lettering to the phone width. */
     .figure-block.expanded .diagram, .figure-block.expanded .figure-svg, .figure-block.expanded .figure-wrap{overflow-x:auto}
     .figure-block.expanded .diagram svg, .figure-block.expanded .figure-svg svg{width:100%; min-width:max(760px, var(--diagram-w, 0px)); max-width:none}
+    .figure-block.expanded .diagram svg.state-diagram{min-width:min(760px, var(--diagram-w, 0px));width:auto;max-height:90vh}
+    .figure-block.expanded .diagram svg.layered-diagram{min-width:var(--diagram-w, 0px);width:auto;max-width:none;max-height:none}
     .figure-block.expanded #graph svg{min-width:max(900px, var(--graph-w, 900px)) !important}
     .figure-block.expanded img.figure{width:760px; max-width:none}
     /* Explanation-heavy tables (#582) read one row at a time:
@@ -218,7 +250,13 @@ TEMPLATE = '''
   }
   @media print {
     @page { size:A4; margin:15mm; }
-    header, nav, #menu-toggle, #theme-toggle, .no-print, .page-toc, .section-anchor, .diagram-zoom, .table-scroll-hint { display:none !important; }
+    header, nav, #menu-toggle, #theme-toggle, .no-print, .page-toc, .section-anchor, .diagram-zoom, .table-scroll-hint, .home-switch { display:none !important; }
+    .home-row { break-inside:avoid; }
+    /* Paper has no hover or item-page jump, so the clamped
+       summaries print in full (#647). */
+    .tile .s { display:block; overflow:visible; }
+    .home-row .rt { white-space:normal; overflow:visible; text-overflow:clip; }
+    .home-row .rs { display:block; white-space:normal; overflow:visible; }
     body { background:#fff; }
     :root, :root[data-theme="dark"], :root:not([data-theme="light"]) { --bg:#fff; --card:#fff; --text:#222; --muted:#667; --border:#dde1e8; --hover:#eef1f6; --active:#fdeee2; --panel:#fff; --badge:#e8edf5; --ok-bg:#e2f3e5; --ok:#1c6b34; --warn-bg:#fdf3d8; --warn:#8a6d1a; --ng-bg:#f3e2e2; --ng:#8a2a2a; --ink:#1b2a4a; --g0:#1b2a4a; --g0-bg:#e8ecf4; --g1:#2c5f8a; --g1-bg:#e6f0f8; --g2:#7a5c2e; --g2-bg:#f7efdd; --g3:#6b4a8a; --g3-bg:#f0e8f8; --g4:#8a4a2c; --g4-bg:#f8ece6; --g5:#1c6b34; --g5-bg:#e2f3e5; color-scheme:light; }
     .layout { display:block; }
@@ -238,6 +276,8 @@ TEMPLATE = '''
     table.table-stack > tbody > tr > td::before { content:none; }
     table.table-stack > tbody > tr > td:empty { display:table-cell; }
     .figure-block.expanded .diagram svg, .figure-block.expanded .figure-svg svg { min-width:0; max-width:760px; }
+    .figure-block.expanded .diagram svg.layered-diagram { min-width:0; }
+    .diagram svg.state-diagram, .figure-block.expanded .diagram svg.state-diagram { width:auto; max-width:100%; max-height:245mm; }
     .figure-block.expanded #graph svg { min-width:0 !important; }
     .figure-block.expanded img.figure { width:auto; max-width:100%; }
     thead { display:table-header-group; }
@@ -268,6 +308,10 @@ document.getElementById("theme-toggle").addEventListener("click", () => {
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem("tora-theme", next); } catch (e) {}
 });
+// Home item list view (#647): cards by default, or one row per
+// item; remembered like the theme and the menu state.
+let homeView = "card";
+try { if (localStorage.getItem("tora-home-view") === "list") homeView = "list"; } catch (e) {}
 let printOpened = [];
 addEventListener("beforeprint", () => { printOpened = [...document.querySelectorAll("details:not([open])")]; printOpened.forEach(d => d.open = true); });
 addEventListener("afterprint", () => { printOpened.forEach(d => d.open = false); printOpened = []; });
@@ -725,13 +769,494 @@ function flowSvg(stages) {
   return figureBlock(`<div class="diagram"><svg viewBox="0 0 ${W} ${H}" width="${W}" style="--diagram-w:${W}px" role="img">${out}</svg></div>`);
 }
 
+function layeredSvg(nodes, edges, initial, longest) {
+  // Layered top-to-bottom layout for state diagrams (#642) and
+  // design component diagrams (#643): forward edges go down as
+  // solid lines, same-layer edges go sideways, and edges back
+  // to an earlier layer are dashed around the right side in
+  // separate lanes so lines and labels do not pile up the way
+  // the circular graphSvg layout made them. State diagrams
+  // layer by transitions from the initial state; component
+  // diagrams layer by the longest dependency chain, so a part
+  // used from several depths sits below all of its users and
+  // the dependent side reads from the top, foundations at the
+  // bottom, as in a usual architecture drawing.
+  const n = nodes.length;
+  if (!n) return "";
+  const bw = 150, bh = 46, colPitch = 272;
+  let rowPitch = 104;
+  const textW = t => [...String(t)].reduce(
+    (s, c) => s + (c.codePointAt(0) > 0x2e7f ? 11.5 : 6.5), 0);
+  const adj = Array.from({length: n}, () => []);
+  edges.forEach(e => { if (e.from !== e.to) adj[e.from].push(e.to); });
+  const layer = Array(n).fill(-1);
+  const order = Array(n).fill(0);
+  let seq = 0;
+  let roots;
+  if (initial >= 0) {
+    roots = [initial];
+  } else {
+    const indeg = Array(n).fill(0);
+    edges.forEach(e => { if (e.from !== e.to) indeg[e.to]++; });
+    roots = nodes.map((_, i) => i).filter(i => !indeg[i]);
+    if (!roots.length) roots = [0];
+  }
+  if (longest) {
+    // Longest-path layering over strongly connected components
+    // (#643): a dependency cycle shares one layer, so parts
+    // below the cycle stay below it instead of the cycle
+    // pushing them up. Relax component layers until every
+    // component sits below all of its users.
+    nodes.forEach((_, i) => { order[i] = i; });
+    const comp = Array(n).fill(-1);
+    let compCount = 0;
+    const index = Array(n).fill(-1), low = Array(n).fill(0);
+    const onStack = Array(n).fill(false), stack = [];
+    let counter = 0;
+    const strongconnect = v => {
+      index[v] = low[v] = counter++;
+      stack.push(v); onStack[v] = true;
+      adj[v].forEach(w => {
+        if (index[w] < 0) {
+          strongconnect(w);
+          low[v] = Math.min(low[v], low[w]);
+        } else if (onStack[w]) {
+          low[v] = Math.min(low[v], index[w]);
+        }
+      });
+      if (low[v] === index[v]) {
+        let w;
+        do {
+          w = stack.pop(); onStack[w] = false; comp[w] = compCount;
+        } while (w !== v);
+        compCount++;
+      }
+    };
+    nodes.forEach((_, i) => { if (index[i] < 0) strongconnect(i); });
+    const compLayer = Array(compCount).fill(0);
+    for (let pass = 0; pass < compCount; pass++) {
+      let moved = false;
+      edges.forEach(e => {
+        const cf = comp[e.from], ct = comp[e.to];
+        if (cf !== ct && compLayer[ct] < compLayer[cf] + 1) {
+          compLayer[ct] = compLayer[cf] + 1;
+          moved = true;
+        }
+      });
+      if (!moved) break;
+    }
+    nodes.forEach((_, i) => { layer[i] = compLayer[comp[i]]; });
+  } else {
+    const queue = [];
+    roots.forEach(r => {
+      if (layer[r] < 0) { layer[r] = 0; order[r] = seq++; queue.push(r); }
+    });
+    while (queue.length) {
+      const u = queue.shift();
+      adj[u].forEach(v => {
+        if (layer[v] < 0) { layer[v] = layer[u] + 1; order[v] = seq++; queue.push(v); }
+      });
+    }
+    // States the initial state cannot reach go in one final layer,
+    // in their declared order, instead of being dropped or hidden.
+    const maxReached = Math.max(...layer);
+    layer.forEach((l, i) => {
+      if (l < 0) { layer[i] = maxReached + 1; order[i] = seq++; }
+    });
+  }
+  const layerCount = Math.max(...layer) + 1;
+  const rows = Array.from({length: layerCount}, () => []);
+  nodes.forEach((_, i) => rows[layer[i]].push(i));
+  rows.forEach(row => row.sort((a, b) => order[a] - order[b]));
+  // Barycenter passes: order each layer by where its neighbours
+  // sit, so chains stay in one column instead of zig-zagging.
+  const col = Array(n).fill(0);
+  const setCols = () => rows.forEach(row => row.forEach((v, j) => { col[v] = j; }));
+  setCols();
+  const preds = Array.from({length: n}, () => []);
+  const succs = Array.from({length: n}, () => []);
+  edges.forEach(e => {
+    if (e.from !== e.to) { preds[e.to].push(e.from); succs[e.from].push(e.to); }
+  });
+  const bary = (v, nbrs) => {
+    const ns = nbrs[v].filter(u => layer[u] !== layer[v]);
+    return ns.length ? ns.reduce((s, u) => s + col[u], 0) / ns.length : col[v];
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    for (let l = 1; l < layerCount; l++) {
+      rows[l].sort((a, b) => bary(a, preds) - bary(b, preds) || order[a] - order[b]);
+      setCols();
+    }
+    for (let l = layerCount - 2; l >= 0; l--) {
+      rows[l].sort((a, b) => bary(a, succs) - bary(b, succs) || order[a] - order[b]);
+      setCols();
+    }
+  }
+  const maxCols = Math.max(...rows.map(r => r.length));
+  const kind = e => e.from === e.to ? "self"
+    : layer[e.to] < layer[e.from] ? "back"
+    : layer[e.to] === layer[e.from] ? "side" : "forward";
+  // Return routes travel through the gaps between layers; widen
+  // the pitch when many of them share one gap (#642).
+  const gapUse = {};
+  edges.forEach(e => {
+    if (kind(e) === "back") {
+      gapUse[layer[e.from]] = (gapUse[layer[e.from]] || 0) + 1;
+      gapUse[layer[e.to]] = (gapUse[layer[e.to]] || 0) + 1;
+    } else if (longest && kind(e) === "forward"
+        && layer[e.to] - layer[e.from] > 1) {
+      gapUse[layer[e.from]] = (gapUse[layer[e.from]] || 0) + 1;
+      gapUse[layer[e.to] - 1] = (gapUse[layer[e.to] - 1] || 0) + 1;
+    }
+  });
+  const maxGapUse = Math.max(0, ...Object.values(gapUse));
+  if (maxGapUse > 4) rowPitch = bh + 20 + maxGapUse * 10;
+  // Self loops bulge from the left side of their box, so they do
+  // not cross the forward line entering from above; the left
+  // padding grows so a long loop label is not cut off (#642).
+  const selfSeen = {};
+  const selfIndex = new Map();
+  edges.forEach(e => {
+    if (kind(e) === "self") {
+      selfIndex.set(e, selfSeen[e.from] = (selfSeen[e.from] || 0) + 1);
+    }
+  });
+  let leftPad = 16;
+  edges.forEach(e => {
+    if (kind(e) === "self") {
+      const grow = (selfIndex.get(e) - 1) * 26;
+      leftPad = Math.max(leftPad, 40 + grow - col[e.from] * colPitch,
+        60 + grow + textW(e.label || "") - col[e.from] * colPitch);
+    }
+  });
+  // Stacked self-loop labels above a first-layer box need room.
+  const maxSelfTop = Math.max(0, ...Object.entries(selfSeen)
+    .filter(([i]) => layer[i] === 0).map(([, c]) => c));
+  const topPad = 40 + Math.max(0, (maxSelfTop - 1) * 20);
+  const pos = nodes.map((_, i) => [
+    leftPad + col[i] * colPitch + bw / 2,
+    topPad + layer[i] * rowPitch + bh / 2]);
+  const gridRight = leftPad + (maxCols - 1) * colPitch + bw;
+  let H = topPad + (layerCount - 1) * rowPitch + bh + 24;
+  const labels = [];
+  const addLabel = (x, y, anchor, text) => {
+    if (text) labels.push({x, y, anchor, text, w: textW(text)});
+  };
+  let defs = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e8762d"/></marker></defs>`;
+  let lines = "";
+  // Sampled points along every drawn line, so label placement
+  // can steer text away from lines as well as boxes (#642).
+  const linePts = [];
+  const segPts = (a, b) => {
+    for (let t = 0; t <= 24; t++) {
+      linePts.push([a[0] + (b[0] - a[0]) * t / 24, a[1] + (b[1] - a[1]) * t / 24]);
+    }
+  };
+  const quadPts = (a, c, b) => {
+    for (let t = 0; t <= 24; t++) {
+      const u = t / 24;
+      linePts.push([(1 - u) ** 2 * a[0] + 2 * (1 - u) * u * c[0] + u ** 2 * b[0],
+        (1 - u) ** 2 * a[1] + 2 * (1 - u) * u * c[1] + u ** 2 * b[1]]);
+    }
+  };
+  const cubicPts = (a, c1, c2, b) => {
+    for (let t = 0; t <= 24; t++) {
+      const u = t / 24;
+      linePts.push([(1 - u) ** 3 * a[0] + 3 * (1 - u) ** 2 * u * c1[0]
+          + 3 * (1 - u) * u ** 2 * c2[0] + u ** 3 * b[0],
+        (1 - u) ** 3 * a[1] + 3 * (1 - u) ** 2 * u * c1[1]
+          + 3 * (1 - u) * u ** 2 * c2[1] + u ** 3 * b[1]]);
+    }
+  };
+  // Connection slots along each box's top and bottom edges, so
+  // parallel and return edges land at distinct points (#596).
+  const bottomSlots = Array.from({length: n}, () => []);
+  const topSlots = Array.from({length: n}, () => []);
+  edges.forEach(e => {
+    if (kind(e) === "forward") {
+      bottomSlots[e.from].push(e);
+      topSlots[e.to].push(e);
+    } else if (kind(e) === "back") {
+      bottomSlots[e.from].push(e);
+      bottomSlots[e.to].push(e);
+    }
+  });
+  const slotOff = (slots, e) => {
+    const k = slots.length;
+    const j = slots.indexOf(e);
+    const step = k > 1 ? Math.min(18, 126 / (k - 1)) : 18;
+    return (j - (k - 1) / 2) * step;
+  };
+  // Back edges take lanes on the right, longest span outermost,
+  // and travel through the gaps between layers (out of the
+  // source's bottom, into the target's bottom) so the dashed
+  // line never passes behind another box.
+  const backEdges = edges.filter(e => kind(e) === "back");
+  // Component diagrams also route layer-skipping dependencies
+  // around the right in solid lanes (#643): a fixed bend would
+  // pass behind the parts in the layers between.
+  const skipEdges = longest
+    ? edges.filter(e => kind(e) === "forward"
+        && layer[e.to] - layer[e.from] > 1)
+    : [];
+  const laneEdges = [...backEdges, ...skipEdges];
+  const laneOf = new Map();
+  [...laneEdges]
+    .sort((a, b) => Math.abs(layer[b.from] - layer[b.to])
+      - Math.abs(layer[a.from] - layer[a.to]))
+    .forEach((e, rank) => laneOf.set(e, laneEdges.length - 1 - rank));
+  const laneX = lane => gridRight + 42 + lane * 38;
+  const gapSeen = {};
+  const gapY = (e, l) => {
+    const slot = gapSeen[l] = (gapSeen[l] || 0) + 1;
+    return topPad + l * rowPitch + bh + 10 + (slot - 1) * 10;
+  };
+  const backRoute = new Map();
+  backEdges.forEach(e => {
+    backRoute.set(e, {gy1: gapY(e, layer[e.from]), gy2: gapY(e, layer[e.to])});
+  });
+  const skipRoute = new Map();
+  skipEdges.forEach(e => {
+    skipRoute.set(e, {gy1: gapY(e, layer[e.from]),
+      gy2: gapY(e, layer[e.to] - 1)});
+  });
+  // Same-layer edges count both directions together, so a
+  // there-and-back pair draws as two lines, not one (#642).
+  const sideKey = e => Math.min(e.from, e.to) + "-" + Math.max(e.from, e.to);
+  const sideCount = {}, sideSeen = {};
+  edges.forEach(e => {
+    if (kind(e) === "side") sideCount[sideKey(e)] = (sideCount[sideKey(e)] || 0) + 1;
+  });
+  // Same-layer endpoints are assigned per box side, so edges
+  // converging from different states do not share an arrowhead.
+  const sideSlots = {};
+  edges.forEach(e => {
+    if (kind(e) !== "side") return;
+    const dir = col[e.to] > col[e.from] ? 1 : -1;
+    const fromKey = e.from + (dir > 0 ? "R" : "L");
+    const toKey = e.to + (dir > 0 ? "L" : "R");
+    (sideSlots[fromKey] ||= []).push([e, "from"]);
+    (sideSlots[toKey] ||= []).push([e, "to"]);
+  });
+  const sideEndOff = new Map();
+  Object.values(sideSlots).forEach(list => {
+    const k = list.length;
+    const step = k > 1 ? Math.min(16, 26 / (k - 1)) : 0;
+    list.forEach(([e, role], j) => {
+      if (!sideEndOff.has(e)) sideEndOff.set(e, {});
+      sideEndOff.get(e)[role] = (j - (k - 1) / 2) * step;
+    });
+  });
+  const pairCountF = {}, pairSeenF = {};
+  edges.forEach(e => {
+    if (kind(e) === "forward") {
+      const key = e.from + ">" + e.to;
+      pairCountF[key] = (pairCountF[key] || 0) + 1;
+    }
+  });
+  const pairLabelOff = e => {
+    const key = e.from + ">" + e.to;
+    const j = pairSeenF[key] = (pairSeenF[key] || 0) + 1;
+    return (j - 1 - (pairCountF[key] - 1) / 2) * 20;
+  };
+  const pairMaxSx = {};
+  edges.forEach(e => {
+    if (kind(e) === "forward") {
+      const key = e.from + ">" + e.to;
+      const sx = Math.max(pos[e.from][0] + slotOff(bottomSlots[e.from], e),
+        pos[e.to][0] + slotOff(topSlots[e.to], e));
+      pairMaxSx[key] = Math.max(pairMaxSx[key] ?? -Infinity, sx);
+    }
+  });
+  edges.forEach(e => {
+    const [x1, y1] = pos[e.from], [x2, y2] = pos[e.to];
+    const k = kind(e);
+    if (k === "self") {
+      const grow = (selfIndex.get(e) - 1) * 26;
+      const lx = x1 - bw / 2;
+      // Endpoints spread over the straight part of the left
+      // edge however many loops there are (#642).
+      const loopCount = selfSeen[e.from];
+      const spread = loopCount > 1
+        ? (selfIndex.get(e) - 1) * 12 / (loopCount - 1) : 0;
+      const startY = loopCount > 1 ? y1 + 13 - spread : y1 + 11;
+      const endY = loopCount > 1 ? y1 - 13 + spread : y1 - 11;
+      lines += `<path d="M ${lx} ${startY} C ${lx - 46 - grow} ${y1 + 32}, ${lx - 46 - grow} ${y1 - 32}, ${lx - 3} ${endY}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+      cubicPts([lx, startY], [lx - 46 - grow, y1 + 32],
+        [lx - 46 - grow, y1 - 32], [lx - 3, endY]);
+      // Right-aligned left of the loop, so the text stays clear
+      // of the forward lines entering the box from above.
+      addLabel(lx - 52 - grow, y1 - bh / 2 - 12 - (selfIndex.get(e) - 1) * 20,
+        "end", e.label);
+      return;
+    }
+    if (k === "back") {
+      const xb = laneX(laneOf.get(e));
+      const {gy1, gy2} = backRoute.get(e);
+      const sx = x1 + slotOff(bottomSlots[e.from], e), sy = y1 + bh / 2;
+      const tx = x2 + slotOff(bottomSlots[e.to], e), ty = y2 + bh / 2 - 2;
+      lines += `<path d="M ${sx} ${sy} L ${sx} ${gy1 - 10} Q ${sx} ${gy1} ${sx + 10} ${gy1} L ${xb - 10} ${gy1} Q ${xb} ${gy1} ${xb} ${gy1 - 10} L ${xb} ${gy2 + 10} Q ${xb} ${gy2} ${xb - 10} ${gy2} L ${tx + 10} ${gy2} Q ${tx} ${gy2} ${tx} ${gy2 - 10} L ${tx} ${ty}" fill="none" stroke="#e8762d" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr)"/>`;
+      segPts([sx, sy], [sx, gy1]); segPts([sx, gy1], [xb, gy1]);
+      segPts([xb, gy1], [xb, gy2]); segPts([xb, gy2], [tx, gy2]);
+      segPts([tx, gy2], [tx, ty]);
+      addLabel(xb + 8, (gy1 + gy2) / 2 + 4, "start", e.label);
+      H = Math.max(H, gy1 + 16);
+      return;
+    }
+    if (k === "side") {
+      const count = sideCount[sideKey(e)];
+      const j = sideSeen[sideKey(e)] = (sideSeen[sideKey(e)] || 0) + 1;
+      const off = (j - 1 - (count - 1) / 2) * 22;
+      const dir = x2 > x1 ? 1 : -1;
+      const sx = x1 + dir * bw / 2, ex = x2 - dir * bw / 2;
+      // Endpoints stay on the box side however many parallel
+      // edges there are; the path bends apart instead (#642).
+      const sySide = y1 + sideEndOff.get(e).from;
+      const eySide = y2 + sideEndOff.get(e).to;
+      if (Math.abs(col[e.to] - col[e.from]) > 1) {
+        // Hop over the boxes in between instead of crossing them.
+        const top = y1 - bh / 2 - 58 - off;
+        lines += `<path d="M ${sx} ${sySide} C ${sx + dir * 40} ${top}, ${ex - dir * 40} ${top}, ${ex} ${eySide}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+        cubicPts([sx, sySide], [sx + dir * 40, top],
+          [ex - dir * 40, top], [ex, eySide]);
+        // A quarter of the way along, so the label sits over a
+        // gap instead of the box being hopped over.
+        addLabel(sx + (ex - sx) / 4, top - 2, "middle", e.label);
+      } else if (count > 2) {
+        lines += `<path d="M ${sx} ${sySide} Q ${(sx + ex) / 2} ${y1 + off * 1.7} ${ex} ${eySide}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+        quadPts([sx, sySide], [(sx + ex) / 2, y1 + off * 1.7], [ex, eySide]);
+        const curveMidY = (sySide + 2 * (y1 + off * 1.7) + eySide) / 4;
+        addLabel((sx + ex) / 2, curveMidY + (off <= 0 ? -10 : 18), "middle", e.label);
+      } else {
+        lines += `<line x1="${sx}" y1="${sySide}" x2="${ex}" y2="${eySide}" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+        segPts([sx, sySide], [ex, eySide]);
+        addLabel((sx + ex) / 2, y1 + off + (off <= 0 ? -8 : 16), "middle", e.label);
+      }
+      return;
+    }
+    // Forward edge, one or more layers down.
+    const sx = x1 + slotOff(bottomSlots[e.from], e), sy = y1 + bh / 2;
+    const ex = x2 + slotOff(topSlots[e.to], e), ey = y2 - bh / 2;
+    if (skipRoute.has(e)) {
+      const xb = laneX(laneOf.get(e));
+      const {gy1, gy2} = skipRoute.get(e);
+      lines += `<path d="M ${sx} ${sy} L ${sx} ${gy1 - 10} Q ${sx} ${gy1} ${sx + 10} ${gy1} L ${xb - 10} ${gy1} Q ${xb} ${gy1} ${xb} ${gy1 + 10} L ${xb} ${gy2 - 10} Q ${xb} ${gy2} ${xb - 10} ${gy2} L ${ex + 10} ${gy2} Q ${ex} ${gy2} ${ex} ${gy2 + 10} L ${ex} ${ey}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+      segPts([sx, sy], [sx, gy1]); segPts([sx, gy1], [xb, gy1]);
+      segPts([xb, gy1], [xb, gy2]); segPts([xb, gy2], [ex, gy2]);
+      segPts([ex, gy2], [ex, ey]);
+      addLabel(xb + 8, (gy1 + gy2) / 2 + 4, "start", e.label);
+      return;
+    }
+    const skip = layer[e.to] - layer[e.from] > 1;
+    // A skipping edge bulges far enough to clear the boxes in
+    // the layers between (the curve reaches three quarters of
+    // the bend), instead of passing behind them (#643).
+    const bend = skip ? (x2 >= x1 ? 150 : -150) : 0;
+    lines += `<path d="M ${sx} ${sy} C ${sx + bend} ${sy + (ey - sy) / 3}, ${ex + bend} ${ey - (ey - sy) / 3}, ${ex} ${ey}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+    cubicPts([sx, sy], [sx + bend, sy + (ey - sy) / 3],
+      [ex + bend, ey - (ey - sy) / 3], [ex, ey]);
+    if (col[e.from] === col[e.to] && !skip) {
+      // Beside the rightmost of the parallel lines, so the text
+      // does not cross a neighbouring line (#642).
+      addLabel(pairMaxSx[e.from + ">" + e.to] + 10, (sy + ey) / 2 + 12
+        + pairLabelOff(e), "start", e.label);
+    } else if (skip) {
+      // Just outside the bulge, so the text does not sit on the
+      // curve itself (#643).
+      const apex = (sx + ex) / 2 + bend * 0.75;
+      addLabel(apex + (bend > 0 ? 10 : -10), (sy + ey) / 2 + 4,
+        bend > 0 ? "start" : "end", e.label);
+    } else {
+      addLabel((sx + ex) / 2, (sy + ey) / 2 + 22, "middle", e.label);
+    }
+  });
+  // Nudge labels apart where their boxes would overlap: sort by
+  // height and push the lower one down until it clears.
+  const labelBox = l => {
+    const x0 = l.anchor === "start" ? l.x : l.anchor === "end" ? l.x - l.w : l.x - l.w / 2;
+    return [x0, x0 + l.w];
+  };
+  const labelScore = (l, y) => {
+    const [lx0, lx1] = labelBox(l);
+    let score = 0;
+    for (const [px, py] of linePts) {
+      if (lx0 - 2 < px && px < lx1 + 2 && y - 11 < py && py < y + 3) score += 10;
+    }
+    pos.forEach(([bx, by]) => {
+      if (by - 19 < y && y < by + 21 && lx0 < bx + 69 && lx1 > bx - 69) score += 50;
+    });
+    labels.forEach(o => {
+      if (o === l) return;
+      const [ox0, ox1] = labelBox(o);
+      if (lx0 < ox1 && ox0 < lx1 && Math.abs(y - o.y) < 19) score += 30;
+    });
+    return score;
+  };
+  for (let round = 0; round < 3; round++) {
+    labels.forEach(l => {
+      let bestY = l.y, best = labelScore(l, l.y);
+      for (const dy of [-8, 8, -16, 16, -24, 24, -32, 32, -44, 44]) {
+        const y = l.y + dy;
+        if (y < 14) continue;
+        const s = labelScore(l, y) + Math.abs(dy) / 16;
+        if (s < best) { best = s; bestY = y; }
+      }
+      l.y = bestY;
+    });
+  }
+  labels.forEach(l => { H = Math.max(H, l.y + 14); });
+  let W = gridRight + 16;
+  if (laneEdges.length) W = Math.max(W, laneX(laneEdges.length - 1) + 24);
+  labels.forEach(l => {
+    const [, x1] = labelBox(l);
+    W = Math.max(W, x1 + 14);
+  });
+  linePts.forEach(([px]) => { W = Math.max(W, px + 14); });
+  const labelSvg = labels.map(l =>
+    `<text x="${l.x}" y="${l.y}" text-anchor="${l.anchor}" font-size="11.5" fill="var(--muted)" stroke="var(--panel)" stroke-width="3.5" style="paint-order:stroke">${esc(l.text)}</text>`).join("");
+  const boxes = nodes.map((label, i) => {
+    const [x, y] = pos[i];
+    const name = String(label);
+    const lines2 = name.length > 13 ? [name.slice(0, 13), name.slice(13, 26)] : [name];
+    const text = lines2.map((t, j) =>
+      `<text x="${x}" y="${y + (j - (lines2.length - 1) / 2) * 16 + 5}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">${esc(t)}</text>`).join("");
+    return `<g><title>${esc(name)}</title><rect x="${x - bw / 2}" y="${y - bh / 2}" width="${bw}" height="${bh}" rx="10" fill="var(--card)" stroke="var(--ink)" stroke-width="1.6"/>${text}</g>`;
+  }).join("");
+  // A tall, narrow diagram must not be stretched to the column
+  // width: cap its display width by aspect so the height stays
+  // within the viewport (and one printed page) (#642).
+  // A long label can extend past the left edge; widen the
+  // viewBox on that side too instead of cutting it (#642).
+  let minX = 0, minY = 0;
+  labels.forEach(l => {
+    minX = Math.min(minX, labelBox(l)[0] - 8);
+    minY = Math.min(minY, l.y - 14);
+  });
+  linePts.forEach(([px, py]) => {
+    minX = Math.min(minX, px - 4);
+    minY = Math.min(minY, py - 4);
+  });
+  const totalW = W - minX, totalH = H - minY;
+  const maxw = (totalW / totalH * 78).toFixed(1);
+  return figureBlock(`<div class="diagram"><svg class="state-diagram${longest ? " layered-diagram" : ""}" viewBox="${minX} ${minY} ${totalW} ${totalH}" width="${totalW}" style="--diagram-w:${totalW}px;--state-maxw:${maxw}vh" role="img">${defs}${lines}${boxes}${labelSvg}</svg></div>`);
+}
+
+function stateSvg(nodes, edges, initial) {
+  return layeredSvg(nodes, edges, initial, false);
+}
+
+function componentSvg(nodes, edges) {
+  return layeredSvg(nodes, edges, -1, true);
+}
+
 function diagramFor(item) {
   const t = prefix(item.id);
   if (t === "STATE" && Array.isArray(item.states) && item.states.length) {
     const idx = Object.fromEntries(item.states.map((s, i) => [s, i]));
     const edges = (item.transitions || []).filter(tr => tr.from in idx && tr.to in idx)
       .map(tr => ({from: idx[tr.from], to: idx[tr.to], label: tr.trigger || ""}));
-    return graphSvg(item.states.map(s => s === item.initial_state ? s + "（初期）" : s), edges);
+    return stateSvg(item.states.map(s => s === item.initial_state ? s + "（初期）" : s),
+      edges, item.states.indexOf(item.initial_state));
   }
   if (t === "SCR" && Array.isArray(item.transitions) && item.transitions.length) {
     const nodes = [item.title, ...new Set(item.transitions.map(tr => tr.to))];
@@ -744,7 +1269,7 @@ function diagramFor(item) {
     const names = item.components.map(c => c.name);
     const edges = item.components.flatMap((c, i) => (c.depends_on || [])
       .filter(d => names.includes(d)).map(d => ({from: i, to: names.indexOf(d), label: "依存"})));
-    return graphSvg(names, edges);
+    return componentSvg(names, edges);
   }
   if (t === "IF" && Array.isArray(item.participants) && item.participants.length >= 2) {
     const names = item.participants.map(p => p.system + (p.role ? `（${p.role}）` : ""));
@@ -1218,11 +1743,26 @@ function homePage() {
   }
   const groups = {};
   for (const i of items) (groups[prefix(i.id)] ||= []).push(i);
+  // Card/list switch (#647) above the type groups. Search and
+  // the status filter narrow the menu only, so the home list
+  // always shows every item in either view.
+  if (items.length) {
+    h += `<div class="home-switch" role="group" aria-label="一覧の表示切替">`
+      + [["card", "カード"], ["list", "リスト"]].map(([v, label]) =>
+          `<button type="button" data-home-view="${v}" class="${homeView === v ? "on" : ""}" aria-pressed="${homeView === v}">${label}</button>`).join("")
+      + `</div>`;
+  }
   for (const t of TYPE_ORDER) {
     if (!groups[t]) continue;
     const list = groups[t].slice().sort((a, b) => a.id.localeCompare(b.id));
-    h += `<section><h3 style="border-left:4px solid var(--accent);padding-left:9px">${esc(TYPE_LABEL[t])}（${list.length}件）</h3><div class="grid">`;
-    h += list.map(i => `<a class="tile" href="#${esc(i.id)}"><span class="badge ${esc(i.status || "")}">${esc(statusJa(i.status))}</span><div class="t">${esc(itemName(i))}</div><div class="s">${esc(i.summary || i.description || "")}</div></a>`).join("");
+    const head = `<section><h3 style="border-left:4px solid var(--accent);padding-left:9px">${esc(TYPE_LABEL[t])}（${list.length}件）</h3>`;
+    if (homeView === "list") {
+      h += head + `<div class="home-list">`;
+      h += list.map(i => `<a class="home-row" href="#${esc(i.id)}"><span class="badge ${esc(i.status || "")}">${esc(statusJa(i.status))}</span><span class="rt">${esc(itemTitle(i) || i.id)}</span><span class="rid">${esc(i.id)}</span><span class="rs" title="${esc(i.summary || i.description || "")}">${esc(i.summary || i.description || "")}</span></a>`).join("");
+    } else {
+      h += head + `<div class="grid">`;
+      h += list.map(i => `<a class="tile" href="#${esc(i.id)}"><span class="badge ${esc(i.status || "")}">${esc(statusJa(i.status))}</span><div class="t">${esc(itemName(i))}</div><div class="s" title="${esc(i.summary || i.description || "")}">${esc(i.summary || i.description || "")}</div></a>`).join("");
+    }
     h += `</div></section>`;
   }
   return h;
@@ -1382,12 +1922,25 @@ function digestPage() {
     : `<p class="body">未決事項はありません。</p>`;
   h += `</section>`;
   // 承認後に変わった項目: approved items whose meaning no longer
-  // matches the approved_hash recorded at approval (#560).
+  // matches the approved_hash recorded at approval (#560). Grouped
+  // by type in menu order (#646) so the per-type counts are visible
+  // at a glance; the grouping is shown even for a single type, so
+  // the layout does not change shape as items are added or cleared.
   h += `<section><h3>⚠ 承認後に変わった項目（${changed.length}件）</h3>`;
-  h += changed.length
-    ? `<p class="body">承認時に記録したハッシュ（approved_hash）と現在の内容が食い違う項目です。承認済みの変更提案の差分どおりの反映であれば、反映後の仕様レビューで範囲内と確認してから、承認者と承認日を更新し、再承認なしで記録し直し、緊急修正の追いつかせであれば事後承認を得てから承認者と承認日を更新して記録し直し、そうでなければ変更提案を更新する（まだ何も反映していないか、反映した分を戻した場合に限る）か、追加の差分は別の変更提案として承認を得るか、超過分を取り消してから記録し直してください。</p><ul>`
-        + changed.map(i => `<li>${itemLink(i)}</li>`).join("") + "</ul>"
-    : `<p class="body">承認後に変わった項目はありません。</p>`;
+  if (changed.length) {
+    h += `<p class="body">承認時に記録したハッシュ（approved_hash）と現在の内容が食い違う項目です。承認済みの変更提案の差分どおりの反映であれば、反映後の仕様レビューで範囲内と確認してから、承認者と承認日を更新し、再承認なしで記録し直し、緊急修正の追いつかせであれば事後承認を得てから承認者と承認日を更新して記録し直し、そうでなければ変更提案を更新する（まだ何も反映していないか、反映した分を戻した場合に限る）か、追加の差分は別の変更提案として承認を得るか、超過分を取り消してから記録し直してください。</p>`;
+    const changedGroups = {};
+    for (const i of changed) (changedGroups[prefix(i.id)] ||= []).push(i);
+    const changedTypes = [...TYPE_ORDER.filter(t => changedGroups[t]),
+      ...Object.keys(changedGroups).filter(t => !TYPE_LABEL[t]).sort()];
+    for (const t of changedTypes) {
+      const list = changedGroups[t];
+      h += `<h4>${esc(TYPE_LABEL[t] || t)}（${list.length}件）</h4><ul>`
+        + list.map(i => `<li>${itemLink(i)}</li>`).join("") + "</ul>";
+    }
+  } else {
+    h += `<p class="body">承認後に変わった項目はありません。</p>`;
+  }
   h += `</section>`;
   // 承認対象と影響範囲: downstream, suspect flags and coverage
   // gaps, all judged from links and fields in the source.
@@ -1789,6 +2342,18 @@ function route() {
     : changeParts !== null ? (changeStem === undefined ? changesPage() : changePage(changeStem))
     : regParts !== null ? registryPage(regName, regEntry, regOrdinal)
     : byId[itemId] ? itemPage(byId[itemId], sectionKey) : homePage());
+  document.querySelectorAll("[data-home-view]").forEach(b => b.addEventListener("click", () => {
+    if (homeView === b.dataset.homeView) return;
+    homeView = b.dataset.homeView;
+    try { localStorage.setItem("tora-home-view", homeView); } catch (e) {}
+    const y = window.scrollY || 0;
+    route();
+    window.scrollTo(0, y);
+    // The re-render replaced the button that had focus; put
+    // keyboard focus back on the selected view button (#647).
+    const sel = document.querySelector(`[data-home-view="${homeView}"]`);
+    if (sel) sel.focus();
+  }));
   const gapOnly = document.getElementById("gap-only");
   if (gapOnly) gapOnly.addEventListener("change", () => {
     document.querySelectorAll("tr[data-gap]").forEach(tr => {
