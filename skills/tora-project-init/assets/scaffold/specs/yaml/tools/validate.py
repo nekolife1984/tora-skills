@@ -139,6 +139,25 @@ if proj_file.exists():
                 if "reason" in entry and not isinstance(entry["reason"], str):
                     errors.append(f"project.yaml: applicability[{i}] reason must be a string")
 
+# review_policy: how strict review is, decided from who uses the
+# system (#676). Optional; unset projects keep working and checkup
+# guides the decision instead of validate failing them.
+REVIEW_AUDIENCES = ("personal", "limited", "public")
+if proj_file.exists():
+    try:
+        proj = load_yaml(proj_file) or {}
+    except Exception:
+        proj = {}
+    if isinstance(proj, dict) and proj.get("review_policy") is not None:
+        _rp = proj.get("review_policy")
+        if not isinstance(_rp, dict):
+            errors.append("project.yaml: review_policy must be a mapping with audience")
+        else:
+            if _rp.get("audience") not in REVIEW_AUDIENCES:
+                errors.append(f"project.yaml: review_policy audience {_rp.get('audience')!r} must be one of {list(REVIEW_AUDIENCES)}")
+            if "reason" in _rp and not isinstance(_rp["reason"], str):
+                errors.append("project.yaml: review_policy reason must be a string")
+
 # reading_start: the optional purpose-based entry links shown at the
 # top of the generated index and the browsing HTML home (#583). The
 # project picks a few by hand; a target that does not exist would

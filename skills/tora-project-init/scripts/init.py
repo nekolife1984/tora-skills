@@ -64,6 +64,13 @@ applicability:
   - { type: DEC, decision: apply }
   - { type: TEST, decision: apply }
   - { type: POL, decision: apply }
+# review_policy: 利用者範囲でレビューの強度を切り替える判断を記録する。
+# audience は personal（ローカル・個人向け）/ limited（社内・限定利用）/
+# public（不特定多数向け）。開始時の聞き取りで利用者範囲と一緒に決める。
+# 未設定でも動くが、checkup が設定を案内する。
+# review_policy:
+#   audience: limited
+#   reason: <その利用者範囲とした理由>
 # reading_start: 目的別の読み始め（任意、最大5件）。生成目次と閲覧HTMLの
 # トップに、目的（label）から項目（target のID）への入口リンクとして出る。
 # 初めて読む人が入口で迷わないよう、必要なプロジェクトだけ指定する。

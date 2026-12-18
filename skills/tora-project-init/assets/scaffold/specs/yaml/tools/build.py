@@ -314,7 +314,7 @@ FIELD_LABELS = {
     "layout": "レイアウト", "link_type": "リンク種別", "link_types": "リンク種別", "links": "リンク", "logs": "ログ",
     "meaning": "意味", "openapi_ref": "OpenAPI参照先", "out_of_scope": "対象外", "overview_image": "概要画像",
     "parameters": "パラメータ", "profile": "プロファイル", "project": "プロジェクト", "purpose": "目的", "reason": "理由",
-    "reason_kind": "理由の種別", "reuse": "再利用", "severity": "重要度", "statuses": "状態の語彙", "systems": "システム",
+    "reason_kind": "理由の種別", "reuse": "再利用", "review_policy": "レビュー方針", "audience": "利用者範囲", "severity": "重要度", "statuses": "状態の語彙", "systems": "システム",
     "tables": "テーブル", "term": "用語", "terms": "用語", "test_command": "テストコマンド", "tokens": "トークン",
     "types": "種別", "unchanged": "変えないもの", "upstream": "上位", "valid_to": "終了日",
 }
@@ -337,6 +337,7 @@ VALUE_LABELS = {
              "api_key": "APIキー", "oauth2": "OAuth 2.0", "session": "セッション"},
     "profile": {"web": "Web構成（web）", "generic": "汎用構成（generic）"},
     "reuse": {"forbidden": "再利用しない", "allowed": "再利用できる"},
+    "audience": {"personal": "ローカル・個人向け", "limited": "社内・限定利用", "public": "不特定多数向け"},
 }
 # Item type codes as display names (#600), mirroring the viewing
 # HTML: the code stays, in parentheses, because it is part of
@@ -2208,6 +2209,25 @@ def _write_generated_project(items_dir) -> None:
             for _e in _app_rows:
                 _reason = str(_e.get("reason") or "").replace("|", "\\|").replace("\n", " ")
                 lines.append(f"| {type_code_label(_e['type'])} | {_APP_DECISION_LABELS.get(str(_e.get('decision')), _e.get('decision') or '')} | {_reason} |")
+            lines.append("")
+        _rp = _proj.get("review_policy")
+        if isinstance(_rp, dict) and _rp.get("audience"):
+            # Review strictness follows who uses the system (#676):
+            # the same finding is mandatory or a proposal depending
+            # on this recorded audience.
+            _RP_NOTES = {
+                "personal": "通常利用で起こる問題だけを必須とし、セキュリティ・異常系は自分のデータが壊れるものを重く見る。",
+                "limited": "権限とデータの取り違えを重く見る。",
+                "public": "個人情報・課金・公開範囲・悪用されうる入力は、意図的に作る攻撃でも必須として見る。",
+            }
+            lines += ["## レビュー方針", "",
+                      f"- 利用者範囲: {vlabel('audience', _rp['audience'])}（{_rp['audience']}）"]
+            _rp_note = _RP_NOTES.get(str(_rp["audience"]))
+            if _rp_note:
+                lines.append(f"- 判定の目安: {_rp_note}")
+            lines.append("- 例外: 個人情報・認証情報・金銭・法規制に関わる指摘は、方針を理由に水準を下げない。")
+            if isinstance(_rp.get("reason"), str) and _rp["reason"]:
+                lines.append(f"- 理由: {_rp['reason']}")
             lines.append("")
         (proj_dir / "project.md").write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
         written += 1

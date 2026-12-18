@@ -257,6 +257,24 @@ else:
                       if decisions.get(c, {}).get("decision") not in ("apply", "skip")]
     lines += _table_or_empty(["種別", "コード", "現在の項目数"], undecided_rows)
 
+lines += ["## レビュー方針", "",
+          "（利用者範囲でレビューの強度を切り替える判断を project.yaml の review_policy に記録する。個人向けは通常利用で起こる問題だけ、限定利用は権限とデータの取り違えを重く、不特定多数向けは個人情報・課金・公開範囲・悪用されうる入力を意図的に作る攻撃でも必須として見る。個人情報・認証情報・金銭・法規制に関わる指摘は、方針を理由に水準を下げない。公開開始・課金開始・個人情報の取扱開始で方針を上げ、影響範囲を見直す）", ""]
+REVIEW_AUDIENCE_JA = {"personal": "ローカル・個人向け", "limited": "社内・限定利用", "public": "不特定多数向け"}
+if _proj_problem:
+    lines += [f"（{_proj_problem}ため、レビュー方針を確認できない）", ""]
+else:
+    _rp = (_proj or {}).get("review_policy")
+    if _rp is None:
+        lines += ["（レビュー方針は未設定です。利用者範囲を決めて project.yaml の review_policy に記録すると、レビュー指摘の必須・提案の判定を方針に照らして行えるようになります。未設定の間は、方針を根拠に指摘を見送らないでください）", ""]
+    elif not isinstance(_rp, dict) or not isinstance(_rp.get("audience"), str) or _rp.get("audience") not in REVIEW_AUDIENCE_JA:
+        lines += ["（review_policy の形式が不正です。形式は検証で確認できます）", ""]
+    else:
+        _rp_reason = _rp.get("reason") if isinstance(_rp.get("reason"), str) else ""
+        lines += [f"- 利用者範囲: {REVIEW_AUDIENCE_JA[_rp['audience']]}（{_rp['audience']}）"]
+        if _rp_reason:
+            lines += [f"- 理由: {_rp_reason}"]
+        lines += [""]
+
 lines += ["## 長く止まっている項目", ""]
 stale_rows = []
 for k in sorted(items):

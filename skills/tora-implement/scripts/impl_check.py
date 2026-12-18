@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Check implementation traceability: approved spec items vs code references.
-Usage: python3 impl_check.py <specs_folder> <code_dir> [--domain DOMAIN] [ITEM_ID ...]
+Usage: python3 impl_check.py <specs_folder> <code_dir> [--domain DOMAIN] [--autonomous] [ITEM_ID ...]
 Rules:
-  - Scoped items that are not 'approved' are BLOCKED (never implement unapproved specs).
+  - Scoped items with unresolved open_questions are always BLOCKED.
+  - Scoped items that are not 'approved' are BLOCKED unless --autonomous is
+    given for declared draft/review items, which are checked as approval pending.
   - Implementation targets (specification/flow/screen/interface/data/design/permission/state/job) must be
     referenced by ID somewhere under <code_dir>.
   - Test items (test) must also be referenced by ID under <code_dir>.
-  - Names defined by approved design items (classes, functions) and physical
+  - Names defined by eligible design items (classes, functions) and physical
     data items (table, columns) must appear verbatim under <code_dir>.
   - Files under the specs folder never count as evidence, and an ID only
     counts as a whole token (SPEC-AUTH-001 does not match SPEC-AUTH-0011).
@@ -43,7 +45,7 @@ def parse_args(argv):
             continue
         else:
             args.append(arg)
-    return args, domain
+    return args, domain, "--autonomous" in argv
 
 
 def load_items(specs):
@@ -105,8 +107,9 @@ def _name_hit(name, txt):
     return re.search(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", txt) is not None
 
 
-def classify_items(scope, code_dir, texts) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
+def classify_items(scope, code_dir, texts, autonomous=False) -> tuple[list[str], list[str], list[str], list[str], list[str], list[str]]:
     blocked: list[str] = []
+    approval_pending: list[str] = []
     missing: list[str] = []
     found: list[str] = []
     context: list[str] = []
@@ -114,8 +117,13 @@ def classify_items(scope, code_dir, texts) -> tuple[list[str], list[str], list[s
     defined: dict[str, tuple[str, set[str]]] = {}
     for iid in sorted(scope):
         d = scope[iid]
-        if d.get("status") != "approved":
-            blocked.append(f"{iid} (status: {d.get('status')})")
+        if d.get("open_questions"):
+            blocked.append(f"BLOCKED (unresolved open_questions): {iid}")
+            continue
+        if autonomous and d.get("status") in ("draft", "review"):
+            approval_pending.append(f"{iid} (status: {d.get('status')})")
+        elif d.get("status") != "approved":
+            blocked.append(f"BLOCKED (not approved): {iid} (status: {d.get('status')})")
             continue
         t = d.get("type")
         if t in IMPL_TYPES or t == "test":
@@ -136,12 +144,14 @@ def classify_items(scope, code_dir, texts) -> tuple[list[str], list[str], list[s
         if not any(_name_hit(name, txt) for _, txt in texts):
             missing_names.append(f"{name} ({kind}, defined in {', '.join(sorted(iids))})")
 
-    return blocked, missing, found, context, missing_names
+    return blocked, missing, found, context, missing_names, approval_pending
 
 
-def report_results(blocked, missing, found, context, missing_names):
+def report_results(blocked, missing, found, context, missing_names, approval_pending):
+    for item in approval_pending:
+        print("承認待ち (autonomous):", item)
     for b in blocked:
-        print("BLOCKED (not approved):", b)
+        print(b)
     for m in missing:
         print("MISSING (no code reference):", m)
     for n in missing_names:
@@ -150,6 +160,8 @@ def report_results(blocked, missing, found, context, missing_names):
         print("FOUND:", f)
     if context:
         print("context (no reference required):", ", ".join(context))
+    # BLOCKED is a failure, but declared draft/review items are eligible for
+    # implementation. Approval pending alone is not a traceability failure.
     if blocked or missing or missing_names:
         print(f"IMPL CHECK: NG ({len(blocked)} blocked, {len(missing)} missing, {len(missing_names)} missing names)")
         sys.exit(1)
@@ -157,9 +169,9 @@ def report_results(blocked, missing, found, context, missing_names):
 
 
 def main() -> None:
-    args, domain = parse_args(sys.argv[1:])
+    args, domain, autonomous = parse_args(sys.argv[1:])
     if len(args) < 2:
-        print("usage: impl_check.py <specs_folder> <code_dir> [--domain DOMAIN] [ITEM_ID ...]")
+        print("usage: impl_check.py <specs_folder> <code_dir> [--domain DOMAIN] [--autonomous] [ITEM_ID ...]")
         sys.exit(2)
     root, code_dir = pathlib.Path(args[0]), pathlib.Path(args[1])
     wanted = set(args[2:])
@@ -181,7 +193,7 @@ def main() -> None:
         sys.exit(1)
 
     texts = scan_code(root, code_dir)
-    report_results(*classify_items(scope, code_dir, texts))
+    report_results(*classify_items(scope, code_dir, texts, autonomous))
 
 
 if __name__ == "__main__":

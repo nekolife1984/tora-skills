@@ -185,6 +185,27 @@
         }
       }
     },
+    "review_policy": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "audience"
+      ],
+      "properties": {
+        "audience": {
+          "enum": [
+            "personal",
+            "limited",
+            "public"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
     "reading_start": {
       "type": [
         "array",

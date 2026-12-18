@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Implementation plan with resumable progress state.
 Usage:
-  plan.py create <spec_root> <code_dir> <plan_name> [--domain D] [--only ID[,ID...]] [ITEM_ID ...]
+  plan.py create <spec_root> <code_dir> <plan_name> [--domain D] [--only ID[,ID...]] [--autonomous | --no-autonomous] [ITEM_ID ...]
   plan.py status <spec_root> <code_dir> <plan_name>
   plan.py mark   <spec_root> <plan_name> <ITEM_ID> <pending|in_progress|done|blocked>
                  [--files a.py,b.py] [--tests TEST-..] [--boundary src/auth,src/users] [--evidence "..."] [--note "..."]
@@ -14,6 +14,8 @@ implementation can resume from the first unfinished item. status cross-checks
 upstream items are included as context. Re-running create without a scope
 reuses the item list recorded in the existing plan file, so a narrowed plan
 stays narrow. Unknown item IDs are an error, never silently dropped.
+--autonomous allows draft/review items without open questions within the declared scope; create
+reuses the recorded mode unless --autonomous or --no-autonomous is given.
 """
 import datetime
 import pathlib
@@ -112,6 +114,8 @@ def render_md(root, name, plan):
              f"- 範囲: {plan['plan'].get('scope', {})}",
              f"- コード: {plan['plan'].get('code_dir', '')}",
              f"- 更新日: {plan['plan'].get('updated', '')}", ""]
+    if plan["plan"].get("autonomous"):
+        lines.insert(-1, "- 自律モード（承認待ち項目を含む）")
     mark = {"pending": " ", "in_progress": "~", "done": "x", "blocked": "!", "context": "-"}
     for e in plan["items"]:
         extra = []
@@ -183,6 +187,14 @@ def create_plan(root, code_dir, name, scope_args):
     old_plan = {}
     if pf.exists():
         old_plan = yaml.safe_load(pf.read_text(encoding="utf-8")) or {}
+    if "--autonomous" in scope_args and "--no-autonomous" in scope_args:
+        print("PLAN: NG (--autonomous and --no-autonomous are mutually exclusive)")
+        sys.exit(2)
+    autonomous = bool((old_plan.get("plan") or {}).get("autonomous", False))
+    if "--autonomous" in scope_args:
+        autonomous = True
+    elif "--no-autonomous" in scope_args:
+        autonomous = False
     if not ids:
         ids = list(((old_plan.get("plan") or {}).get("scope") or {}).get("items") or [])
     if domain is None:
@@ -215,11 +227,16 @@ def create_plan(root, code_dir, name, scope_args):
         e = old.get(iid, {})
         status = e.get("status", "pending")
         reason = ""
-        if d.get("status") != "approved":
+        approval_pending = autonomous and d.get("status") in ("draft", "review")
+        if d.get("open_questions"):
+            status, reason = "blocked", "unresolved open_questions"
+        elif d.get("status") != "approved" and not approval_pending:
             status, reason = "blocked", f"not approved (status: {d.get('status')})"
         elif iid in context_ids or d.get("type") not in IMPL_TYPES:
             status = "context"
-        elif status == "context":
+        elif status == "context" or (status == "blocked"
+                                     and (e.get("blocked_reason", "").startswith("not approved (status:")
+                                          or e.get("blocked_reason") == "unresolved open_questions")):
             status = "pending"
         tests = sorted(t for t in ((d.get("links") or {}).get("downstream") or [])
                        if t in items and items[t].get("type") == "test")
@@ -229,7 +246,7 @@ def create_plan(root, code_dir, name, scope_args):
                         "tests": tests, "files": e.get("files", []),
                         "boundary": e.get("boundary", []), "evidence": e.get("evidence", ""), "note": e.get("note", "")})
     plan = {"plan": {"name": name, "scope": {"domain": domain, "items": ids},
-                     "code_dir": str(code_dir), "created": today(), "updated": today()},
+                     "code_dir": str(code_dir), "autonomous": autonomous, "created": today(), "updated": today()},
             "items": entries}
     save(root, name, plan)
     kept = sum(1 for e in entries if e["id"] in old and old[e["id"]].get("status") in ("done", "in_progress"))
@@ -244,6 +261,8 @@ def show_status(root, code_dir, name):
         print(f"PLAN STATUS: no plan file ({pf}). Run create first.")
         sys.exit(1)
     plan = yaml.safe_load(pf.read_text(encoding="utf-8"))
+    if (plan.get("plan") or {}).get("autonomous"):
+        print("自律モード（承認待ち項目を含む）")
     counts = {s: 0 for s in STATUSES}
     problems = []
     for e in plan["items"]:

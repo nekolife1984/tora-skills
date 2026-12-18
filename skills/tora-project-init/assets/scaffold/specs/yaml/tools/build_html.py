@@ -389,7 +389,7 @@ elements:"画面要素",event:"イベント",file:"ファイル",holidays:"休�
 implementation:"実装",impacts:"影響",items:"項目",layout:"レイアウト",link_type:"リンク種別",link_types:"リンク種別",
 links:"リンク",logs:"ログ",meaning:"意味",openapi_ref:"OpenAPI参照先",out_of_scope:"対象外",overview_image:"概要画像",
 parameters:"パラメータ",profile:"プロファイル",project:"プロジェクト",purpose:"目的",reading_start:"読み始め",reason:"理由",reason_kind:"理由の種別",
-reuse:"再利用",severity:"重要度",state:"状態",statuses:"状態の語彙",systems:"システム",tables:"テーブル",term:"用語",expires_at:"期限",waiver_closed_at:"例外の終了",
+reuse:"再利用",review_policy:"レビュー方針",audience:"利用者範囲",severity:"重要度",state:"状態",statuses:"状態の語彙",systems:"システム",tables:"テーブル",term:"用語",expires_at:"期限",waiver_closed_at:"例外の終了",
 terms:"用語",test_command:"テストコマンド",tokens:"トークン",types:"種別",unchanged:"変えないもの",upstream:"上位",
 valid_to:"終了日"};
 const RULE_GROUP = {"ubiquitous":"常時適用","event-driven":"イベント駆動","state-driven":"状態駆動","optional":"任意機能","unwanted":"異常対応","plain":"その他"};
@@ -418,6 +418,7 @@ const VALUE_LABEL_JA = {
   decision:{apply:"作る",skip:"作らない",undecided:"未定"},
   profile:{web:"Web構成（web）",generic:"汎用構成（generic）"},
   reuse:{forbidden:"再利用しない",allowed:"再利用できる"},
+  audience:{personal:"ローカル・個人向け",limited:"社内・限定利用",public:"不特定多数向け"},
 };
 // Project-defined component names win over the defaults, in
 // the same order as the generated Markdown: components[].label
@@ -2323,15 +2324,24 @@ function changePage(stem) {
 function projectPage() {
   const p = DATA.project;
   let h = `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">プロジェクト概要</h2>`;
-  const pageOrder = ["project","domains","id_rules","components","profile","statuses","applicability"];
+  const pageOrder = ["project","domains","id_rules","components","profile","statuses","applicability","review_policy"];
   const pageRank = k => { const i = pageOrder.indexOf(k); return i < 0 ? 99 : i; };
   for (const [k, v] of Object.entries(p).sort(([a], [b]) => pageRank(a) - pageRank(b) || a.localeCompare(b))) {
     if (v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
-    const title = {project:"プロジェクト",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針"}[k] || label(k);
+    const title = {project:"プロジェクト",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針",review_policy:"レビュー方針"}[k] || label(k);
     // Components show their resolved display name (#600), the
     // same one item pages use, whichever form project.yaml
     // declares them in.
-    const body = k === "components" && Array.isArray(v)
+    const body = k === "review_policy" && v && typeof v === "object" && !Array.isArray(v)
+      ? "<ul>"
+        + `<li>利用者範囲: ${esc(valueLabel("audience", v.audience))}（${esc(v.audience ?? "")}）</li>`
+        + (({personal:"<li>判定の目安: 通常利用で起こる問題だけを必須とし、セキュリティ・異常系は自分のデータが壊れるものを重く見る。</li>",
+             limited:"<li>判定の目安: 権限とデータの取り違えを重く見る。</li>",
+             public:"<li>判定の目安: 個人情報・課金・公開範囲・悪用されうる入力は、意図的に作る攻撃でも必須として見る。</li>"})[v.audience] || "")
+        + "<li>例外: 個人情報・認証情報・金銭・法規制に関わる指摘は、方針を理由に水準を下げない。</li>"
+        + (v.reason ? `<li>理由: ${esc(v.reason)}</li>` : "")
+        + "</ul>"
+      : k === "components" && Array.isArray(v)
       ? "<ul>" + v.map(c => {
           const id = c && typeof c === "object" ? c.id : c;
           return `<li>${esc(valueLabel("components", id))}</li>`;

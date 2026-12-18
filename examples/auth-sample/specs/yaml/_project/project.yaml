@@ -36,6 +36,9 @@ applicability:
   - { type: DEC, decision: apply }
   - { type: TEST, decision: apply }
   - { type: POL, decision: apply }
+review_policy:
+  audience: limited
+  reason: 社内利用の認証基盤として、権限とアカウントの取り違えを重く見るため。
 
 # 目的別の読み始め（任意、最大5件）。生成目次と閲覧HTMLのトップに出る。
 reading_start:

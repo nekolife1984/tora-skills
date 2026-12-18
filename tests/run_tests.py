@@ -2126,7 +2126,7 @@ try:
     dlg130 = (SKILLS / "tora-router" / "references" / "delegation-guide.md").read_text(encoding="utf-8")
     ok4 = "サマリ行だけを根拠にしない" not in rtr130 and "サマリ行だけで、ゲートを通したことにしない" in dlg130
     rsk130 = (SKILLS / "tora-review" / "SKILL.md").read_text(encoding="utf-8")
-    ok5 = rsk130.count("意図的に作らないと生じない") == 1
+    ok5 = rsk130.count("意図的に作らないと生じない") == 2  # personal/public definitions (#676)
     isc130 = (SKILLS / "tora-implement" / "references" / "semantic-check.md").read_text(encoding="utf-8")
     ok6 = isc130.count("再チェックのレポートは、追補計画の範囲名で新しいファイルへ書く") == 1
     hbg130 = (SKILLS / "tora-router" / "references" / "handback-guide.md").read_text(encoding="utf-8")
@@ -8133,7 +8133,7 @@ _dg607 = (SKILLS / "tora-router/references/delegation-guide.md").read_text(
 check("607 work memo has a concrete home and four points",
       "## 作業メモと中断・再開" in _hr607
       and "新しい進捗管理機構や状態ファイルは作らず、この既存の作業メモに再開に必要なことを残す" in _hr607
-      and "置き場所は `specs/yaml/_plans/<作業名>-hearing.md` とし、1つの作業に1つ置く" in _hr607
+      and "置き場所は `specs/yaml/_plans/<YYYY-MM-DD>-<作業名>-hearing.md` とし、1つの作業に1つ置く" in _hr607
       and "同じ作業の再開では同じメモを更新し、別の作業では作業名を分ける" in _hr607
       and "既にあるメモが別の作業のものである場合は、上書きしない" in _hr607
       and "最初に回答待ちや中断で止まる時点で、同じ置き場所に同じ形で作業メモを作る" in _hr607
@@ -8165,7 +8165,7 @@ check("607 memo is updated at waiting points and on completion",
       and "承認依頼を省略して作業が終わる場合は、既にある作業メモの4点を完了または次の工程の状態に更新する" in _as607
       and "途中で中断する場合も、報告の前に作業メモの4点を中断時点の状態に更新し、同じ再開案内を出す" in _as607
       and "仕様作成の途中で中断する場合は、作業メモの4点も中断時点の状態に更新し、短い再開案内を出す" in _rq607
-      and "作業メモ（`specs/yaml/_plans/<作業名>-hearing.md`）の4点を「変更提案の承認待ち」の状態に更新し" in _cp607
+      and "作業メモ（`specs/yaml/_plans/<YYYY-MM-DD>-<作業名>-hearing.md`）の4点を「変更提案の承認待ち」の状態に更新し" in _cp607
       and "承認・却下・保留の結果が出たら、作業メモの4点をその結果に合わせて更新する" in _cp607
       and "完了した範囲に採用済み・見送り済みの候補を、次に必要な回答に次に確認する候補を残して、短い再開案内を添える" in _pa607)
 check("607 resume guidance is one line and resuming does not re-ask",
@@ -8264,7 +8264,7 @@ check("607 deferred questions and proposal status branch on resume",
       and "今回見送った事項は、同じ回の再開では再提示せず、再検討する機会に扱う" in _rq607
       and "保留（proposed）なら提案の承認待ちへ戻り、承認済み（approved）なら反映へ進み、却下（rejected）ならその決定は終了として扱い" in _rq607)
 check("607 introduction and router prompt resume the same way",
-      "対応表がまだ無い時点でも、作業メモ（`specs/yaml/_plans/<作業名>-hearing.md`）の4点を更新し" in _if607 and "対象文書と記録へのリンクに原典候補（文書とコード）を示して、短い再開案内を添える" in _if607
+      "対応表がまだ無い時点でも、作業メモ（`specs/yaml/_plans/<YYYY-MM-DD>-<作業名>-hearing.md`）の4点を更新し" in _if607 and "対象文書と記録へのリンクに原典候補（文書とコード）を示して、短い再開案内を添える" in _if607
       and "対応表を作った後は、そのリンクも作業メモに示す" in _if607
       and "照会の対象に合う記録だけで答える。仕様作成なら該当の作業メモと正本、実装なら計画の状態を読み取り専用で参照する" in _rp607
       and "検証と計画の状態確認だけで答える" not in _rp607
@@ -10683,6 +10683,385 @@ console.log(eval(script + `;itemPage(byId["SCR-AUTH-001"])`));
               and "OP1" in _rn672.stdout and "DP1" in _rn672.stdout
               and "AP1" in _rn672.stdout and "ST1" in _rn672.stdout,
               _rn672.stderr[-300:])
+
+# 297. Poster as a concept diagram (issue #674): the project
+# overview poster guide tells authors to draw actors/system/
+# outside as a scene with flow, keep text to names and short
+# labels, and avoid slide-like title/frame/bullet layouts.
+# change-flows carries the same short form in both flows.
+if True:
+    _as674 = (SKILLS / "tora-author" / "SKILL.md").read_text(encoding="utf-8")
+    _cf674 = (SKILLS / "tora-router" / "references" / "change-flows.md").read_text(encoding="utf-8")
+    _new674 = _cf674.split("## 新規作成", 1)[1].split("\n## ", 1)[0]
+    _add674 = _cf674.split("## 機能追加", 1)[1].split("\n## ", 1)[0]
+    check("674 poster concept diagram guide",
+          "ポスターは概念図として描き、要件に登場する利用者・システム・外部がどう関わるかを場面と流れの絵で見せる" in _as674
+          and "絵の中心は「誰が、何をして、何が返ってくるか」とし、矢印と配置で関係が読めるようにする" in _as674
+          and "文字は最小限とし、名前と短いラベルだけを載せ、説明文や箇条書きは載せない" in _as674
+          and "タイトルと枠と箇条書きを並べたスライド風の構成にはしない" in _as674
+          and "対象外や制約は、絵の脇に小さく添える程度にする" in _as674
+          and "概念図として描き" in _new674
+          and "概念図として描き" in _add674)
+
+# 298. Review policy by audience (issue #676): project.yaml
+# review_policy records who uses the system (personal / limited /
+# public) and review strictness follows it. Optional for existing
+# projects; checkup guides the decision when unset; generated
+# Markdown/HTML show it next to applicability.
+if True:
+    _pmd676 = (EXAMPLE / "specs/markdown/_project/project.md").read_text(encoding="utf-8")
+    check("676 markdown review policy section",
+          "## レビュー方針\n\n- 利用者範囲: 社内・限定利用（limited）\n"
+          "- 判定の目安: 権限とデータの取り違えを重く見る。\n"
+          "- 例外: 個人情報・認証情報・金銭・法規制に関わる指摘は、方針を理由に水準を下げない。\n" in _pmd676)
+    _c676 = tmp / "review-policy676"
+    shutil.copytree(EXAMPLE, _c676, ignore=shutil.ignore_patterns("__pycache__"))
+    _f676 = _c676 / "specs/yaml/_project/project.yaml"
+    _orig676 = _f676.read_text(encoding="utf-8")
+    _rp_block676 = ("review_policy:\n  audience: limited\n"
+                    "  reason: 社内利用の認証基盤として、権限とアカウントの取り違えを重く見るため。\n")
+    assert _rp_block676 in _orig676
+    _cases676 = [
+        ("unknown audience", _orig676.replace("audience: limited", "audience: everyone", 1),
+         "review_policy audience 'everyone' must be one of"),
+        ("not a mapping", _orig676.replace(_rp_block676, "review_policy: limited\n", 1),
+         "review_policy must be a mapping with audience"),
+        ("missing audience", _orig676.replace("  audience: limited\n", "", 1),
+         "review_policy audience None must be one of"),
+        ("non-string reason", _orig676.replace(
+            "reason: 社内利用の認証基盤として、権限とアカウントの取り違えを重く見るため。",
+            "reason: 42", 1),
+         "review_policy reason must be a string"),
+    ]
+    for _name676, _txt676, _needle676 in _cases676:
+        _f676.write_text(_txt676, encoding="utf-8")
+        _r676 = run(VAL / "validate.py", _c676 / "specs")
+        check(f"676 review_policy {_name676} is a validation error",
+              _r676.returncode == 1 and _needle676 in _r676.stdout,
+              _r676.stdout[-300:])
+    _f676.write_text(_orig676.replace(_rp_block676, "", 1), encoding="utf-8")
+    _r676 = run(VAL / "validate.py", _c676 / "specs")
+    _cu676 = run(VAL / "checkup.py", _c676 / "specs")
+    check("676 review_policy unset is optional and checkup guides it",
+          _r676.returncode == 0 and "0 errors" in _r676.stdout
+          and "## レビュー方針" in _cu676.stdout
+          and "レビュー方針は未設定です" in _cu676.stdout
+          and "方針を根拠に指摘を見送らないでください" in _cu676.stdout,
+          (_r676.stdout + _cu676.stdout)[-300:])
+    _f676.write_text(_orig676, encoding="utf-8")
+    _cu676 = run(VAL / "checkup.py", _c676 / "specs")
+    check("676 checkup shows the recorded review policy",
+          "- 利用者範囲: 社内・限定利用（limited）" in _cu676.stdout
+          and "レビュー方針は未設定です" not in _cu676.stdout)
+    for _aud676, _label676 in [("personal", "ローカル・個人向け（personal）"),
+                               ("public", "不特定多数向け（public）")]:
+        _f676.write_text(_orig676.replace("audience: limited", f"audience: {_aud676}", 1),
+                         encoding="utf-8")
+        _r676 = run(VAL / "validate.py", _c676 / "specs")
+        _cu676 = run(VAL / "checkup.py", _c676 / "specs")
+        check(f"676 review_policy {_aud676} validates and shows in checkup",
+              _r676.returncode == 0 and "0 errors" in _r676.stdout
+              and f"- 利用者範囲: {_label676}" in _cu676.stdout,
+              (_r676.stdout + _cu676.stdout)[-300:])
+    _f676.write_text(_orig676.replace("audience: limited", "audience: [limited]", 1),
+                     encoding="utf-8")
+    _cu676 = run(VAL / "checkup.py", _c676 / "specs")
+    check("676 checkup survives a non-string audience",
+          _cu676.returncode == 0 and "review_policy の形式が不正です" in _cu676.stdout,
+          _cu676.stdout[-300:])
+    _f676.write_text(_orig676, encoding="utf-8")
+    _schema676 = json.loads((SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_schemas/project.schema.json").read_text(encoding="utf-8"))
+    _review676 = (SKILLS / "tora-review/SKILL.md").read_text(encoding="utf-8")
+    _hearing676 = (SKILLS / "tora-author/references/hearing.md").read_text(encoding="utf-8")
+    _init676 = (SKILLS / "tora-project-init/scripts/init.py").read_text(encoding="utf-8")
+    check("676 schema and guides carry review_policy",
+          _schema676["properties"]["review_policy"]["properties"]["audience"]["enum"]
+              == ["personal", "limited", "public"]
+          and "public（不特定多数向け）: 個人情報・課金・公開範囲・悪用されうる入力については、意図的に作らないと生じない状態でも必須にする" in _review676
+          and "レビュー方針に照らして過剰な指摘は、必須から提案へ再分類して見送ってよい" in _review676
+          and "根拠を示せない指摘は必須のまま直す" in _review676
+          and "個人情報・認証情報・金銭・法規制に関わる指摘は、方針を理由に再分類しない" in _review676
+          and "review_policy が未設定の場合は、方針を根拠に指摘を必須から外さない" in _review676
+          and "利用者範囲（ローカル・個人向け／社内・限定利用／不特定多数向け）を確認し、レビュー方針として project.yaml の review_policy に記録する" in _hearing676
+          and "# review_policy:" in _init676)
+    for _aud676, _note676 in [
+            ("personal", "判定の目安: 通常利用で起こる問題だけを必須とし、セキュリティ・異常系は自分のデータが壊れるものを重く見る。"),
+            ("public", "判定の目安: 個人情報・課金・公開範囲・悪用されうる入力は、意図的に作る攻撃でも必須として見る。")]:
+        _f676.write_text(_orig676.replace("audience: limited", f"audience: {_aud676}", 1),
+                         encoding="utf-8")
+        _r676 = run(BLD / "build.py", _c676 / "specs", "--no-html")
+        _pmd676b = (_c676 / "specs/markdown/_project/project.md").read_text(encoding="utf-8") \
+            if (_c676 / "specs/markdown/_project/project.md").exists() else ""
+        check(f"676 markdown review policy note for {_aud676}",
+              _r676.returncode == 0 and _note676 in _pmd676b
+              and "例外: 個人情報・認証情報・金銭・法規制に関わる指摘は、方針を理由に水準を下げない。" in _pmd676b,
+              _r676.stdout[-300:])
+    _f676.write_text(_orig676, encoding="utf-8")
+    _cp676 = (SKILLS / "tora-router/references/change-proposal.md").read_text(encoding="utf-8")
+    _impl676 = (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8")
+    _sem676 = (SKILLS / "tora-implement/references/semantic-check.md").read_text(encoding="utf-8")
+    _flows676 = (SKILLS / "tora-router/references/change-flows.md").read_text(encoding="utf-8")
+    check("676 review record location and dated _plans naming",
+          "`specs/yaml/_plans/<YYYY-MM-DD>-<範囲>-spec-review.md`" in _review676
+          and "`specs/yaml/_plans/<YYYY-MM-DD>-<範囲>-code-review.md`" in _review676
+          and "対応と報告が済んだら `specs/yaml/_plans/archive/` へ移す" in _review676
+          and "`_plans/` の記録ファイル名は、変更提案・実装計画・意味確認レポート・レビューレポート・作業メモ・振り返りのいずれも、日付と名前の形" in _cp676
+          and "`test-results.yaml` と原典対応表（`*.source-map.yaml`）は追記・固定ファイルのため対象外" in _cp676
+          and "日付の無い既存ファイルもツールはそのまま読めるため、移行は不要" in _cp676
+          and "計画名は作成日と名前で作る（例: `2026-12-18-auth`）" in _impl676
+          and "`specs/yaml/_plans/<YYYY-MM-DD>-<範囲>-semantic-check.md`" in _sem676
+          and "`specs/yaml/_plans/<YYYY-MM-DD>-<作業名>-hearing.md`" in _hearing676
+          and "`specs/yaml/_plans/<YYYY-MM-DD>-<name>-retro.md`" in _flows676)
+    _out676 = tmp / "review-policy676.html"
+    _r676 = run(BLD / "build_html.py", EXAMPLE / "specs", _out676)
+    _html676 = _out676.read_text(encoding="utf-8") if _out676.exists() else ""
+    _node676 = shutil.which("node")
+    if not _node676:
+        check("676 html review policy rendering (node unavailable, structural only)",
+              _r676.returncode == 0 and 'review_policy:"レビュー方針"' in _html676
+              and 'audience:{personal:"ローカル・個人向け",limited:"社内・限定利用",public:"不特定多数向け"}' in _html676)
+    else:
+        _harness676 = tmp / "html-review-policy676-harness.js"
+        _harness676.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + `;projectPage()`));
+""", encoding="utf-8")
+        _rn676 = subprocess.run([_node676, str(_harness676), str(_out676)],
+                                capture_output=True, text=True)
+        check("676 html review policy rendering",
+              _r676.returncode == 0 and _rn676.returncode == 0
+              and "<h3>レビュー方針</h3>" in _rn676.stdout
+              and "社内・限定利用" in _rn676.stdout
+              and "判定の目安: 権限とデータの取り違えを重く見る。" in _rn676.stdout
+              and "例外: 個人情報・認証情報・金銭・法規制に関わる指摘は、方針を理由に水準を下げない。" in _rn676.stdout
+              and _rn676.stdout.index("<h3>適用方針</h3>")
+                  < _rn676.stdout.index("<h3>レビュー方針</h3>"),
+              _rn676.stderr[-300:])
+
+
+# Issue #678: use disposable prototypes to clarify requirements before specifying them.
+_hr678 = (SKILLS / "tora-author/references/hearing.md").read_text(encoding="utf-8")
+_fc678 = (SKILLS / "tora-author/references/feasibility-check.md").read_text(encoding="utf-8")
+check("678 hearing offers a prototype before specification",
+      "言葉だけでは決めきれない要件がある場合は、試作（PoC）で確認してから仕様化する選択肢をユーザーに示す" in _hr678
+      and "`references/feasibility-check.md` の「試作で要件を確かめてから仕様化する場合」" in _hr678)
+check("678 prototype guidance clarifies requirements and keeps prototypes disposable",
+      "## 試作で要件を確かめてから仕様化する場合" in _fc678
+      and "事前検証は実現性の確認が目的" in _fc678
+      and "要件そのものを動くもので確かめる" in _fc678
+      and "試作は捨てる前提とし、確かめたい仮説を1つか2つに絞る" in _fc678
+      and "要件と変えてはいけない決まりだけを渡し、実装の細部は自由に決めてよい" in _fc678
+      and "試作で分かったことは要件のヒアリングの材料にし" in _fc678
+      and "本物のコードは試作から育てず、確定した仕様に従って作り直す" in _fc678
+      and "AIが勝手に決めた部分が残るため" in _fc678
+      and "試作がよくできていても、そのまま本物にしない（個人向けの小規模なものは例外としてよい）" in _fc678)
+check("678 specification is authoritative and prototype findings must be recorded",
+      "試作は仕様書の材料であり、仕様書そのものではない" in _fc678
+      and "仕様書を正本とし、試作は確認のための使い捨てとする" in _fc678
+      and "試作で分かったことは要件や決定記録（DEC）に書き戻して初めて正式な内容になる" in _fc678
+      and "書き戻していない試作の挙動は、決まったこととして扱わない" in _fc678
+      and "試作のコードや画面が仕様と食い違う場合は、仕様を優先する" in _fc678
+      and "変更提案の手順に従って仕様を直し、承認を取り直す" in _fc678
+      and "試作は仕様書のフォルダには入れず" in _fc678
+      and "確認が終わったら試作のフォルダごと削除しても困らない形にする" in _fc678)
+
+# Issue #680: keep prototypes in dated, named folders under poc/.
+check("680 prototype location is under the project root",
+      "プロジェクト直下の `poc/` フォルダに分けて置く" in _fc678)
+check("680 prototype folder uses a date and name",
+      "日付と名前を付けたフォルダ（例 `poc/2026-12-18-login-flow/`）" in _fc678)
+check("680 prototype is minimal for the hypothesis",
+      "確かめたい仮説を確かめられる最小のレベルで作る" in _fc678
+      and "見た目と画面遷移だけを作り、データはダミーにする" in _fc678
+      and "画面を作らず処理だけを作る" in _fc678
+      and "接続だけを作り、周りの機能は作らない" in _fc678)
+check("680 prototype avoids overbuilding and narrows the hypothesis when needed",
+      "認証、エラー処理、テスト、きれいなコード構造は試作では作り込まない" in _fc678
+      and "作り込むと捨てる前提が崩れ、そのまま本物のコードに育てたくなる" in _fc678
+      and "数時間から1日で作れて、見て判断できるレベルを目安とする" in _fc678
+      and "それ以上かかる場合は、確かめたい仮説を絞り直す" in _fc678)
+
+
+# Issue #682: autonomous mode is scoped to a declared task.
+_am682 = (SKILLS / "tora-router/references/autonomous-mode.md").read_text(encoding="utf-8")
+check("682 autonomous mode declaration and decisions",
+      all(w in _am682 for w in ("要件の方向性確認", "ユーザーが今回の作業について自律モードを宣言",
+                                 "project.yaml に設定せず", "_plans/", "対象範囲", "宣言日",
+                                 "過去の作業", "決定記録（DEC）", "選ばなかった選択肢",
+                                 "推奨の理由", "後から覆せるか")))
+check("682 autonomous mode approval gates and stop conditions",
+      all(w in _am682 for w in ("draft または review", "approved_by", "approved_at", "approved_hash",
+                                 "一括承認", "検証、仕様レビュー、コードレビュー、意味的チェック、テスト",
+                                 "要件の範囲変更", "対象外", "費用・公開範囲", "要件同士の矛盾",
+                                 "変更提案の承認", "推奨を付けられない", "原典・資料との矛盾",
+                                 "個人情報・認証情報・金銭・法規制", "外部送信・公開・本番操作",
+                                 "取り返しのつかない操作", "再開地点", "テスト結果", "見送った事項")))
+check("682 autonomous mode referenced from router author implement and open questions",
+      all("references/autonomous-mode.md" in (SKILLS / rel).read_text(encoding="utf-8")
+          for rel in ("tora-router/SKILL.md", "tora-author/SKILL.md", "tora-implement/SKILL.md",
+                      "tora-author/references/resolve-open-questions.md")))
+
+_flows682 = (SKILLS / "tora-router/references/change-flows.md").read_text(encoding="utf-8")
+check("682 new creation and feature addition reference autonomous approval exception",
+      all("ユーザーの承認で approved にする。\n"
+          "自律モードの宣言がある場合は、承認と実装の順序について `references/autonomous-mode.md` の例外に従う。"
+          in _flows682.split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
+          for heading in ("新規作成", "機能追加")))
+check("682 handback implementation gate references autonomous approval exception",
+      "実装には承認済み（approved）であることと承認後の変更が無いことが、別に要る。\n"
+      "自律モードの宣言がある場合は、実装対象の承認状態について `references/autonomous-mode.md` の例外に従う。"
+      in (SKILLS / "tora-router/references/handback-guide.md").read_text(encoding="utf-8"))
+
+with tempfile.TemporaryDirectory(dir=REPO / "tests") as _tmp682:
+    _root682 = pathlib.Path(_tmp682)
+    _spec682 = _root682 / "specs"
+    _yaml682 = _spec682 / "yaml"
+    _yaml682.mkdir(parents=True)
+    _code682 = _root682 / "impl"
+    _code682.mkdir()
+    for _id682, _type682, _status682 in (
+        ("SPEC-001", "specification", "draft"),
+        ("SPEC-002", "specification", "review"),
+        ("SPEC-003", "specification", "deprecated"),
+        ("REQ-001", "requirement", "draft"),
+    ):
+        (_yaml682 / f"{_id682}.yaml").write_text(
+            f"id: {_id682}\ntype: {_type682}\nstatus: {_status682}\n", encoding="utf-8")
+    _plan682 = SKILLS / "tora-implement/scripts/plan.py"
+    _impl682 = SKILLS / "tora-implement/scripts/impl_check.py"
+    _plan_args682 = ("create", _spec682, _code682, "auto")
+    _pf682 = _yaml682 / "_plans/auto.plan.yaml"
+
+    def _read_plan682():
+        _data = _yaml.safe_load(_pf682.read_text(encoding="utf-8"))
+        return _data["plan"]["autonomous"], {e["id"]: e["status"] for e in _data["items"]}
+
+    _r682 = run(_plan682, *_plan_args682)
+    check("682 normal plan blocks unapproved items",
+          _r682.returncode == 0 and _read_plan682() == (False, {
+              "SPEC-001": "blocked", "SPEC-002": "blocked", "SPEC-003": "blocked", "REQ-001": "blocked"}))
+    _r682 = run(_plan682, *_plan_args682, "--autonomous")
+    _expected682 = (True, {"SPEC-001": "pending", "SPEC-002": "pending",
+                           "SPEC-003": "blocked", "REQ-001": "context"})
+    check("682 autonomous draft and review pending deprecated blocked context preserved",
+          _r682.returncode == 0 and _read_plan682() == _expected682)
+    _r682 = run(_plan682, *_plan_args682)
+    _status_result682 = run(_plan682, "status", _spec682, _code682, "auto")
+    check("682 autonomous mode survives refresh and appears in plan reports",
+          _r682.returncode == 0 and _read_plan682() == _expected682
+          and "自律モード（承認待ち項目を含む）" in _status_result682.stdout
+          and "自律モード（承認待ち項目を含む）" in _pf682.with_suffix(".md").read_text(encoding="utf-8"))
+    _r682 = run(_plan682, *_plan_args682, "--no-autonomous")
+    check("682 no-autonomous restores approval blocking",
+          _r682.returncode == 0 and _read_plan682() == (False, {
+              "SPEC-001": "blocked", "SPEC-002": "blocked", "SPEC-003": "blocked", "REQ-001": "blocked"}))
+    (_code682 / "code.py").write_text("# SPEC-001 SPEC-002\n", encoding="utf-8")
+    _r682 = run(_impl682, _spec682, _code682, "--autonomous", "SPEC-001", "SPEC-002", "REQ-001")
+    check("682 autonomous implementation check reports approval pending without failing",
+          _r682.returncode == 0 and _r682.stdout.count("承認待ち (autonomous):") == 3
+          and "FOUND: SPEC-001" in _r682.stdout and "context (no reference required): REQ-001" in _r682.stdout)
+    _r682 = run(_impl682, _spec682, _code682, "--autonomous")
+    check("682 autonomous implementation check still blocks deprecated",
+          _r682.returncode == 1 and "BLOCKED (not approved): SPEC-003" in _r682.stdout)
+    (_code682 / "code.py").write_text("", encoding="utf-8")
+    _r682 = run(_impl682, _spec682, _code682, "--autonomous", "SPEC-001")
+    check("682 autonomous implementation check still fails missing code references",
+          _r682.returncode == 1 and "MISSING (no code reference): SPEC-001" in _r682.stdout)
+    _r682 = run(_impl682, _spec682, _code682, "SPEC-001")
+    check("682 normal implementation check still blocks draft",
+          _r682.returncode == 1 and "BLOCKED (not approved): SPEC-001" in _r682.stdout)
+
+    for _id682 in ("SPEC-001", "SPEC-002", "REQ-001"):
+        _item682 = _yaml682 / f"{_id682}.yaml"
+        _data682 = _yaml.safe_load(_item682.read_text(encoding="utf-8"))
+        _data682["status"] = "approved"
+        _item682.write_text(_yaml.safe_dump(_data682), encoding="utf-8")
+    _r682 = run(_plan682, *_plan_args682)
+    check("682 approval after no-autonomous clears approval blocking",
+          _r682.returncode == 0 and _read_plan682() == (False, {
+              "SPEC-001": "pending", "SPEC-002": "pending", "SPEC-003": "blocked", "REQ-001": "context"}))
+
+# Issue #684: unresolved open questions block implementation in either mode.
+_resume684 = (SKILLS / "tora-implement/SKILL.md").read_text(encoding="utf-8").split("## 中断と再開\n", 1)[1].split("\n## ", 1)[0]
+check("684 resume refreshes plan before checking status",
+      "再開時は、まず同じ計画名で `plan.py create <specs-folder> <code> <plan-name>` を実行し、既存の範囲・自律モード・進捗を引き継いで、未決事項と承認状態に基づくブロック判定を更新する。\n"
+      "更新後に `plan.py status` を実行する。" in _resume684)
+
+with tempfile.TemporaryDirectory(dir=REPO / "tests") as _tmp684:
+    _root684 = pathlib.Path(_tmp684)
+    _spec684 = _root684 / "specs"
+    _yaml684 = _spec684 / "yaml"
+    _yaml684.mkdir(parents=True)
+    _code684 = _root684 / "impl"
+    _code684.mkdir()
+    _items684 = {
+        "SPEC-001": ("specification", "draft", ["確認中"]),
+        "SPEC-002": ("specification", "draft", []),
+        "SPEC-003": ("specification", "review", ["確認中"]),
+        "SPEC-004": ("specification", "approved", ["確認中"]),
+        "REQ-001": ("requirement", "draft", ["確認中"]),
+    }
+    for _id684, (_type684, _status684, _questions684) in _items684.items():
+        (_yaml684 / f"{_id684}.yaml").write_text(_yaml.safe_dump({
+            "id": _id684, "type": _type684, "status": _status684,
+            "open_questions": _questions684,
+        }), encoding="utf-8")
+    (_code684 / "code.py").write_text("# SPEC-001 SPEC-002 SPEC-003 SPEC-004\n", encoding="utf-8")
+    _plan684 = SKILLS / "tora-implement/scripts/plan.py"
+    _impl684 = SKILLS / "tora-implement/scripts/impl_check.py"
+    _args684 = ("create", _spec684, _code684, "questions")
+    _pf684 = _yaml684 / "_plans/questions.plan.yaml"
+    _blocked684 = [i for i, (_, _, questions) in _items684.items() if questions]
+
+    def _read_plan684():
+        return {e["id"]: e for e in _yaml.safe_load(_pf684.read_text(encoding="utf-8"))["items"]}
+
+    for _mode684 in ("--no-autonomous", "--autonomous"):
+        _r684 = run(_plan684, *_args684, _mode684)
+        _entries684 = _read_plan684()
+        check(f"684 plan blocks unresolved open questions ({_mode684})",
+              _r684.returncode == 0 and all(
+                  _entries684[i]["status"] == "blocked" and "open_questions" in _entries684[i]["blocked_reason"]
+                  for i in _blocked684)
+              and _entries684["SPEC-002"]["status"] == ("pending" if _mode684 == "--autonomous" else "blocked"))
+        _r684 = run(_impl684, _spec684, _code684, *([_mode684] if _mode684 == "--autonomous" else []), *_blocked684)
+        check(f"684 implementation check blocks unresolved open questions ({_mode684})",
+              _r684.returncode == 1 and all(f"BLOCKED (unresolved open_questions): {i}" in _r684.stdout for i in _blocked684)
+              and "承認待ち (autonomous):" not in _r684.stdout)
+
+    _r684 = run(_impl684, _spec684, _code684, "--autonomous", "SPEC-002")
+    check("684 autonomous draft without open questions remains eligible",
+          _r684.returncode == 0 and "承認待ち (autonomous): SPEC-002" in _r684.stdout)
+
+    for _id684 in _blocked684:
+        _item684 = _yaml684 / f"{_id684}.yaml"
+        _data684 = _yaml.safe_load(_item684.read_text(encoding="utf-8"))
+        _data684["open_questions"] = []
+        _item684.write_text(_yaml.safe_dump(_data684), encoding="utf-8")
+    _r684 = run(_plan684, *_args684)
+    _entries684 = _read_plan684()
+    check("684 resolved open questions unblock pending and context on refresh",
+          _r684.returncode == 0 and all(
+              _entries684[i]["status"] == ("context" if i == "REQ-001" else "pending")
+              and not _entries684[i]["blocked_reason"] for i in _blocked684))
+    _r684 = run(_impl684, _spec684, _code684, "--autonomous", *_blocked684)
+    check("684 resolved open questions pass implementation check",
+          _r684.returncode == 0 and "承認待ち (autonomous): SPEC-001" in _r684.stdout)
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
