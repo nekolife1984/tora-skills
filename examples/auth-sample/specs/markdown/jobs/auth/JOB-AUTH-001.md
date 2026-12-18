@@ -28,6 +28,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（状態遷移）: [アカウントの状態遷移（STATE-AUTH-001）](../../states/auth/STATE-AUTH-001.md)　｜　→ 次の仕様書（バッチ・ジョブ）: [ロック件数の月次集計ジョブ（JOB-AUTH-002）](JOB-AUTH-002.md)
 
 ## 概要
 
@@ -80,3 +81,7 @@ flowchart TD
 ### 下流
 
 - テスト仕様: [ジョブと権限と状態遷移の確認（TEST-AUTH-006）](../../tests/auth/TEST-AUTH-006.md)
+
+---
+
+← 前の仕様書（状態遷移）: [アカウントの状態遷移（STATE-AUTH-001）](../../states/auth/STATE-AUTH-001.md)　｜　→ 次の仕様書（バッチ・ジョブ）: [ロック件数の月次集計ジョブ（JOB-AUTH-002）](JOB-AUTH-002.md)

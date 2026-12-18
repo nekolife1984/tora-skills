@@ -69,6 +69,7 @@ REGISTRIES = [
     ("logs.yaml", "logs", "event", "log_events", "ログイベント"),
     ("metrics.yaml", "metrics", "name", "metric_events", "計測イベント"),
     ("notifications.yaml", "notifications", "event", "notification_events", "通知イベント"),
+    ("design.yaml", "tokens", "name", "design_rules", "デザイントークン"),
 ]
 
 
@@ -289,7 +290,16 @@ def main(argv):
     for fname, top_key, key_field, item_field, label in REGISTRIES:
         wanted = []
         for it in included:
-            for ref in it.get(item_field) or []:
+            if item_field == "design_rules":
+                # Design rules reference tokens from inside each rule
+                # (#670), not from a flat reference field.
+                _rules = it.get("design_rules")
+                refs = [token for rule in (_rules if isinstance(_rules, list) else [])
+                        if isinstance(rule, dict)
+                        for token in (rule.get("tokens") if isinstance(rule.get("tokens"), list) else [])]
+            else:
+                refs = it.get(item_field) or []
+            for ref in refs:
                 if str(ref) not in wanted:
                     wanted.append(str(ref))
         if not wanted:

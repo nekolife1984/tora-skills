@@ -7,7 +7,7 @@ component: frontend
 status: approved
 approved_by: sample-reviewer
 approved_at: 2026-11-20
-approved_hash: 67a182b60f84d464
+approved_hash: "63b2fc3ec11407e5"
 version: 1.0
 owner: sample-owner
 created: 2026-11-20
@@ -26,4 +26,17 @@ components:
 tech_stack:
   - { name: TypeScript, category: 言語, version: '5' }
   - { name: React, category: フレームワーク, version: '18' }
+design_rules:
+  - target: エラー表示
+    rule: 入力欄の直上にエラーメッセージを出し、エラー表示色だけに頼らず文言でも誤りを示す
+    tokens: [エラー表示色]
+    rationale: 色の判別が難しい利用者にも誤りが伝わるようにするため
+  - target: 本文の文字
+    rule: 本文は基準文字サイズを下回らない大きさで表示する
+    tokens: [基準文字サイズ]
+    rationale: 画面ごとに文字が小さくなって読みにくくなるのを防ぐため
+  - target: 狭い画面の配置
+    rule: 画面幅の区切り（小）未満では1段組みにし、入力欄と送信ボタンを縦に並べる
+    tokens: [画面幅の区切り（小）]
+    rationale: 横並びのまま縮小して操作しにくくなるのを防ぐため
 decisions: []

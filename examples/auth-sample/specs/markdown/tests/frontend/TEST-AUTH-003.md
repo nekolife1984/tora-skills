@@ -29,6 +29,7 @@ upstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（テスト仕様）: [アカウントロックの確認（TEST-AUTH-002）](../auth/TEST-AUTH-002.md)　｜　→ 次の仕様書（テスト仕様）: [デプロイと切り戻しの確認（TEST-AUTH-004）](../auth/TEST-AUTH-004.md)
 
 ## 概要
 
@@ -59,3 +60,7 @@ upstream:
 
 - 画面仕様: [ログイン画面（SCR-AUTH-001）](../../specifications/frontend/auth/SCR-AUTH-001.md)（検証する）
 - 設計: [ログイン画面（フロントエンド基本設計）（DES-AUTH-002）](../../designs/frontend/DES-AUTH-002.md)
+
+---
+
+← 前の仕様書（テスト仕様）: [アカウントロックの確認（TEST-AUTH-002）](../auth/TEST-AUTH-002.md)　｜　→ 次の仕様書（テスト仕様）: [デプロイと切り戻しの確認（TEST-AUTH-004）](../auth/TEST-AUTH-004.md)

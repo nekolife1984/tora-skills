@@ -139,6 +139,14 @@ TEMPLATE = '''
   nav .hit-more { margin:2px 0 6px 14px; font-size:12px; color:var(--muted); }
   nav .hit-more summary { cursor:pointer; padding:2px 8px; }
   .summary-lead { color:var(--muted); line-height:1.7; margin:6px 0 0; }
+  /* Previous/next item links (#668): reading order across all
+     items, shown at the top and foot of an item page. */
+  .prev-next { display:flex; flex-wrap:wrap; gap:10px; margin:16px 0 0; }
+  .prev-next.foot { margin-top:28px; }
+  .prev-next a { display:block; max-width:100%; padding:8px 14px; border:1px solid var(--border); border-radius:8px; text-decoration:none; color:var(--ink); background:var(--panel); font-size:13.5px; line-height:1.5; overflow-wrap:anywhere; }
+  .prev-next a:hover { border-color:var(--accent); }
+  .prev-next .pn-next { margin-left:auto; text-align:right; }
+  .prev-next .pn-dir { display:block; color:var(--muted); font-size:12px; }
   .item-ident { color:var(--muted); font-size:13px; line-height:1.6; margin:2px 0 0; }
   /* The print-scope note (#585) only matters on paper, where a
      single item could be mistaken for the whole specification. */
@@ -256,7 +264,7 @@ TEMPLATE = '''
   }
   @media print {
     @page { size:A4; margin:15mm; }
-    header, nav, #menu-toggle, #theme-toggle, .no-print, .page-toc, .section-anchor, .diagram-zoom, .table-scroll-hint, .home-switch { display:none !important; }
+    header, nav, #menu-toggle, #theme-toggle, .no-print, .page-toc, .section-anchor, .diagram-zoom, .table-scroll-hint, .home-switch, .prev-next { display:none !important; }
     .home-row { break-inside:avoid; }
     /* Paper has no hover or item-page jump, so the clamped
        summaries print in full (#647). */
@@ -267,7 +275,7 @@ TEMPLATE = '''
     .layout { display:block; }
     main { max-width:none; padding:0; }
     .card { border:none; border-radius:0; padding:0; }
-    h2.title, section > h3 { break-after:avoid; }
+    h2.title, section > h3, section h4 { break-after:avoid; }
     .diagram, .figure-svg, img.figure { break-inside:avoid; }
     th { white-space:normal; }
     .table-wrap { overflow-x:visible; }
@@ -330,7 +338,7 @@ const FIELD_LABEL = {
 id:"ID",type:"型",title:"タイトル",domain:"ドメイン",component:"担当区分",status:"状態",
 version:"版",owner:"担当者",created:"作成日",updated:"更新日",approved_by:"承認者",approved_at:"承認日",
 approved_hash:"承認時ハッシュ",tags:"タグ",description:"概要",rationale:"理由",source:"出典",priority:"優先度",
-category:"分類",verification_method:"検証方法",tech_stack:"技術スタック",scope:"適用範囲",policy:"方針",reference:"参照",
+category:"分類",verification_method:"検証方法",tech_stack:"技術スタック",design_rules:"デザインの決まり",screen_rules:"画面の決まり",display:"表示",appearance:"見た目",scope:"適用範囲",policy:"方針",reference:"参照",
 directories:"フォルダ構成",layers:"層構成",classes:"クラス構成",responsibility:"責務",depends_on:"依存先",args:"引数",
 returns:"戻り値",constraints:"制約",acceptance:"受け入れ条件",acceptance_refs:"受け入れ条件の参照先",actors:"関係者",preconditions:"事前条件",
 postconditions:"事後条件",invariants:"不変条件",open_questions:"未決事項",pending_confirmations:"実環境の確認待ち",what:"確認すること",evidence:"必要な証跡",how:"検証方法",fallback:"失敗時の扱い",due:"期限",
@@ -385,6 +393,7 @@ reuse:"再利用",severity:"重要度",state:"状態",statuses:"状態の語彙"
 terms:"用語",test_command:"テストコマンド",tokens:"トークン",types:"種別",unchanged:"変えないもの",upstream:"上位",
 valid_to:"終了日"};
 const RULE_GROUP = {"ubiquitous":"常時適用","event-driven":"イベント駆動","state-driven":"状態駆動","optional":"任意機能","unwanted":"異常対応","plain":"その他"};
+const SCREEN_RULE_GROUP = {operation:"操作",display:"表示",appearance:"見た目",state:"状態"};
 // Value display labels (#600), mirroring the generated
 // Markdown's VALUE_LABELS: the YAML keys and values stay as
 // they are, only the display is Japanese. Values with no entry
@@ -449,7 +458,7 @@ const FIELD_ORDER = {
   REQ:["constraints","acceptance","examples","acceptance_refs"],
   FLOW:["start_condition","end_condition","stages"],
   SPEC:["preconditions","postconditions","inputs","outputs","rules","exceptions","os_permissions","table_refs"],
-  SCR:["layout","fields","actions","transitions","messages","table_refs"],
+  SCR:["layout","fields","actions","screen_rules","transitions","messages","table_refs"],
   IF:["kind","protocol","method","path","auth","direction","format","encoding","delimiter","line_ending","header","trailer","file_name_pattern","location","timing","request","response","openapi_ref","records","participants","completion","delivery","mapping","lifecycle","contract","realtime","authority"],
   DATA:["entity","table","engine","table_version","fields","indexes","retention","invariants","authority","device_storage","save_format"],
   PDATA:["entity","table","engine","table_version","fields","indexes","retention","invariants","authority","device_storage","save_format"],
@@ -459,8 +468,8 @@ const FIELD_ORDER = {
   JOB:["schedule","calendar_ref","trigger","target","input","output","job_dependencies","idempotency","retry","failure_handling","timeout_minutes","rerun","completion_check"],
   DEP:["targets","environments","promotion_path","env_differences","release_strategy","stages","channels","applied_versions","rollback","rollback_boundary"],
   OPS:["targets","environments","trigger_condition","responders","prerequisites","steps","completion","escalation","verifiable"],
-  DES:["components","tech_stack","directories","layers","classes","functions","decisions"],
-  DDES:["components","tech_stack","directories","layers","classes","functions","decisions"],
+  DES:["components","tech_stack","directories","layers","classes","design_rules","functions","decisions"],
+  DDES:["components","tech_stack","directories","layers","classes","design_rules","functions","decisions"],
   DEC:["context","decision","alternatives","consequences"],
   POL:["scope","policy","exceptions","reference"],
   TEST:["target","kind","preconditions","steps","automation","code_ref"],
@@ -500,6 +509,7 @@ const TABLE_SHAPES = [
   [["id","text"], ["id","pattern","text"]],
   [["what"], ["what","owner","evidence","blocks","how","fallback","due"]],
   [["item"], ["item","since","via"]],
+  [["target","rule"], ["target","rule","tokens","rationale"]],
   [["name","args"], ["name","args","returns","exceptions","steps"]],
   [["path"], ["path","description","children"]],
   [["name"], ["name","label","type","values","control","required","rule","unique","default","example","format","pattern","length","min_length","max_length","min","max","constraint","validations","ref","description"]],
@@ -515,7 +525,7 @@ function tableCols(rows) {
 }
 // Nested labels that depend on the parent field: a participant's
 // role is 役割, not the permission matrix's ロール.
-const NESTED_FIELD_LABEL = {participants:{role:"役割"},applicability:{type:"項目の種類",decision:"作るかどうか"},notifications:{event:"イベント",channel:"送信先",subject:"件名",message:"文面",fields:"埋め込み項目"}};
+const NESTED_FIELD_LABEL = {participants:{role:"役割"},applicability:{type:"項目の種類",decision:"作るかどうか"},notifications:{event:"イベント",channel:"送信先",subject:"件名",message:"文面",fields:"埋め込み項目"},design_rules:{target:"対象",rule:"決まり",tokens:"参照トークン",rationale:"理由"}};
 const META_ORDER = ["domain","component","version","owner","created","updated","approved_by","approved_at","approved_hash","tags","source","priority","category","verification_method"];
 // Per-type heading overrides, mirroring the generated Markdown:
 // the same key can mean different things per item type.
@@ -545,7 +555,7 @@ const label = (k, item, parent) => (parent && NESTED_FIELD_LABEL[parent]?.[k]) |
 // shape: a long-text column stacks unless the shape is a
 // comparison one.
 const TABLE_COMPARE_PARENTS = new Set(["matrix","fields","transitions","indexes","participants","job_dependencies","table_refs","records","parameters","systems","calendars","tokens","holidays","uses_params"]);
-const TABLE_STACK_PARENTS = new Set(["exceptions","alternatives","steps","pending_confirmations","metrics","messages","validations","os_permissions","stages","components","classes","functions","mapping","environments","directories","acceptance","criteria","changes","impacts","terms","logs","errors","error_codes","log_events","metric_events","notification_events","notifications","glossary","decisions","examples","channels","applied_versions"]);
+const TABLE_STACK_PARENTS = new Set(["exceptions","alternatives","steps","pending_confirmations","metrics","messages","validations","os_permissions","stages","components","classes","functions","mapping","environments","directories","acceptance","criteria","changes","impacts","terms","logs","errors","error_codes","log_events","metric_events","notification_events","notifications","glossary","decisions","design_rules","examples","channels","applied_versions"]);
 const TABLE_LONG_COLS = new Set(["description","definition","meaning","message","handling","rejected_reason","expected","evidence","what","conversion","unmatched","multiple","rationale","consequences","decision","context","text","body","rule","given","when","then","args","returns","responsibility","before","after","note","notes","gate","handoff","branches","condition","trigger"]);
 function tableKind(parent, cols) {
   const has = (...ks) => ks.every(k => cols.includes(k));
@@ -606,15 +616,15 @@ function valueHtml(v, parent, ctx) {
   return '<dl class="kv">' + rows.map(([k,x]) => `<dt>${esc(label(k, null, parent))}</dt><dd>${valueHtml(x, k)}</dd>`).join("") + "</dl>";
 }
 
-function rulesHtml(rules) {
+function rulesHtml(rules, groups = RULE_GROUP) {
   if (!rules || typeof rules !== "object") return valueHtml(rules);
-  const groupRank = g => { const i = Object.keys(RULE_GROUP).indexOf(g); return i < 0 ? 99 : i; };
+  const groupRank = g => { const i = Object.keys(groups).indexOf(g); return i < 0 ? 99 : i; };
   return Object.entries(rules).sort(([a], [b]) => groupRank(a) - groupRank(b) || a.localeCompare(b)).map(([group, list]) => {
     if (!Array.isArray(list) || !list.length) return "";
     const lis = list.map(r => typeof r === "object"
       ? `<li><span class="rule-id">${esc(r.id || "")}</span>${esc(r.text || "")}</li>`
       : `<li>${esc(r)}</li>`).join("");
-    return `<h4>${esc(RULE_GROUP[group] || group)}</h4><ul>${lis}</ul>`;
+    return `<h4>${esc(groups[group] || group)}</h4><ul>${lis}</ul>`;
   }).join("");
 }
 
@@ -774,9 +784,28 @@ function flowSvg(stages) {
   return figureBlock(`<div class="diagram"><svg viewBox="0 0 ${W} ${H}" width="${W}" style="--diagram-w:${W}px" role="img">${out}</svg></div>`);
 }
 
-function layeredSvg(nodes, edges, initial, longest) {
-  // Layered top-to-bottom layout for state diagrams (#642) and
-  // design component diagrams (#643): forward edges go down as
+function layeredLayers(nodes, edges, initial, longest, preset) {
+  // Which layer each node sits in, and the order nodes were
+  // reached in (the starting order within a layer). A preset
+  // layering (per-screen and per-job diagrams reusing the
+  // whole-system layers, #658, #660) is taken as given, shifted so the topmost
+  // layer present becomes layer 0.
+  const n = nodes.length;
+  const adj = Array.from({length: n}, () => []);
+  edges.forEach(e => { if (e.from !== e.to) adj[e.from].push(e.to); });
+  const layer = Array(n).fill(-1);
+  const order = Array(n).fill(0);
+  if (preset) {
+    const base = Math.min(...preset);
+    nodes.forEach((_, i) => { layer[i] = preset[i] - base; order[i] = i; });
+    return {layer, order};
+  }
+  let seq = 0;
+  let roots;
+
+  // Layered top-to-bottom layout for state diagrams (#642),
+  // design component diagrams (#643) and screen transition
+  // diagrams (#658): forward edges go down as
   // solid lines, same-layer edges go sideways, and edges back
   // to an earlier layer are dashed around the right side in
   // separate lanes so lines and labels do not pile up the way
@@ -785,19 +814,12 @@ function layeredSvg(nodes, edges, initial, longest) {
   // diagrams layer by the longest dependency chain, so a part
   // used from several depths sits below all of its users and
   // the dependent side reads from the top, foundations at the
-  // bottom, as in a usual architecture drawing.
-  const n = nodes.length;
-  if (!n) return "";
-  const bw = 150, bh = 46, colPitch = 272;
-  let rowPitch = 104;
-  const textW = t => [...String(t)].reduce(
-    (s, c) => s + (c.codePointAt(0) > 0x2e7f ? 11.5 : 6.5), 0);
-  const adj = Array.from({length: n}, () => []);
-  edges.forEach(e => { if (e.from !== e.to) adj[e.from].push(e.to); });
-  const layer = Array(n).fill(-1);
-  const order = Array(n).fill(0);
-  let seq = 0;
-  let roots;
+  // bottom, as in a usual architecture drawing. Screen
+  // diagrams layer by transitions from the entry screens
+  // (those no other screen leads to, several when there are
+  // several entrances); a cycle with no entrance starts at
+  // the first screen, and screens no entrance reaches sit in
+  // one final layer, as unreachable states do.
   if (initial >= 0) {
     roots = [initial];
   } else {
@@ -869,6 +891,17 @@ function layeredSvg(nodes, edges, initial, longest) {
       if (l < 0) { layer[i] = maxReached + 1; order[i] = seq++; }
     });
   }
+  return {layer, order};
+}
+
+function layeredSvg(nodes, edges, initial, longest, wide, preset) {
+  const n = nodes.length;
+  if (!n) return "";
+  const bw = 150, bh = 46, colPitch = 272;
+  let rowPitch = 104;
+  const textW = t => [...String(t)].reduce(
+    (s, c) => s + (c.codePointAt(0) > 0x2e7f ? 11.5 : 6.5), 0);
+  const {layer, order} = layeredLayers(nodes, edges, initial, longest, preset);
   const layerCount = Math.max(...layer) + 1;
   const rows = Array.from({length: layerCount}, () => []);
   nodes.forEach((_, i) => rows[layer[i]].push(i));
@@ -1221,8 +1254,9 @@ function layeredSvg(nodes, edges, initial, longest) {
     `<text x="${l.x}" y="${l.y}" text-anchor="${l.anchor}" font-size="11.5" fill="var(--muted)" stroke="var(--panel)" stroke-width="3.5" style="paint-order:stroke">${esc(l.text)}</text>`).join("");
   const boxes = nodes.map((label, i) => {
     const [x, y] = pos[i];
-    const name = String(label);
-    const lines2 = name.length > 13 ? [name.slice(0, 13), name.slice(13, 26)] : [name];
+    const name = label?.name ?? String(label);
+    const lines2 = label?.lines ?? (name.includes("\\n") ? name.split("\\n")
+      : name.length > 13 ? [name.slice(0, 13), name.slice(13, 26)] : [name]);
     const text = lines2.map((t, j) =>
       `<text x="${x}" y="${y + (j - (lines2.length - 1) / 2) * 16 + 5}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">${esc(t)}</text>`).join("");
     return `<g><title>${esc(name)}</title><rect x="${x - bw / 2}" y="${y - bh / 2}" width="${bw}" height="${bh}" rx="10" fill="var(--card)" stroke="var(--ink)" stroke-width="1.6"/>${text}</g>`;
@@ -1243,7 +1277,7 @@ function layeredSvg(nodes, edges, initial, longest) {
   });
   const totalW = W - minX, totalH = H - minY;
   const maxw = (totalW / totalH * 78).toFixed(1);
-  return figureBlock(`<div class="diagram"><svg class="state-diagram${longest ? " layered-diagram" : ""}" viewBox="${minX} ${minY} ${totalW} ${totalH}" width="${totalW}" style="--diagram-w:${totalW}px;--state-maxw:${maxw}vh" role="img">${defs}${lines}${boxes}${labelSvg}</svg></div>`);
+  return figureBlock(`<div class="diagram"><svg class="state-diagram${longest || wide ? " layered-diagram" : ""}" viewBox="${minX} ${minY} ${totalW} ${totalH}" width="${totalW}" style="--diagram-w:${totalW}px;--state-maxw:${maxw}vh" role="img">${defs}${lines}${boxes}${labelSvg}</svg></div>`);
 }
 
 function stateSvg(nodes, edges, initial) {
@@ -1252,6 +1286,113 @@ function stateSvg(nodes, edges, initial) {
 
 function componentSvg(nodes, edges) {
   return layeredSvg(nodes, edges, -1, true);
+}
+
+function screenSvg(nodes, edges, preset) {
+  // Entry screens (no incoming transition) form the top layer;
+  // the enlarge control stays available at every width, as for
+  // component diagrams, because a whole-system screen diagram
+  // is usually wider than the column (#658).
+  return layeredSvg(nodes, edges, -1, false, true, preset);
+}
+
+// Screen identity for the transition diagrams (#658): a known
+// screen is its item ID, so two screens sharing one title stay
+// two nodes, told apart by the ID in their labels. A destination naming a screen by ID joins that
+// screen; naming it by a title only one screen carries joins
+// that screen; a title several screens share, or no screen
+// carries, becomes a node of its own under the written name.
+// Shared by the whole-system diagram and the per-screen
+// diagram so the two never disagree about which node is which.
+function screenIdentity() {
+  const screens = items.filter(i => prefix(i.id) === "SCR")
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const labelOf = i => {
+    const title = String(i.title || i.id);
+    // Title over ID, as the other item diagrams label their
+    // nodes (#572). The ID goes on its own line, untruncated:
+    // appended to a long title it would fall past the box's
+    // two-line limit and same-title screens would look alike.
+    return title === i.id ? title
+      : `${shorten(title, 13)}\n（${i.id}）`;
+  };
+  const byIdKey = new Map(screens.map(i => [i.id, i]));
+  const byTitle = new Map();
+  screens.forEach(i => {
+    const title = String(i.title || i.id);
+    if (!byTitle.has(title)) byTitle.set(title, []);
+    byTitle.get(title).push(i);
+  });
+  const resolve = to => {
+    const written = String(to);
+    if (byIdKey.has(written)) return written;
+    const named = byTitle.get(written);
+    return named && named.length === 1 ? named[0].id : "name:" + written;
+  };
+  const label = key => byIdKey.has(key) ? labelOf(byIdKey.get(key))
+    : key.slice("name:".length);
+  return {screens, resolve, label};
+}
+
+// Every screen item's transitions in one graph, for the screen
+// transitions page (#658). Screens that take part in no
+// transition are left out, as on the generated Markdown page.
+function screenGraph() {
+  const {screens, resolve, label} = screenIdentity();
+  const keys = [], edges = [];
+  const nodeIndex = key => {
+    let j = keys.indexOf(key);
+    if (j < 0) { j = keys.length; keys.push(key); }
+    return j;
+  };
+  for (const i of screens) {
+    for (const tr of (Array.isArray(i.transitions) ? i.transitions : [])) {
+      if (!tr || typeof tr !== "object" || tr.to === null || tr.to === undefined
+          || String(tr.to) === "") continue;
+      edges.push({from: nodeIndex(i.id), to: nodeIndex(resolve(tr.to)),
+        label: tr.on === null || tr.on === undefined ? "" : String(tr.on)});
+    }
+  }
+  return {keys, nodes: keys.map(label), edges};
+}
+
+function screensPage() {
+  const {nodes, edges} = screenGraph();
+  let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
+    + `<h2 class="title">画面遷移図</h2>`;
+  if (!edges.length)
+    return h + `<p class="body">画面遷移が記録された画面仕様はありません。</p></div>`;
+  h += `<p class="body">全画面の遷移を上から下へ描いています。上段が入口画面（他の画面から遷移されない画面）で、矢印は遷移の向き、ラベルは遷移の操作を表します。戻り遷移は破線で右側を通ります。</p>`;
+  h += screenSvg(nodes, edges);
+  return h + "</div>";
+}
+
+// Build the full dependency graph (#660) so a job keeps its place
+// in the longest chain even when only its immediate neighbours
+// are shown. A missing predecessor still has a node of its own.
+function jobGraph() {
+  const keys = [], edges = [], seen = new Set();
+  const index = new Map();
+  const nodeIndex = id => {
+    if (!index.has(id)) { index.set(id, keys.length); keys.push(id); }
+    return index.get(id);
+  };
+  for (const job of items) {
+    if (prefix(job.id) !== "JOB" || !Array.isArray(job.job_dependencies)) continue;
+    for (const dep of job.job_dependencies) {
+      if (typeof dep?.job_ref !== "string" || !dep.job_ref.trim()) continue;
+      const label = String(dep.wait_for || "完了後");
+      const from = nodeIndex(dep.job_ref), to = nodeIndex(job.id);
+      // Identical arrows add no information, but different wait
+      // conditions between the same jobs keep their own labels.
+      const key = JSON.stringify([from, to, label]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({from, to, label});
+    }
+  }
+  const byKey = new Map(items.map(i => [i.id, i]));
+  return {keys, nodes: keys.map(id => graphItem(byKey.get(id), id)), edges};
 }
 
 function diagramFor(item) {
@@ -1263,11 +1404,44 @@ function diagramFor(item) {
     return stateSvg(item.states.map(s => s === item.initial_state ? s + "（初期）" : s),
       edges, item.states.indexOf(item.initial_state));
   }
-  if (t === "SCR" && Array.isArray(item.transitions) && item.transitions.length) {
-    const nodes = [item.title, ...new Set(item.transitions.map(tr => tr.to))];
-    const edges = item.transitions.map(tr => ({from: 0, to: nodes.indexOf(tr.to), label: tr.on || ""}));
-    nodes[0] = graphItem(item);
-    return graphSvg(nodes, edges);
+  if (t === "SCR") {
+    // Layered like the overview (#658), reusing the overview's
+    // layers so a mutual transition reads the same way on both
+    // screens' pages: the screen the overview puts above stays
+    // above, and the way back is the dashed return. Both
+    // directions are drawn, so a screen with only incoming
+    // transitions (a completion screen, say) still gets its
+    // diagram. A destination naming this screen is a self loop.
+    const {resolve, label} = screenIdentity();
+    const keys = [], edges = [];
+    const nodeIndex = key => {
+      let j = keys.indexOf(key);
+      if (j < 0) { j = keys.length; keys.push(key); }
+      return j;
+    };
+    const labelOf = tr => tr.on === null || tr.on === undefined ? "" : String(tr.on);
+    const valid = tr => tr && typeof tr === "object"
+      && tr.to !== null && tr.to !== undefined && String(tr.to) !== "";
+    for (const other of items) {
+      if (other.id === item.id || prefix(other.id) !== "SCR"
+          || !Array.isArray(other.transitions)) continue;
+      for (const tr of other.transitions) {
+        if (valid(tr) && resolve(tr.to) === item.id)
+          edges.push({from: nodeIndex(other.id),
+            to: nodeIndex(item.id), label: labelOf(tr)});
+      }
+    }
+    for (const tr of (Array.isArray(item.transitions) ? item.transitions : [])) {
+      if (!valid(tr)) continue;
+      edges.push({from: nodeIndex(item.id), to: nodeIndex(resolve(tr.to)),
+        label: labelOf(tr)});
+    }
+    if (!edges.length) return "";
+    const graph = screenGraph();
+    const {layer} = layeredLayers(graph.nodes, graph.edges, -1, false);
+    const layerOf = new Map(graph.keys.map((key, i) => [key, layer[i]]));
+    const preset = keys.map(key => layerOf.get(key) ?? layerOf.get(item.id) ?? 0);
+    return screenSvg(keys.map(label), edges, preset);
   }
   if (t === "FLOW" && Array.isArray(item.stages) && item.stages.length) return flowSvg(item.stages);
   if ((t === "DES" || t === "DDES") && Array.isArray(item.components) && item.components.length) {
@@ -1280,10 +1454,19 @@ function diagramFor(item) {
     const names = item.participants.map(p => p.system + (p.role ? `（${p.role}）` : ""));
     return graphSvg(names, [{from: 0, to: 1, label: itemName(item)}]);
   }
-  if (t === "JOB" && Array.isArray(item.job_dependencies) && item.job_dependencies.length) {
-    const nodes = [...item.job_dependencies.map(d => graphItem(byId[d.job_ref], d.job_ref)), graphItem(item)];
-    const edges = item.job_dependencies.map((d, i) => ({from: i, to: nodes.length - 1, label: d.wait_for || "完了後"}));
-    return graphSvg(nodes, edges);
+  if (t === "JOB") {
+    const graph = jobGraph();
+    const target = graph.keys.indexOf(item.id);
+    const incident = graph.edges.filter(e => e.from === target || e.to === target);
+    if (!incident.length) return "";
+    // Use the global longest-path layers (#660): cycles share
+    // a layer and dependencies that skip layers use solid lanes.
+    const {layer} = layeredLayers(graph.nodes, graph.edges, -1, true);
+    const indices = [...new Set(incident.flatMap(e => [e.from, e.to]))];
+    const edges = incident.map(e => ({from: indices.indexOf(e.from),
+      to: indices.indexOf(e.to), label: e.label}));
+    return layeredSvg(indices.map(i => graph.nodes[i]), edges, -1, true, false,
+      indices.map(i => layer[i]));
   }
   if ((t === "DATA" || t === "PDATA") && Array.isArray(item.fields)) {
     const refs = item.fields.filter(f => f.ref && byId[f.ref]);
@@ -1525,9 +1708,11 @@ function sectionText(item, k, v) {
     }).join(" ");
     return cleanText(`${drawn} ${flattenText(v)}`);
   }
-  if (k === "rules" && v && typeof v === "object" && !Array.isArray(v))
+  if ((k === "rules" || k === "screen_rules") && v && typeof v === "object" && !Array.isArray(v)) {
+    const groups = k === "screen_rules" ? SCREEN_RULE_GROUP : RULE_GROUP;
     return cleanText(Object.entries(v).map(([group, list]) =>
-      `${RULE_GROUP[group] || group} ${flattenText(list)}`).join(" "));
+      `${groups[group] || group} ${flattenText(list)}`).join(" "));
+  }
   return cleanText(flattenText(v, k));
 }
 const sectionHref = (item, key) => `#${esc(item.id)}/${encodeURIComponent(key)}`;
@@ -1592,6 +1777,7 @@ function itemSections(item) {
       diagramDone = true;
     }
     const body = k === "rules" ? rulesHtml(v)
+      : k === "screen_rules" ? rulesHtml(v, SCREEN_RULE_GROUP)
       : REG_REF[k] ? (regRefHtml(k, v) ?? valueHtml(v, k))
       : k === "calendar_ref" && typeof v === "string" ? (calendarRefHtml(v) ?? `<p class="body">${esc(v)}</p>`)
       : k === "layout" && v && (v.file || Array.isArray(v)) ? layoutHtml(v)
@@ -1629,6 +1815,28 @@ function itemSections(item) {
 // link, so a section can be pointed at from a search result,
 // the contents list, or a copied link alike.
 const PAGE_TOC_MIN = 8;
+// Previous/next reading order (#668): the menu/home type order,
+// ID order within a type, across all items so a reader can walk
+// the whole specification; the label names the neighbour's type
+// so a type boundary is visible. Unknown prefixes follow,
+// grouped by prefix. The generated Markdown uses the same order.
+const readingOrder = (() => {
+  const groups = {};
+  for (const i of items) (groups[prefix(i.id)] ||= []).push(i);
+  const types = [...TYPE_ORDER.filter(t => groups[t]),
+    ...Object.keys(groups).filter(t => !TYPE_ORDER.includes(t)).sort()];
+  return types.flatMap(t => groups[t].slice().sort((a, b) => a.id.localeCompare(b.id)));
+})();
+function prevNextNav(item, foot) {
+  const at = readingOrder.indexOf(item);
+  if (at < 0 || readingOrder.length < 2) return "";
+  const link = (other, cls, arrow, word) =>
+    `<a class="${cls}" href="#${esc(other.id)}"><span class="pn-dir">${arrow} ${word}の仕様書（${esc(TYPE_LABEL[prefix(other.id)] || prefix(other.id))}）</span>${esc(itemName(other))}</a>`;
+  const prev = at > 0 ? link(readingOrder[at - 1], "pn-prev", "←", "前") : "";
+  const next = at + 1 < readingOrder.length
+    ? link(readingOrder[at + 1], "pn-next", "→", "次") : "";
+  return `<div class="prev-next${foot ? " foot" : ""}" aria-label="前後の仕様書">${prev}${next}</div>`;
+}
 function itemPage(item, targetKey) {
   let h = `<div class="card">
     <span class="badge">${esc(item.id)}</span><span class="badge">${esc(TYPE_LABEL[prefix(item.id)] || item.type || "")}</span><span class="badge ${esc(item.status || "")}">${esc(statusJa(item.status))}</span>
@@ -1659,6 +1867,7 @@ function itemPage(item, targetKey) {
   // a search excerpt from the summary is readable on landing.
   if (item.summary && item.description && item.summary !== item.title)
     h += `<p class="summary-lead">${esc(item.summary)}</p>`;
+  h += prevNextNav(item, false);
   const sections = itemSections(item);
   if (sections.length >= PAGE_TOC_MIN) {
     h += `<details class="page-toc"><summary>このページの目次</summary><ul>`
@@ -1670,6 +1879,7 @@ function itemPage(item, targetKey) {
     const heading = sec.key === "_basic" ? "" : `<h3>${esc(sec.label)}</h3>`;
     h += `<section data-section="${esc(sec.key)}"${sec.key === targetKey ? ' class="section-target"' : ""}>${anchor}${heading}${sec.html}</section>`;
   }
+  h += prevNextNav(item, true);
   return h + "</div>";
 }
 
@@ -1797,6 +2007,8 @@ function commonMenu() {
     `<a href="#_project" data-id="_project">プロジェクト概要</a>` +
     `<a href="#_digest" data-id="_digest">確認ダイジェスト（承認待ち${d.pending.length}・未決${d.qCount}${d.changed.length ? `・承認後変更${d.changed.length}` : ""}）</a>` +
     `<a href="#_matrix" data-id="_matrix">トレーサビリティ</a>` +
+    (screenGraph().edges.length
+      ? `<a href="#_screens" data-id="_screens">画面遷移図</a>` : "") +
     (changes.length || changesBroken.length
       ? `<a href="#_changes" data-id="_changes">変更提案（${changes.length}件）</a>` : "") +
     regs.map(n => `<a href="#_registry/${n}" data-id="_registry/${n}">${esc(REGISTRY_LABEL[n])}</a>`).join("");
@@ -1872,17 +2084,20 @@ function matrixPage() {
 // of truth. Nothing here is written by an AI at build time; the
 // three-line summary is composed from pending requirements'
 // summary fields and the pending/open-question counts.
-// Digest lists group by type in menu order (#646, #654) so the
+// Digest sections group by type in menu order (#646, #654, #662) so the
 // per-type counts are visible at a glance; the grouping is shown
 // even for a single type, so the layout does not change shape as
 // items are added or cleared.
-function digestGroupedList(list, renderItem) {
-  const groups = {};
+function digestGrouped(list, renderGroup, countLabel = group => `${group.length}件`) {
+  const groups = Object.create(null);
   for (const i of list) (groups[prefix(i.id)] ||= []).push(i);
   const types = [...TYPE_ORDER.filter(t => groups[t]),
-    ...Object.keys(groups).filter(t => !TYPE_LABEL[t]).sort()];
-  return types.map(t => `<h4>${esc(TYPE_LABEL[t] || t)}（${groups[t].length}件）</h4><ul>`
-    + groups[t].map(renderItem).join("") + "</ul>").join("");
+    ...Object.keys(groups).filter(t => !TYPE_ORDER.includes(t)).sort()];
+  return types.map(t => `<h4>${esc(TYPE_ORDER.includes(t) ? TYPE_LABEL[t] : t)}（${countLabel(groups[t])}）</h4>`
+    + renderGroup(groups[t])).join("");
+}
+function digestGroupedList(list, renderItem) {
+  return digestGrouped(list, group => "<ul>" + group.map(renderItem).join("") + "</ul>");
 }
 function digestPage() {
   const {pending, questioned, qCount, changed} = digestData();
@@ -1933,10 +2148,12 @@ function digestPage() {
     : `<p class="body">承認待ち項目に紐づく決定記録（DEC）はありません。ヒアリングで「おまかせ」とした点は、正本には記録されないため、承認依頼の報告側で示されます。</p>`;
   h += `</section>`;
   // 未決事項: open questions as recorded, proposals included.
+  // Count questions rather than items to match the section total (#662).
   h += `<section><h3>⚠ 未決事項（${qCount}件）</h3>`;
   h += qCount
-    ? questioned.map(i => `<p style="margin:10px 0 4px">${itemLink(i)}</p><ul>`
-        + i.open_questions.map(q => `<li>${esc(q)}</li>`).join("") + "</ul>").join("")
+    ? digestGrouped(questioned, group => group.map(i => `<p style="margin:10px 0 4px">${itemLink(i)}</p><ul>`
+        + i.open_questions.map(q => `<li>${esc(q)}</li>`).join("") + "</ul>").join(""),
+        group => `未決事項${group.reduce((n, i) => n + i.open_questions.length, 0)}件`)
     : `<p class="body">未決事項はありません。</p>`;
   h += `</section>`;
   // 承認後に変わった項目: approved items whose meaning no longer
@@ -1952,7 +2169,7 @@ function digestPage() {
   // 承認対象と影響範囲: downstream, suspect flags and coverage
   // gaps, all judged from links and fields in the source.
   if (pending.length) {
-    const rows = pending.map(i => {
+    const renderRow = i => {
       const down = (i.links?.downstream || []).filter(id => byId[id]);
       const notes = [];
       if (Array.isArray(i.suspect) && i.suspect.length)
@@ -1980,9 +2197,12 @@ function digestPage() {
         + `<td data-label="状態"><span class="badge ${esc(i.status || "")}">${esc(statusJa(i.status))}</span></td>`
         + `<td data-label="下流">${down.length ? down.map(id => itemLink(byId[id])).join("<br>") : "なし"}</td>`
         + `<td data-label="確認ポイント">${notes.length ? notes.map(esc).join("<br>") : "—"}</td></tr>`;
-    }).join("");
+    };
+    // Keep each type independently scrollable on narrow screens (#662);
+    // enhanceTables shows a hint only for tables that overflow.
     h += `<section><h3>承認対象と影響範囲</h3>`
-      + tableHtml("table-compare", "<th>項目</th><th>状態</th><th>下流</th><th>確認ポイント</th>", rows)
+      + digestGrouped(pending, group => tableHtml("table-compare",
+          "<th>項目</th><th>状態</th><th>下流</th><th>確認ポイント</th>", group.map(renderRow).join("")))
       + `<p class="body" style="margin-top:10px">検証エラー・警告の件数は、検証（tora-validate）と生成ゲートの結果で確認してください。このページは正本の状態から機械的に組み立てています。</p></section>`;
   }
   h += `<section><h3>承認するとどうなるか</h3><ul>`
@@ -2016,16 +2236,26 @@ function changesPage() {
   if (changesBroken.length)
     h += `<section><h3>読み込めなかった提案ファイル</h3><ul>`
       + changesBroken.map(n => `<li>${esc(n)}</li>`).join("") + `</ul></section>`;
-  if (changes.length) {
-    const rows = changes.map(p => {
+  // Group by workflow status so active proposals are easy to find
+  // even when the change history grows (#664).
+  const groups = new Map(Object.keys(CHANGE_STATUS_JA).map(status => [status, []]));
+  groups.set(null, []);
+  for (const p of changes) {
+    (groups.get(p.change?.status) || groups.get(null)).push(p);
+  }
+  for (const [status, group] of groups) {
+    if (!group.length) continue;
+    const label = status === null ? "不明な状態" : CHANGE_STATUS_JA[status];
+    const rows = group.map(p => {
       const c = p.change || {};
       const n = (Array.isArray(p.changes) ? p.changes : []).filter(e => e && typeof e === "object").length;
       return `<tr><td data-label="提案"><a href="${changeHref(p)}">${esc(changeTitle(p))}</a></td>`
-        + `<td data-label="状態">${esc(CHANGE_STATUS_JA[c.status] || c.status || "")}</td>`
+        + `<td data-label="状態">${esc(status === null ? c.status || "" : label)}</td>`
         + `<td data-label="作成">${esc(c.created || "")}</td>`
         + `<td data-label="変更対象">${n}件</td></tr>`;
     }).join("");
-    h += `<section>` + tableHtml("table-compare", "<th>提案</th><th>状態</th><th>作成</th><th>変更対象</th>", rows) + `</section>`;
+    h += `<section><h3>${esc(label)}（${group.length}件）</h3>`
+      + tableHtml("table-compare", "<th>提案</th><th>状態</th><th>作成</th><th>変更対象</th>", rows) + `</section>`;
   }
   return h + "</div>";
 }
@@ -2171,6 +2401,11 @@ function renderMenu() {
   }
   const groups = {};
   for (const h of hit) (groups[prefix(h.item.id)] ||= []).push(h);
+  // Within a type the menu is ID order, like the home list and
+  // the previous/next reading order (#668); the source file path
+  // order would put e.g. tests/frontend after tests/auth.
+  for (const t of Object.keys(groups))
+    groups[t].sort((a, b) => a.item.id.localeCompare(b.item.id));
   // Menu labels are the title only (#656); the ID is shown on
   // hover through the title attribute, which carries the full
   // "title (ID)" name (#633). An item without a title falls back
@@ -2348,6 +2583,7 @@ function route() {
   document.getElementById("main").innerHTML = back + (
     id === "_digest" ? digestPage()
     : id === "_matrix" ? matrixPage()
+    : id === "_screens" ? screensPage()
     : id === "_project" ? projectPage()
     : changeParts !== null ? (changeStem === undefined ? changesPage() : changePage(changeStem))
     : regParts !== null ? registryPage(regName, regEntry, regOrdinal)

@@ -2,7 +2,8 @@
 """Assemble the material pack for a semantic (AI) conformance check of one item.
 Usage: python3 semantic_prep.py <specs_folder> <code_dir> <ITEM-ID>
 Prints, for the item: its full YAML, the registry entries it references
-(params / errors / logs / metrics, resolved to their definitions), a
+(params / errors / logs / metrics / notifications / design tokens,
+resolved to their definitions), a
 per-reference checklist for those references, the downstream
 TEST items, files recorded in implementation plans, and code files that
 mention the item ID. Read-only; the judgment itself is the AI's job
@@ -55,7 +56,11 @@ def _registry_refs(src, item):
             ("errors", load_registry(src, "errors.yaml", "errors", "code"), item.get("error_codes") or []),
             ("logs", load_registry(src, "logs.yaml", "logs", "event"), item.get("log_events") or []),
             ("metrics", load_registry(src, "metrics.yaml", "metrics", "name"), item.get("metric_events") or []),
-            ("notifications", load_registry(src, "notifications.yaml", "notifications", "event"), item.get("notification_events") or [])]
+            ("notifications", load_registry(src, "notifications.yaml", "notifications", "event"), item.get("notification_events") or []),
+            ("design", load_registry(src, "design.yaml", "tokens", "name"),
+             [token for rule in (item.get("design_rules") if isinstance(item.get("design_rules"), list) else [])
+              if isinstance(rule, dict)
+              for token in (rule.get("tokens") if isinstance(rule.get("tokens"), list) else [])])]
 
 
 def print_registries(src, item):
@@ -83,7 +88,9 @@ def print_reference_checklist(src, item):
     for label, ref in rows:
         print(f"- [{label}] {ref}: record the implementation location and the condition for this value, one row per reference")
     for label, _table, refs in regs:
-        if len(refs) >= 2:
+        # Design tokens are bound to their rule in design_rules, so
+        # the condition for each token is already stated there (#670).
+        if label != "design" and len(refs) >= 2:
             print(f"- NOTE: this item references {len(refs)} [{label}] values. If the item does not state which condition uses which value, report that as an ambiguity.")
     print()
 

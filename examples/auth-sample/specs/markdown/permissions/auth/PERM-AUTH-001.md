@@ -29,6 +29,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（非機能要件）: [ログインAPIの応答性能とパスワード保護（NFR-AUTH-001）](../../nonfunctional/NFR-AUTH-001.md)　｜　→ 次の仕様書（状態遷移）: [アカウントの状態遷移（STATE-AUTH-001）](../../states/auth/STATE-AUTH-001.md)
 
 ## 概要
 
@@ -57,3 +58,7 @@ downstream:
 ### 下流
 
 - テスト仕様: [ジョブと権限と状態遷移の確認（TEST-AUTH-006）](../../tests/auth/TEST-AUTH-006.md)
+
+---
+
+← 前の仕様書（非機能要件）: [ログインAPIの応答性能とパスワード保護（NFR-AUTH-001）](../../nonfunctional/NFR-AUTH-001.md)　｜　→ 次の仕様書（状態遷移）: [アカウントの状態遷移（STATE-AUTH-001）](../../states/auth/STATE-AUTH-001.md)

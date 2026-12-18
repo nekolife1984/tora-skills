@@ -29,6 +29,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（データ（論理））: [ユーザー（論理）（DATA-USER-001）](../logical/DATA-USER-001.md)　｜　→ 次の仕様書（非機能要件）: [ログインAPIの応答性能とパスワード保護（NFR-AUTH-001）](../../nonfunctional/NFR-AUTH-001.md)
 
 ## 概要
 
@@ -69,3 +70,7 @@ downstream:
 ### 下流
 
 - 設計: [認証サービス（バックエンド基本設計）（DES-AUTH-001）](../../designs/backend/DES-AUTH-001.md)
+
+---
+
+← 前の仕様書（データ（論理））: [ユーザー（論理）（DATA-USER-001）](../logical/DATA-USER-001.md)　｜　→ 次の仕様書（非機能要件）: [ログインAPIの応答性能とパスワード保護（NFR-AUTH-001）](../../nonfunctional/NFR-AUTH-001.md)

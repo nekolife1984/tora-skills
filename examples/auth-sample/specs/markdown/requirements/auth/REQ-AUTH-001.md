@@ -27,6 +27,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+→ 次の仕様書（要件）: [連続失敗したアカウントを一時的にロックする（REQ-AUTH-002）](REQ-AUTH-002.md)
 
 ## 概要
 
@@ -51,3 +52,7 @@ downstream:
 
 - 機能仕様: [ログイン処理の振る舞い（SPEC-AUTH-001）](../../specifications/common/auth/SPEC-AUTH-001.md)（満たす）
 - 非機能要件: [ログインAPIの応答性能とパスワード保護（NFR-AUTH-001）](../../nonfunctional/NFR-AUTH-001.md)
+
+---
+
+→ 次の仕様書（要件）: [連続失敗したアカウントを一時的にロックする（REQ-AUTH-002）](REQ-AUTH-002.md)

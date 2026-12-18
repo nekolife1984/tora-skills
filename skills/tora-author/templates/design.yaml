@@ -34,6 +34,12 @@ layers:
 classes:
   - { name: <クラス名>, responsibility: <責務>, location: <ファイルの場所> }
 decisions: []
+# フロントエンド基本設計では、画面をまたぐデザインの使い方の決まりを design_rules に書く。
+# design_rules:
+#   - target: <対象（ボタン、余白、文言など）>
+#     rule: <使い方の決まり>
+#     tokens: [<参照するデザイントークン名>]
+#     rationale: <理由>
 # level: detailed の場合だけ functions を使う。
 # functions:
 #   - name: <fn>

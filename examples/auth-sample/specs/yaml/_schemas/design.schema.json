@@ -137,6 +137,36 @@
       "items": {
         "type": "object"
       }
+    },
+    "design_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "target",
+          "rule"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "rationale": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "$defs": {

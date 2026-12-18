@@ -30,6 +30,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（権限マトリクス）: [認証まわりの権限マトリクス（PERM-AUTH-001）](../../permissions/auth/PERM-AUTH-001.md)　｜　→ 次の仕様書（バッチ・ジョブ）: [期限切れロックの自動解除ジョブ（JOB-AUTH-001）](../../jobs/auth/JOB-AUTH-001.md)
 
 ## 概要
 
@@ -99,3 +100,7 @@ stateDiagram-v2
 
 - バッチ・ジョブ: [期限切れロックの自動解除ジョブ（JOB-AUTH-001）](../../jobs/auth/JOB-AUTH-001.md)
 - テスト仕様: [ジョブと権限と状態遷移の確認（TEST-AUTH-006）](../../tests/auth/TEST-AUTH-006.md)
+
+---
+
+← 前の仕様書（権限マトリクス）: [認証まわりの権限マトリクス（PERM-AUTH-001）](../../permissions/auth/PERM-AUTH-001.md)　｜　→ 次の仕様書（バッチ・ジョブ）: [期限切れロックの自動解除ジョブ（JOB-AUTH-001）](../../jobs/auth/JOB-AUTH-001.md)

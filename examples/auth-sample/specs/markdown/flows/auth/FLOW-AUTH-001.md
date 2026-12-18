@@ -30,6 +30,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（機能仕様）: [アカウントロックの振る舞い（SPEC-AUTH-002）](../../specifications/common/auth/SPEC-AUTH-002.md)　｜　→ 次の仕様書（画面仕様）: [ログイン画面（SCR-AUTH-001）](../../specifications/frontend/auth/SCR-AUTH-001.md)
 
 ## 概要
 
@@ -101,3 +102,7 @@ flowchart TD
 - 状態遷移: [アカウントの状態遷移（STATE-AUTH-001）](../../states/auth/STATE-AUTH-001.md)
 - 権限マトリクス: [認証まわりの権限マトリクス（PERM-AUTH-001）](../../permissions/auth/PERM-AUTH-001.md)
 - テスト仕様: [アカウントロックの確認（TEST-AUTH-002）](../../tests/auth/TEST-AUTH-002.md)
+
+---
+
+← 前の仕様書（機能仕様）: [アカウントロックの振る舞い（SPEC-AUTH-002）](../../specifications/common/auth/SPEC-AUTH-002.md)　｜　→ 次の仕様書（画面仕様）: [ログイン画面（SCR-AUTH-001）](../../specifications/frontend/auth/SCR-AUTH-001.md)

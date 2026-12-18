@@ -66,7 +66,7 @@ evidence_check は、Python ファイルでは関数の定義まで照合し、�
 ## 材料
 
 最初に `scripts/semantic_prep.py <specs> <code_dir> <ITEM-ID>` を実行し、材料をそろえる。
-材料は、正本YAMLと、参照する登録簿（params、errors、logs、metrics、notifications）の解決済みの定義と、下流のTEST項目と、計画に記録されたファイルと、項目IDを参照するコードファイルと、適用される方針（POL）である。
+材料は、正本YAMLと、参照する登録簿（params、errors、logs、metrics、notifications、design）の解決済みの定義と、下流のTEST項目と、計画に記録されたファイルと、項目IDを参照するコードファイルと、適用される方針（POL）である。
 候補ファイルが複数ある場合は、計画に記録されたファイルを優先する。
 別計画の関連仕様と、値の最終的な利用・出力箇所は、材料に含まれていないことがある。
 その場合は、変更ファイルに記録された仕様IDと、仕様項目のリンクと、変更箇所の呼び出し元・呼び出し先から候補をたどり、影響する仕様IDと最終利用箇所を判定材料に追加する。
@@ -99,7 +99,7 @@ evidence_check は、Python ファイルでは関数の定義まで照合し、�
 
 ## 登録簿の参照の照合
 
-参照欄（uses_params、error_codes、log_events、metric_events、notification_events）の各値について、実装箇所と発生条件を1件ずつ記録する。レポートには、参照1件ごとの行を作る（材料の Registry reference checklist の行に対応させる）。
+参照欄（uses_params、error_codes、log_events、metric_events、notification_events、design_rules の tokens）の各値について、実装箇所と発生条件を1件ずつ記録する。レポートには、参照1件ごとの行を作る（材料の Registry reference checklist の行に対応させる）。
 条件から実装箇所までの経路を示せない値は、充足と判定しない。実装者の解釈をそのまま根拠にして充足にすることもしない。
 1つの項目が同じ種類の値を複数参照していて、どの条件でどの値を使うかが項目に書かれていない場合は、その曖昧さを報告する。該当する参照の判定は不明または部分的とし、理由に曖昧さの内容を書く。
 参照が1件だけの項目と、参照のない項目では、条件と値の対応の確認と曖昧さの報告は要らない（対応づける相手が無いため）。値ごとの実装箇所の記録は、通常の照合の範囲で行う。

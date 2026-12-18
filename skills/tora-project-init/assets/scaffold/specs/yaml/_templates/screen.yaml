@@ -15,7 +15,7 @@ links:
   upstream: []
   downstream: []
 description: |
-  <画面の概要>
+  <何のための画面かを1〜2文で。操作・表示・見た目の決まりは概要に書かない>
 # layout:  # レイアウト図（付ける場合だけ有効化する。図は specs/yaml/assets/ に置く。状態ごとに複数枚置ける。1枚だけなら file と binding を直接書く形でもよい）
 #   - { state: 通常時, file: assets/<図のファイル>.svg, binding: <図の何が仕様で何が参考か> }
 rationale: |
@@ -24,6 +24,15 @@ fields:
   - { name: <name>, label: <ラベル>, control: text, required: true }
 actions:
   - { name: <action>, label: <ラベル>, calls: <IF-ID> }
+# screen_rules:  # 画面固有の決まり（必要な分類だけ書く。分類は operation=操作 / display=表示 / appearance=見た目 / state=状態 の固定4種。配置の並び・位置・幅は display、色・形・余白は appearance。全画面共通の見た目は基本設計の design_rules へ）
+#   operation:
+#     - { id: OP1, text: <活性条件・キー操作などの決まり> }
+#   display:
+#     - { id: DP1, text: <表示条件・初期表示・並び順などの決まり> }
+#   appearance:
+#     - { id: AP1, text: <この画面だけの見た目の決まり> }
+#   state:
+#     - { id: ST1, text: <読み込み中・空・エラーなどの状態表示の決まり> }
 transitions:
   - { on: <結果>, to: <遷移先> }
 messages:

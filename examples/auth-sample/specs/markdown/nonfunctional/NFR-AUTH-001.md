@@ -31,6 +31,7 @@ downstream:
 
 [← 仕様目次へ戻る](../index.md)
 
+← 前の仕様書（データ（物理））: [users テーブル（物理）（PDATA-USER-001）](../data/physical/PDATA-USER-001.md)　｜　→ 次の仕様書（権限マトリクス）: [認証まわりの権限マトリクス（PERM-AUTH-001）](../permissions/auth/PERM-AUTH-001.md)
 
 ## 概要
 
@@ -55,3 +56,7 @@ downstream:
 - 設計: [認証サービス（バックエンド基本設計）（DES-AUTH-001）](../designs/backend/DES-AUTH-001.md)
 - 運用仕様: [認証DBのポイントインタイム復元（OPS-AUTH-001）](../operations/auth/OPS-AUTH-001.md)
 - 決定記録: [パスワードのハッシュ方式に bcrypt を採用する（DEC-0001）](../decisions/DEC-0001.md)
+
+---
+
+← 前の仕様書（データ（物理））: [users テーブル（物理）（PDATA-USER-001）](../data/physical/PDATA-USER-001.md)　｜　→ 次の仕様書（権限マトリクス）: [認証まわりの権限マトリクス（PERM-AUTH-001）](../permissions/auth/PERM-AUTH-001.md)

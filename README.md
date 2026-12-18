@@ -43,7 +43,7 @@ python3 <tora-project-init の配置先>/scripts/update_tools.py <project>
 
 ```
 git clone https://github.com/nekolife1984/tora-skills
-cd tora
+cd tora-skills
 python3 install.py
 ```
 

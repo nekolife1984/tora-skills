@@ -106,6 +106,8 @@ LINK_TYPES = ("satisfies", "verifies", "derives", "refines", "uses")
 CONNECTIVES = ("かつ", "および", "または", "もしくは")
 EARS_PATTERNS = ("ubiquitous", "event-driven", "state-driven", "optional", "unwanted")
 RULE_ID_PREFIXES = {"ubiquitous": "U", "event-driven": "E", "state-driven": "S", "optional": "O", "unwanted": "X"}
+SCREEN_RULE_CATEGORIES = ("operation", "display", "appearance", "state")
+SCREEN_RULE_ID_PREFIXES = {"operation": "OP", "display": "DP", "appearance": "AP", "state": "ST"}
 DEFAULT_TYPE_CODES = ["REQ", "SPEC", "FLOW", "SCR", "IF", "DATA", "PDATA", "NFR", "PERM", "STATE", "JOB", "DEP", "OPS", "DES", "DDES", "DEC", "TEST", "POL"]
 if proj_file.exists():
     try:
@@ -310,7 +312,46 @@ for iid, it in items.items():
                     errors.append(f"{iid}: {_where}: id must be {_expected} (numbered per pattern in source order)")
                 if not isinstance(rule.get("text"), str) or not rule["text"]:
                     errors.append(f"{iid}: {_where}: text is required")
-    _vague_src = {k: v for k, v in it["data"].items() if k != "rules"
+    screen_rules = it["data"].get("screen_rules")
+    if "screen_rules" in it["data"] and it["data"].get("type") != "screen":
+        errors.append(f"{iid}: screen_rules is only for screen items")
+    if isinstance(screen_rules, list):
+        errors.append(f"{iid}: screen_rules must be grouped by category (a mapping from the category name to its rules); the flat list form is not accepted")
+    elif "screen_rules" in it["data"] and not isinstance(screen_rules, dict):
+        errors.append(f"{iid}: screen_rules must be a mapping from the category name to its rules")
+    if isinstance(screen_rules, dict):
+        for _g in screen_rules:
+            if _g not in SCREEN_RULE_CATEGORIES:
+                errors.append(f"{iid}: screen_rules category {_g!r} must be one of {list(SCREEN_RULE_CATEGORIES)}")
+            elif not isinstance(screen_rules[_g], list):
+                errors.append(f"{iid}: screen_rules category {_g!r} must be a list of rules")
+        for _g in SCREEN_RULE_CATEGORIES:
+            _grules = screen_rules.get(_g)
+            if not isinstance(_grules, list):
+                continue
+            _prefix = SCREEN_RULE_ID_PREFIXES[_g]
+            for _n, rule in enumerate(_grules, 1):
+                if not isinstance(rule, dict):
+                    errors.append(f"{iid}: screen_rules category {_g!r}: each rule must be a mapping with id and text")
+                    continue
+                _rid = rule.get("id")
+                _where = f"screen_rules {_rid}" if isinstance(_rid, str) and _rid else "screen_rules"
+                _extra = sorted(str(k) for k in rule if k not in ("id", "text"))
+                if _extra:
+                    errors.append(f"{iid}: {_where}: unknown key(s) {', '.join(_extra)}; a screen rule carries only id and text")
+                _expected = f"{_prefix}{_n}"
+                if _rid != _expected:
+                    errors.append(f"{iid}: {_where}: id must be {_expected} (numbered per category in source order)")
+                if not isinstance(rule.get("text"), str) or not rule["text"].strip():
+                    errors.append(f"{iid}: {_where}: text is required")
+                elif isinstance(rule.get("text"), str):
+                    rhits = [w for w in VAGUE_WORDS if w in rule["text"]]
+                    if rhits:
+                        warnings.append(f"{iid}: possibly vague wording in {_where}: {', '.join(rhits)}")
+                    _found = [w for w in CONNECTIVES if w in rule["text"]]
+                    if sum(rule["text"].count(w) for w in CONNECTIVES) >= 2:
+                        warnings.append(f"{iid}: possibly composite condition in {_where}: connectives {', '.join(_found)}")
+    _vague_src = {k: v for k, v in it["data"].items() if k not in ("rules", "screen_rules")
                   and not (it["data"].get("type") == "specification" and k == "examples")}
     hits = [w for w in VAGUE_WORDS if any(w in s for s in _strings(_vague_src))]
     if hits:
@@ -645,7 +686,11 @@ for _cid in _cal_ids:
         warnings.append(f"calendars.yaml: calendar {_cid} is not referenced by any item")
 
 # design tokens registry: token names must be unique (kind and value are
-# required, enforced by load_registry)
+# required, enforced by load_registry). A design item's design_rules
+# reference tokens by name (#670); an unknown name is an error, like the
+# other registry references. A missing registry file skips the check,
+# matching the older registries, so projects that have not deployed
+# design.yaml yet are not flooded.
 _tok_names = []
 if _pfile("design.yaml").exists():
     for row in load_registry("design.yaml", "tokens", ("name", "kind", "value")):
@@ -654,6 +699,13 @@ if _pfile("design.yaml").exists():
             if _n in _tok_names:
                 errors.append(f"design.yaml: duplicate token {_n}")
             _tok_names.append(_n)
+    for iid, item in items.items():
+        _rules = item["data"].get("design_rules")
+        for _rule in _rules if isinstance(_rules, list) else []:
+            _tokens = _rule.get("tokens") if isinstance(_rule, dict) else None
+            for _name in _tokens if isinstance(_tokens, list) else []:
+                if isinstance(_name, str) and _name not in _tok_names:
+                    errors.append(f"{iid}: design_rules references unknown design token {_name}")
 
 # layout figures: each referenced file must exist under the source tree,
 # stay inside it, and carry a binding note (what in the figure is binding).
@@ -1101,6 +1153,7 @@ _TABLE_SHAPES = [
     ({"id", "text"}, {"id", "text", "pattern"}, ""),
     ({"what"}, {"what", "owner", "evidence", "blocks", "how", "fallback", "due"}, ""),
     ({"item"}, {"item", "since", "via"}, ""),
+    ({"target", "rule"}, {"target", "rule", "tokens", "rationale"}, ""),
     ({"name"}, _TABLE_FIELD_KEYS, "fields"),
 ]
 _COMMON_FIELDS = {"id", "type", "title", "domain", "component", "status", "version", "owner", "created", "updated", "links", "link_types", "tags", "layout", "description", "summary", "rationale", "open_questions", "pending_confirmations", "suspect", "approved_by", "approved_at", "approved_hash", "uses_params", "error_codes", "log_events", "metric_events", "notification_events"}
@@ -1108,7 +1161,7 @@ _KNOWN_FIELDS = {
     "requirement": {"acceptance_refs", "category", "constraints", "priority", "source", "examples", "verification_method"},
     "specification": {"rules", "inputs", "outputs", "exceptions", "preconditions", "postconditions", "table_refs", "os_permissions", "verification_method"},
     "flow": {"stages", "start_condition", "end_condition"},
-    "screen": {"fields", "actions", "transitions", "messages", "table_refs"},
+    "screen": {"fields", "actions", "screen_rules", "transitions", "messages", "table_refs"},
     "interface": {"kind", "direction", "protocol", "method", "path", "auth", "participants", "request", "response", "records", "delivery", "lifecycle", "mapping", "realtime", "completion", "openapi_ref", "format", "encoding", "file_name_pattern", "header", "trailer", "delimiter", "line_ending", "location", "timing", "contract"},
     "data": {"fields", "indexes", "authority", "save_format", "device_storage", "retention", "layer", "table", "table_version", "engine", "invariants"},
     "nonfunctional": {"metrics"},
@@ -1117,7 +1170,7 @@ _KNOWN_FIELDS = {
     "job": {"schedule", "trigger", "calendar_ref", "target", "input", "output", "retry", "rerun", "timeout_minutes", "idempotency", "failure_handling", "completion_check", "job_dependencies"},
     "deployment": {"targets", "stages", "promotion_path", "env_differences", "rollback", "rollback_boundary", "release_strategy", "channels", "applied_versions"},
     "operation": {"steps", "trigger_condition", "prerequisites", "completion", "escalation", "responders", "environments", "targets", "verifiable"},
-    "design": {"level", "layers", "components", "classes", "functions", "directories", "tech_stack", "decisions"},
+    "design": {"level", "layers", "components", "classes", "functions", "directories", "tech_stack", "design_rules", "decisions"},
     "decision": {"context", "decision", "alternatives", "consequences"},
     "policy": {"policy", "scope", "exceptions", "reference"},
     "test": {"kind", "target", "steps", "preconditions", "automation", "code_ref"},
@@ -1187,7 +1240,7 @@ for iid, it in items.items():
             continue  # abolished field (#624): removal warning only
         if isinstance(value, list) and value and all(isinstance(r, dict) for r in value):
             _shape_check(field, value)
-        elif field == "rules" and isinstance(value, dict):
+        elif field in ("rules", "screen_rules") and isinstance(value, dict):
             # grouped rules (477): the rows live one level down, in
             # each pattern group's list
             for _sub in value.values():

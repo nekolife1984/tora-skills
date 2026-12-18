@@ -28,6 +28,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（バッチ・ジョブ）: [期限切れロックの自動解除ジョブ（JOB-AUTH-001）](JOB-AUTH-001.md)　｜　→ 次の仕様書（デプロイ・環境）: [認証サービスのデプロイ（DEP-AUTH-001）](../../deployments/auth/DEP-AUTH-001.md)
 
 ## 概要
 
@@ -111,3 +112,7 @@ flowchart TD
 ### 下流
 
 - テスト仕様: [ジョブと権限と状態遷移の確認（TEST-AUTH-006）](../../tests/auth/TEST-AUTH-006.md)
+
+---
+
+← 前の仕様書（バッチ・ジョブ）: [期限切れロックの自動解除ジョブ（JOB-AUTH-001）](JOB-AUTH-001.md)　｜　→ 次の仕様書（デプロイ・環境）: [認証サービスのデプロイ（DEP-AUTH-001）](../../deployments/auth/DEP-AUTH-001.md)

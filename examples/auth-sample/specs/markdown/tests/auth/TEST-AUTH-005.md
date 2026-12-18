@@ -28,6 +28,7 @@ upstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（テスト仕様）: [デプロイと切り戻しの確認（TEST-AUTH-004）](TEST-AUTH-004.md)　｜　→ 次の仕様書（テスト仕様）: [ジョブと権限と状態遷移の確認（TEST-AUTH-006）](TEST-AUTH-006.md)
 
 ## 概要
 
@@ -57,3 +58,7 @@ upstream:
 ### 上位
 
 - 運用仕様: [認証DBのポイントインタイム復元（OPS-AUTH-001）](../../operations/auth/OPS-AUTH-001.md)
+
+---
+
+← 前の仕様書（テスト仕様）: [デプロイと切り戻しの確認（TEST-AUTH-004）](TEST-AUTH-004.md)　｜　→ 次の仕様書（テスト仕様）: [ジョブと権限と状態遷移の確認（TEST-AUTH-006）](TEST-AUTH-006.md)

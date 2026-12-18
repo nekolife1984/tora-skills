@@ -38,6 +38,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../../index.md)
 
+← 前の仕様書（機能仕様）: [ログイン処理の振る舞い（SPEC-AUTH-001）](SPEC-AUTH-001.md)　｜　→ 次の仕様書（業務フロー）: [アカウントロック対応フロー（FLOW-AUTH-001）](../../../flows/auth/FLOW-AUTH-001.md)
 
 ## 概要
 
@@ -130,3 +131,7 @@ downstream:
 - バッチ・ジョブ: [期限切れロックの自動解除ジョブ（JOB-AUTH-001）](../../../jobs/auth/JOB-AUTH-001.md)
 - バッチ・ジョブ: [ロック件数の月次集計ジョブ（JOB-AUTH-002）](../../../jobs/auth/JOB-AUTH-002.md)
 - テスト仕様: [アカウントロックの確認（TEST-AUTH-002）](../../../tests/auth/TEST-AUTH-002.md)（検証する）
+
+---
+
+← 前の仕様書（機能仕様）: [ログイン処理の振る舞い（SPEC-AUTH-001）](SPEC-AUTH-001.md)　｜　→ 次の仕様書（業務フロー）: [アカウントロック対応フロー（FLOW-AUTH-001）](../../../flows/auth/FLOW-AUTH-001.md)

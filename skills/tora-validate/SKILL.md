@@ -70,7 +70,7 @@ python3 specs/yaml/tools/impact.py <project>/specs <項目ID>
 python3 specs/yaml/tools/impact.py <project>/specs --registry params auth.max_login_attempts
 ```
 
-対応する登録簿とキー欄は、`params` の `name`、`errors` の `code`、`logs` の `event`、`metrics` の `name`、`notifications` の `event` である。
+対応する登録簿とキー欄は、`params` の `name`、`errors` の `code`、`logs` の `event`、`metrics` の `name`、`notifications` の `event`、`design` の `name` である。
 直接参照する項目には参照欄が、下流の項目には最短経路とホップ数が根拠として表示される。
 登録簿が対応外または存在しない場合や、キーが存在しない場合はエラーになる。
 改訂の要否は人が判断し、コマンドは承認状態や `suspect` を自動変更しない。

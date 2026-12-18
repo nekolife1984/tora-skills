@@ -30,6 +30,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（バッチ・ジョブ）: [ロック件数の月次集計ジョブ（JOB-AUTH-002）](../../jobs/auth/JOB-AUTH-002.md)　｜　→ 次の仕様書（運用仕様）: [認証DBのポイントインタイム復元（OPS-AUTH-001）](../../operations/auth/OPS-AUTH-001.md)
 
 ## 概要
 
@@ -100,3 +101,7 @@ DBスキーマの変更を伴うリリースでは、マイグレーションの
 ### 下流
 
 - テスト仕様: [デプロイと切り戻しの確認（TEST-AUTH-004）](../../tests/auth/TEST-AUTH-004.md)
+
+---
+
+← 前の仕様書（バッチ・ジョブ）: [ロック件数の月次集計ジョブ（JOB-AUTH-002）](../../jobs/auth/JOB-AUTH-002.md)　｜　→ 次の仕様書（運用仕様）: [認証DBのポイントインタイム復元（OPS-AUTH-001）](../../operations/auth/OPS-AUTH-001.md)

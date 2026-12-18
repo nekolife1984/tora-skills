@@ -18,7 +18,7 @@ SHA-256. With --check nothing is written and the exit code is 1
 when any difference is found.
 
 Get the repository first with an authenticated GitHub session, e.g.
-`gh repo clone nekolife1984/tora-skills`; to update, pull in
+`gh repo clone nekolife1984/tora`; to update, pull in
 that checkout and run this script again.
 """
 from __future__ import annotations

@@ -29,6 +29,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（インターフェース）: [ログインAPI（IF-AUTH-001）](../../interfaces/IF-AUTH-001.md)　｜　→ 次の仕様書（データ（論理））: [ユーザー（論理）（DATA-USER-001）](DATA-USER-001.md)
 
 ## 概要
 
@@ -75,3 +76,7 @@ flowchart TD
 ### 下流
 
 - バッチ・ジョブ: [ロック件数の月次集計ジョブ（JOB-AUTH-002）](../../jobs/auth/JOB-AUTH-002.md)
+
+---
+
+← 前の仕様書（インターフェース）: [ログインAPI（IF-AUTH-001）](../../interfaces/IF-AUTH-001.md)　｜　→ 次の仕様書（データ（論理））: [ユーザー（論理）（DATA-USER-001）](DATA-USER-001.md)

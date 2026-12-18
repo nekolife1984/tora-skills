@@ -33,6 +33,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（データ（論理））: [ログイン試行（論理）（DATA-AUTH-001）](DATA-AUTH-001.md)　｜　→ 次の仕様書（データ（物理））: [users テーブル（物理）（PDATA-USER-001）](../physical/PDATA-USER-001.md)
 
 ## 概要
 
@@ -84,3 +85,7 @@ flowchart TD
 - 状態遷移: [アカウントの状態遷移（STATE-AUTH-001）](../../states/auth/STATE-AUTH-001.md)
 - 設計: [認証サービス（バックエンド基本設計）（DES-AUTH-001）](../../designs/backend/DES-AUTH-001.md)
 - 運用仕様: [認証DBのポイントインタイム復元（OPS-AUTH-001）](../../operations/auth/OPS-AUTH-001.md)
+
+---
+
+← 前の仕様書（データ（論理））: [ログイン試行（論理）（DATA-AUTH-001）](DATA-AUTH-001.md)　｜　→ 次の仕様書（データ（物理））: [users テーブル（物理）（PDATA-USER-001）](../physical/PDATA-USER-001.md)

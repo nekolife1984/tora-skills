@@ -30,6 +30,7 @@ upstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（テスト仕様）: [認証DBの復元演習の確認（TEST-AUTH-005）](TEST-AUTH-005.md)　｜　→ 次の仕様書（方針）: [認証情報の取り扱い方針（POL-0001）](../../policies/POL-0001.md)
 
 ## 概要
 
@@ -63,3 +64,7 @@ upstream:
 - 権限マトリクス: [認証まわりの権限マトリクス（PERM-AUTH-001）](../../permissions/auth/PERM-AUTH-001.md)
 - バッチ・ジョブ: [期限切れロックの自動解除ジョブ（JOB-AUTH-001）](../../jobs/auth/JOB-AUTH-001.md)
 - バッチ・ジョブ: [ロック件数の月次集計ジョブ（JOB-AUTH-002）](../../jobs/auth/JOB-AUTH-002.md)
+
+---
+
+← 前の仕様書（テスト仕様）: [認証DBの復元演習の確認（TEST-AUTH-005）](TEST-AUTH-005.md)　｜　→ 次の仕様書（方針）: [認証情報の取り扱い方針（POL-0001）](../../policies/POL-0001.md)

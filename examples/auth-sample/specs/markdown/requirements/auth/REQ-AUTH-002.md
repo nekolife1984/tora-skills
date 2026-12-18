@@ -28,6 +28,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（要件）: [メールアドレスとパスワードでログインできる（REQ-AUTH-001）](REQ-AUTH-001.md)　｜　→ 次の仕様書（機能仕様）: [ログイン処理の振る舞い（SPEC-AUTH-001）](../../specifications/common/auth/SPEC-AUTH-001.md)
 
 ## 概要
 
@@ -55,3 +56,7 @@ downstream:
 
 - 業務フロー: [アカウントロック対応フロー（FLOW-AUTH-001）](../../flows/auth/FLOW-AUTH-001.md)
 - 機能仕様: [アカウントロックの振る舞い（SPEC-AUTH-002）](../../specifications/common/auth/SPEC-AUTH-002.md)（満たす）
+
+---
+
+← 前の仕様書（要件）: [メールアドレスとパスワードでログインできる（REQ-AUTH-001）](REQ-AUTH-001.md)　｜　→ 次の仕様書（機能仕様）: [ログイン処理の振る舞い（SPEC-AUTH-001）](../../specifications/common/auth/SPEC-AUTH-001.md)

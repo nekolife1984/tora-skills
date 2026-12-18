@@ -39,6 +39,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（運用仕様）: [認証DBのポイントインタイム復元（OPS-AUTH-001）](../../operations/auth/OPS-AUTH-001.md)　｜　→ 次の仕様書（設計）: [ログイン画面（フロントエンド基本設計）（DES-AUTH-002）](../frontend/DES-AUTH-002.md)
 
 ## 概要
 
@@ -112,3 +113,7 @@ flowchart TD
 - 運用仕様: [認証DBのポイントインタイム復元（OPS-AUTH-001）](../../operations/auth/OPS-AUTH-001.md)
 - テスト仕様: [ログイン成功と失敗の確認（TEST-AUTH-001）](../../tests/auth/TEST-AUTH-001.md)
 - テスト仕様: [アカウントロックの確認（TEST-AUTH-002）](../../tests/auth/TEST-AUTH-002.md)
+
+---
+
+← 前の仕様書（運用仕様）: [認証DBのポイントインタイム復元（OPS-AUTH-001）](../../operations/auth/OPS-AUTH-001.md)　｜　→ 次の仕様書（設計）: [ログイン画面（フロントエンド基本設計）（DES-AUTH-002）](../frontend/DES-AUTH-002.md)

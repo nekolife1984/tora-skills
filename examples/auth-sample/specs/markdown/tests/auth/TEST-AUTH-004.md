@@ -28,6 +28,7 @@ upstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（テスト仕様）: [ログイン画面の表示と遷移の確認（TEST-AUTH-003）](../frontend/TEST-AUTH-003.md)　｜　→ 次の仕様書（テスト仕様）: [認証DBの復元演習の確認（TEST-AUTH-005）](TEST-AUTH-005.md)
 
 ## 概要
 
@@ -57,3 +58,7 @@ upstream:
 ### 上位
 
 - デプロイ・環境仕様: [認証サービスのデプロイ（DEP-AUTH-001）](../../deployments/auth/DEP-AUTH-001.md)
+
+---
+
+← 前の仕様書（テスト仕様）: [ログイン画面の表示と遷移の確認（TEST-AUTH-003）](../frontend/TEST-AUTH-003.md)　｜　→ 次の仕様書（テスト仕様）: [認証DBの復元演習の確認（TEST-AUTH-005）](TEST-AUTH-005.md)

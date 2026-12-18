@@ -6,7 +6,7 @@ component: frontend
 status: approved
 approved_by: sample-reviewer
 approved_at: 2026-11-20
-approved_hash: "74bf42653690030d"
+approved_hash: "911d12678e8fef2f"
 version: 1.0
 owner: sample-owner
 created: 2026-11-20
@@ -18,7 +18,6 @@ links:
 summary: ログイン画面の構成と、入力・エラー表示の決まり。
 description: |
   メールアドレスとパスワードを入力し、ログインを実行する画面。
-  エラー表示にはエラー表示色を使い、文字サイズは基準文字サイズを基準とする。画面幅の区切り（小）未満の幅では1段組みにする。
 layout:
   - state: 通常時
     file: assets/layout-login.svg
@@ -33,6 +32,15 @@ fields:
   - { name: password, label: パスワード, control: password, required: true }
 actions:
   - { name: login, label: ログイン, calls: IF-AUTH-001 }
+screen_rules:
+  operation:
+    - { id: OP1, text: メールアドレスとパスワードの両方が入力されるまで、ログインボタンは押せない状態にする }
+  display:
+    - { id: DP1, text: 画面幅の区切り（小）未満の幅では1段組みにし、項目の順序は変えない }
+  appearance:
+    - { id: AP1, text: エラー表示にはエラー表示色を使い、文字サイズは基準文字サイズを基準とする }
+  state:
+    - { id: ST1, text: ログインに失敗したときは、入力欄の上にエラーメッセージを表示し、入力値は残す }
 transitions:
   - { on: ok, to: ダッシュボード画面 }
   - { on: AUTH_FAILED, to: ログイン画面（エラーメッセージ表示） }

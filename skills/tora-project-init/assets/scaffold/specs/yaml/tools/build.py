@@ -254,7 +254,7 @@ FIELD_LABELS = {
     "id": "ID", "type": "種類", "title": "タイトル", "domain": "ドメイン",
     "component": "担当区分", "status": "状態", "version": "版", "owner": "担当者",
     "created": "作成日", "updated": "更新日", "approved_by": "承認者", "approved_at": "承認日", "approved_hash": "承認時ハッシュ", "tags": "タグ", "description": "説明",
-    "rationale": "理由", "source": "出典", "priority": "優先度", "category": "分類", "verification_method": "検証方法", "tech_stack": "技術スタック", "scope": "適用範囲", "policy": "方針", "reference": "参照", "directories": "フォルダ構成", "layers": "層構成", "classes": "クラス構成",
+    "rationale": "理由", "source": "出典", "priority": "優先度", "category": "分類", "verification_method": "検証方法", "tech_stack": "技術スタック", "design_rules": "デザインの決まり", "screen_rules": "画面の決まり", "display": "表示", "appearance": "見た目", "scope": "適用範囲", "policy": "方針", "reference": "参照", "directories": "フォルダ構成", "layers": "層構成", "classes": "クラス構成",
     "responsibility": "責務", "depends_on": "依存先", "args": "引数", "returns": "戻り値",
     "constraints": "制約", "acceptance": "受け入れ条件", "acceptance_refs": "受け入れ条件の参照先",
     "actors": "関係者", "preconditions": "事前条件", "postconditions": "事後条件", "invariants": "不変条件", "open_questions": "未決事項", "pending_confirmations": "実環境の確認待ち", "what": "確認すること", "evidence": "必要な証跡", "blocks": "止めるもの", "how": "検証方法", "fallback": "失敗時の扱い", "due": "期限",
@@ -369,6 +369,9 @@ def label(key, parent=None, itype=None):
         return TYPE_FIELD_LABELS[itype][key]
     if parent == "fields" and key == "type":
         return "型"
+    if parent == "design_rules":
+        return {"target": "対象", "rule": "決まり", "tokens": "参照トークン",
+                "rationale": "理由"}.get(key, FIELD_LABELS.get(key, key))
     return FIELD_LABELS.get(key, key)
 def vlabel(key, v):
     if isinstance(v, bool):
@@ -471,16 +474,20 @@ def _grouped_rules(rows):
     return out
 
 
-def _grouped_rule_bullets(groups):
-    order = [p for p in _PATTERN_ORDER if p in groups] \
-        + [p for p in groups if p not in _PATTERN_ORDER and p != "plain"] \
-        + (["plain"] if "plain" in groups else [])
+_SCREEN_RULE_ORDER = ["operation", "display", "appearance", "state"]
+_SCREEN_RULE_LABELS = {"operation": "操作", "display": "表示", "appearance": "見た目", "state": "状態"}
+
+
+def _grouped_rule_bullets(groups, order_keys=_PATTERN_ORDER, labels=_PATTERN_LABELS, last="plain"):
+    order = [p for p in order_keys if p in groups] \
+        + [p for p in groups if p not in order_keys and p != last] \
+        + ([last] if last in groups else [])
     out = []
     for p in order:
         rows = groups.get(p)
         if not isinstance(rows, list) or not rows:
             continue
-        out.append(f"##### {_PATTERN_LABELS.get(p) or p}")
+        out.append(f"##### {labels.get(p) or p}")
         for r in rows:
             if isinstance(r, dict):
                 _text = str(r.get("text") or "").replace("\n", " ")
@@ -583,6 +590,9 @@ def _table_for(rows, key, declared_roles=None):
         return _dict_table(rows, cols, key)
     if all({"id", "text"} <= set(r) and set(r) <= {"id", "text", "pattern"} for r in rows):
         cols = [c for c in ["id", "pattern", "text"] if any(r.get(c) is not None for r in rows)]
+        return _dict_table(rows, cols, key)
+    if all({"target", "rule"} <= set(r) and set(r) <= {"target", "rule", "tokens", "rationale"} for r in rows):
+        cols = [c for c in ["target", "rule", "tokens", "rationale"] if any(c in r for r in rows)]
         return _dict_table(rows, cols, key)
     if all("what" in r and set(r) <= {"what", "owner", "evidence", "blocks", "how", "fallback", "due"} for r in rows):
         cols = [c for c in ["what", "owner", "evidence", "blocks", "how", "fallback", "due"] if any(c in r for r in rows)]
@@ -1054,8 +1064,8 @@ _FIELD_ORDER = [
     "stages", "rollback", "rollback_boundary", "channels",
     "applied_versions",
     "fields", "indexes", "retention",
-    "actions", "components", "tech_stack", "directories", "layers",
-    "classes", "decisions", "states", "transitions",
+    "actions", "screen_rules", "components", "tech_stack", "directories", "layers",
+    "classes", "design_rules", "decisions", "states", "transitions",
     "messages", "table_refs",
     "roles", "matrix", "metrics",
     "escalation", "completion", "delivery", "mapping", "lifecycle", "contract",
@@ -1185,8 +1195,9 @@ def render(it):
             lines.append(f"#### {label(k, None, itype)}")
             lines += _directory_lines(v, 0)
             lines.append("")
-        elif k == "rules" and isinstance(v, dict):
-            _rb = _grouped_rule_bullets(v)
+        elif k in ("rules", "screen_rules") and isinstance(v, dict):
+            _rb = (_grouped_rule_bullets(v, _SCREEN_RULE_ORDER, _SCREEN_RULE_LABELS, "")
+                   if k == "screen_rules" else _grouped_rule_bullets(v))
             if _rb:
                 lines.append(f"#### {label(k, None, itype)}")
                 lines += _rb
@@ -1700,6 +1711,18 @@ def _write_generated_items(items_dir) -> None:
         _calendars.setdefault(str(_c["calendar_id"]), []).append(
             (_a, str(_c.get("name") or ""), str(_c.get("version") or ""),
              str(_c.get("valid_from") or ""), str(_c.get("valid_to") or "")))
+    # Previous/next reading order (#668): the same type order as
+    # the viewing HTML menu/home (the ID prefix order of
+    # TYPE_CODE_LABELS), ID order within a type, across all items
+    # so a reader can walk the whole specification; the link
+    # label names the neighbour's type so a type boundary is
+    # visible. Unknown prefixes follow, grouped by prefix.
+    _prefix_rank = {c: i for i, c in enumerate(TYPE_CODE_LABELS)}
+    _reading_ids = sorted(
+        items,
+        key=lambda _i: (_prefix_rank.get(_i.split("-")[0], len(_prefix_rank)),
+                        _i.split("-")[0], _i))
+    _reading_at = {_i: _n for _n, _i in enumerate(_reading_ids)}
     count = 0
     for it in select_items(lambda _x: True):
         fm: dict = {"id": it["id"], "title": it.get("title")}
@@ -1762,6 +1785,22 @@ def _write_generated_items(items_dir) -> None:
                           "> 生成物につき編集禁止。正本は specs/ のYAMLである。",
                           "> このファイルは現在の項目のみを載せており、全仕様ではない。", "",
                           f"[← 仕様目次へ戻る]({_back})", ""]
+        # Previous/next links (#668), at the top for a reader who
+        # just landed and again at the foot for one who read to
+        # the end. The first/last item simply lacks that side.
+        def _neighbour(_oid, _arrow, _word):
+            _rel = os.path.relpath(items_dir / item_dirs[_oid] / f"{_oid}.md", dest_dir).replace(os.sep, "/")
+            _type = TYPE_CODE_LABELS.get(_oid.split("-")[0], _oid.split("-")[0])
+            return f"{_arrow} {_word}の仕様書（{_type}）: {_item_link(_oid, _rel)}"
+        _at = _reading_at[it["id"]]
+        _prevnext_parts = []
+        if _at > 0:
+            _prevnext_parts.append(_neighbour(_reading_ids[_at - 1], "←", "前"))
+        if _at + 1 < len(_reading_ids):
+            _prevnext_parts.append(_neighbour(_reading_ids[_at + 1], "→", "次"))
+        _prevnext = "　｜　".join(_prevnext_parts)
+        if _prevnext:
+            out += [_prevnext]
         _header_len = len(out)
         _lay_links = {_layout_line(_e, str(_e["file"])):
                       _layout_line(_e, os.path.relpath(items_dir / str(_e["file"]), dest_dir).replace(os.sep, "/"))
@@ -1970,6 +2009,8 @@ def _write_generated_items(items_dir) -> None:
             _toc = [f"- [{_h}](#{_anchors[_i]})" for _i, _h in _heads]
             _pre = [] if _toc_at == 0 or not out[_toc_at - 1].strip() else [""]
             out = out[:_toc_at] + _pre + ["## 目次", ""] + _toc + [""] + out[_toc_at:]
+        if _prevnext:
+            out += ["", "---", "", _prevnext]
         text = f"---\n{fm_text}\n---\n\n" + "\n".join(out).rstrip("\n") + "\n"
         (dest_dir / f"{it['id']}.md").write_text(text, encoding="utf-8")
         count += 1
@@ -2238,10 +2279,21 @@ def _write_generated_project(items_dir) -> None:
             _lines.append(f"- 読み込めなかった提案ファイル: {_name}")
         if _broken:
             _lines.append("")
-        if _props:
+        # Group by workflow status so active proposals are easy to find
+        # even when the change history grows (#664).
+        _groups = {status: [] for status in _CHANGE_STATUS_LABELS}
+        _groups[None] = []
+        for _proposal in _props:
+            _status = str(_proposal[1]["change"].get("status"))
+            _groups.get(_status, _groups[None]).append(_proposal)
+        for _status, _group in _groups.items():
+            if not _group:
+                continue
+            _label = _CHANGE_STATUS_LABELS.get(_status, "不明な状態")
+            _lines += [f"## {_label}（{len(_group)}件）", ""]
             _lines.append("| 提案 | 状態 | 作成 | 変更対象 |")
             _lines.append("|---|---|---|---|")
-            for _stem, _p, _rel in _props:
+            for _stem, _p, _rel in _group:
                 _c = _p.get("change") or {}
                 _title = _c.get('title') or _c.get('name') or _stem
                 _n = len([_e for _e in (_p.get("changes") or []) if isinstance(_e, dict)])

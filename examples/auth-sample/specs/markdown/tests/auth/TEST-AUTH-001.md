@@ -30,6 +30,7 @@ upstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（決定記録）: [パスワードのハッシュ方式に bcrypt を採用する（DEC-0001）](../../decisions/DEC-0001.md)　｜　→ 次の仕様書（テスト仕様）: [アカウントロックの確認（TEST-AUTH-002）](TEST-AUTH-002.md)
 
 ## 概要
 
@@ -66,3 +67,7 @@ upstream:
 - インターフェース: [ログインAPI（IF-AUTH-001）](../../interfaces/IF-AUTH-001.md)
 - 設計: [AuthService.login（詳細設計）（DDES-AUTH-001）](../../designs/backend/DDES-AUTH-001.md)
 - 設計: [認証サービス（バックエンド基本設計）（DES-AUTH-001）](../../designs/backend/DES-AUTH-001.md)
+
+---
+
+← 前の仕様書（決定記録）: [パスワードのハッシュ方式に bcrypt を採用する（DEC-0001）](../../decisions/DEC-0001.md)　｜　→ 次の仕様書（テスト仕様）: [アカウントロックの確認（TEST-AUTH-002）](TEST-AUTH-002.md)

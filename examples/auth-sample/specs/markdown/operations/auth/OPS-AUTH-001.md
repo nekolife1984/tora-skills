@@ -32,6 +32,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（デプロイ・環境）: [認証サービスのデプロイ（DEP-AUTH-001）](../../deployments/auth/DEP-AUTH-001.md)　｜　→ 次の仕様書（設計）: [認証サービス（バックエンド基本設計）（DES-AUTH-001）](../../designs/backend/DES-AUTH-001.md)
 
 ## 概要
 
@@ -74,3 +75,7 @@ downstream:
 ### 下流
 
 - テスト仕様: [認証DBの復元演習の確認（TEST-AUTH-005）](../../tests/auth/TEST-AUTH-005.md)
+
+---
+
+← 前の仕様書（デプロイ・環境）: [認証サービスのデプロイ（DEP-AUTH-001）](../../deployments/auth/DEP-AUTH-001.md)　｜　→ 次の仕様書（設計）: [認証サービス（バックエンド基本設計）（DES-AUTH-001）](../../designs/backend/DES-AUTH-001.md)

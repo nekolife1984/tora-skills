@@ -2200,6 +2200,10 @@ try:
     del _logs132["logs"]
     (c / "specs" / "yaml" / "_project" / "logs.yaml").write_text(_yaml.safe_dump(_logs132, allow_unicode=True, sort_keys=False), encoding="utf-8")
     (c / "specs" / "yaml" / "_project" / "design.yaml").write_text("tokens: []\n", encoding="utf-8")
+    _des132 = c / "specs" / "yaml" / "designs" / "frontend" / "DES-AUTH-002.yaml"
+    _des132d = _yaml.safe_load(_des132.read_text(encoding="utf-8"))
+    del _des132d["design_rules"]
+    _des132.write_text(_yaml.safe_dump(_des132d, allow_unicode=True, sort_keys=False), encoding="utf-8")
     (c / "specs" / "yaml" / "_project" / "project.yaml").unlink()
     r = run(BLD / "build.py", c / "specs")
     log132b = (pdir / "logs.md").read_text(encoding="utf-8") if (pdir / "logs.md").exists() else ""
@@ -2231,6 +2235,10 @@ try:
         "id: REQ-TOP-001\ntype: requirement\ntitle: ルート直下の確認用要件\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 0.1\nowner: okada\nlinks: {upstream: [], downstream: []}\ndescription: 目次のルート直下リンクを確認するための要件。\nrationale: テスト用である。\n",
         encoding="utf-8")
     (c / "specs" / "yaml" / "_project" / "design.yaml").write_text("tokens: []\n", encoding="utf-8")
+    _des133 = c / "specs" / "yaml" / "designs" / "frontend" / "DES-AUTH-002.yaml"
+    _des133d = _yaml.safe_load(_des133.read_text(encoding="utf-8"))
+    del _des133d["design_rules"]
+    _des133.write_text(_yaml.safe_dump(_des133d, allow_unicode=True, sort_keys=False), encoding="utf-8")
     r = run(BLD / "build.py", c / "specs")
     idx2 = idxp.read_text(encoding="utf-8") if idxp.exists() else ""
     ok5 = r.returncode == 0 and "| [ルート直下の確認用要件（REQ-TOP-001）](REQ-TOP-001.md) |" in idx2 \
@@ -6795,7 +6803,7 @@ check("582 mobile card padding and stacked-table CSS",
       and "overflow-wrap:anywhere" in _h582
       and 'addEventListener("toggle", enhanceTables, true)' in _h582
       and "table.table-stack { display:table; }" in _h582
-      and ".diagram-zoom, .table-scroll-hint, .home-switch { display:none !important; }" in _h582)
+      and ".diagram-zoom, .table-scroll-hint, .home-switch, .prev-next { display:none !important; }" in _h582)
 
 _node582 = shutil.which("node")
 _harness582 = tmp / "html-mobile582-harness.js"
@@ -7546,6 +7554,71 @@ else:
           and "文字列だけの説明" in _w598
           and "<li>constructor</li>" in _w598,
           _w598[:300])
+
+
+# Issue #664: group the list by workflow status, keeping the file-name
+# order within each group and showing unreadable files before the tables.
+_e664 = tmp / "changes664-grouped"
+shutil.copytree(EXAMPLE, _e664, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_plans664 = _e664 / "specs/yaml/_plans"
+for _p664 in _plans664.rglob("*.change.yaml"):
+    _p664.unlink()
+for _stem664, _status664 in [
+    ("a-rejected", "rejected"), ("b-proposed", "proposed"),
+    ("c-unknown", "unexpected"), ("d-applied", "applied"),
+    ("e-approved", "approved"), ("f-proposed", "proposed"),
+    ("g-empty", "''"),
+]:
+    (_plans664 / f"{_stem664}.change.yaml").write_text(
+        f"change:\n  name: {_stem664}\n  status: {_status664}\n"
+        "  created: 2026-12-01\nchanges: []\n", encoding="utf-8")
+(_plans664 / "broken.change.yaml").write_text("change: [unclosed\n", encoding="utf-8")
+_expected664 = [
+    ("提案中（2件）", ["b-proposed", "f-proposed"]),
+    ("承認済み（1件）", ["e-approved"]),
+    ("反映済み（1件）", ["d-applied"]),
+    ("却下（1件）", ["a-rejected"]),
+    ("不明な状態（2件）", ["c-unknown", "g-empty"]),
+]
+_r664 = run(BLD / "build.py", _e664 / "specs", "--no-validate")
+_mdpath664 = _e664 / "specs/markdown/_project/changes.md"
+_md664 = _mdpath664.read_text(encoding="utf-8") if _r664.returncode == 0 else ""
+_mdparts664 = re.split(r"^## (.+)$", _md664, flags=re.M)
+_mdgroups664 = [
+    (heading, re.findall(r"\]\(changes/([^/]+)\.md\)", body))
+    for heading, body in zip(_mdparts664[1::2], _mdparts664[2::2])
+]
+check("664 Markdown groups in workflow order with counts and stable row order",
+      _r664.returncode == 0 and _mdgroups664 == _expected664
+      and "読み込めなかった提案ファイル: broken.change.yaml" in _mdparts664[0]
+      and "| unexpected |" in _mdparts664[-1]
+      and "| [g-empty](changes/g-empty.md) |  |" in _mdparts664[-1],
+      str(_mdgroups664))
+check("664 Markdown omits empty status groups",
+      re.findall(r"^## (.+)$", (EXAMPLE / "specs/markdown/_project/changes.md").read_text(
+          encoding="utf-8"), re.M) == ["反映済み（2件）"])
+if _node598:
+    _pages664 = _render598(_e664)
+    _html664 = _pages664["list"] if _pages664 else ""
+    _htmlparts664 = re.split(r"<h3>([^<]+（\d+件）)</h3>", _html664)
+    _htmlgroups664 = [
+        (heading, re.findall(r'href="#_changes/([^"]+)"', body))
+        for heading, body in zip(_htmlparts664[1::2], _htmlparts664[2::2])
+    ]
+    check("664 HTML groups in workflow order with counts and stable row order",
+          _htmlgroups664 == _expected664
+          and "<h3>読み込めなかった提案ファイル</h3>" in _htmlparts664[0]
+          and "<li>broken.change.yaml</li>" in _htmlparts664[0]
+          and '<td data-label="状態">unexpected</td>' in _htmlparts664[-1]
+          and '<td data-label="状態"></td>' in _htmlparts664[-1],
+          str(_htmlgroups664))
+    check("664 HTML omits empty status groups",
+          _pages598 is not None and _pages598b is not None
+          and re.findall(r"<h3>([^<]+（\d+件）)</h3>", _pages598["list"]) == ["反映済み（2件）"]
+          and not re.findall(r"<h3>([^<]+（\d+件）)</h3>", _pages598b["list"]))
+else:
+    check("664 HTML groups (node unavailable, structural only)",
+          "groups.set(null, [])" in (BLD / "build_html.py").read_text(encoding="utf-8"))
 
 
 # 263. Issue #600: display labels and values read in Japanese
@@ -9648,7 +9721,7 @@ if True:
           and _html646.count('"_approval_changed": true') == 6
           and "digestGroupedList(changed" in _html646
           and "TYPE_ORDER.filter(t => groups[t])" in _html646
-          and "（${groups[t].length}件）</h4>" in _html646)
+          and "（${countLabel(groups[t])}）</h4>" in _html646)
     # a single changed type still gets its subheading
     _c646b = tmp / "changed646b"
     shutil.copytree(EXAMPLE, _c646b, ignore=shutil.ignore_patterns("__pycache__"))
@@ -9679,7 +9752,7 @@ if True:
           and ".tile .s {" in _html647 and "-webkit-line-clamp:2" in _html647
           and ".home-switch button.on" in _html647
           and ".home-row .rs{flex-basis:100%" in _html647
-          and ".table-scroll-hint, .home-switch { display:none !important; }" in _html647
+          and ".table-scroll-hint, .home-switch, .prev-next { display:none !important; }" in _html647
           and 'localStorage.getItem("tora-home-view")' in _html647
           and 'localStorage.setItem("tora-home-view", homeView)' in _html647)
     _node647 = shutil.which("node")
@@ -9862,7 +9935,7 @@ if True:
     _node654 = shutil.which("node")
     if not _node654:
         check("654 decided grouping rendering (node unavailable, structural only)",
-              "（${groups[t].length}件）</h4>" in _html654)
+              "（${countLabel(groups[t])}）</h4>" in _html654)
     else:
         _harness654 = tmp / "html-digest654-harness.js"
         _harness654.write_text(r"""
@@ -9952,6 +10025,664 @@ console.log(els.menu.innerHTML);
               and "（REQ-AUTH-001）</a>" not in _menu656,
               _rn656.stderr[-300:])
     shutil.rmtree(_c656)
+
+# 290. Issue #658: the viewing-HTML screen transition diagram
+# uses the layered top-to-bottom layout (#642) instead of the
+# circular graphSvg layout, and the whole-system diagram gets
+# its own page (it existed only in the generated Markdown).
+# Entry screens (no incoming transition) form the top layer,
+# returns are dashed, and a component no entrance reaches sits
+# in one final layer.
+_node658 = shutil.which("node")
+_harness658 = tmp / "html-screen658-harness.js"
+tmp.mkdir(exist_ok=True)
+_harness658.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => (id === "gap-only" || id === "graph-req") ? null
+    : (els[id] || (els[id] = el())),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + `
+;(() => {
+  const names = ["ログイン画面","ホーム画面","一覧画面","詳細画面","編集画面",
+    "確認画面","完了画面","設定画面","ヘルプ画面","管理画面","監査ログ画面"];
+  const idx = Object.fromEntries(names.map((s, i) => [s, i]));
+  const trans = [["ログイン画面","ホーム画面","ログイン"],
+    ["ホーム画面","一覧画面","メニュー"],["ホーム画面","設定画面","メニュー"],
+    ["ホーム画面","ヘルプ画面","ヘルプ"],["一覧画面","詳細画面","選択"],
+    ["詳細画面","編集画面","編集"],["詳細画面","一覧画面","戻る"],
+    ["編集画面","確認画面","確認"],["編集画面","詳細画面","キャンセル"],
+    ["確認画面","完了画面","登録"],["確認画面","編集画面","修正"],
+    ["完了画面","ホーム画面","トップへ"],["設定画面","ホーム画面","戻る"],
+    ["ヘルプ画面","ヘルプ画面","再読み込み"],
+    ["管理画面","監査ログ画面","監査"],["監査ログ画面","管理画面","戻る"]];
+  const scr = items.find(i => prefix(i.id) === "SCR");
+  const saved = scr.transitions;
+  scr.transitions = [];
+  const menuWithout = commonMenu();
+  scr.transitions = saved;
+  // Review cases (#658): a completion screen with only incoming
+  // transitions, and a mutual transition written by title one
+  // way and by ID the other.
+  const fake = [
+    {id: "SCR-X-000", title: "入口画面", transitions: [{on: "進む", to: "一覧画面"}]},
+    {id: "SCR-X-001", title: "一覧画面", transitions: [{on: "選択", to: "詳細画面"}]},
+    {id: "SCR-X-002", title: "詳細画面",
+     transitions: [{on: "戻る", to: "SCR-X-001"}, {on: "登録", to: "完了画面"}]},
+    {id: "SCR-X-003", title: "完了画面", transitions: []}];
+  items.push(...fake);
+  const mutual = diagramFor(fake[1]);
+  const incomingOnly = diagramFor(fake[3]);
+  items.splice(items.length - fake.length, fake.length);
+  // Two screens sharing one title, addressed by ID, stay two
+  // nodes with the ID in their labels.
+  const dup = [
+    {id: "SCR-Y-001", title: "注文内容確認および配送先変更画面", transitions: [{on: "進む", to: "SCR-Y-002"}]},
+    {id: "SCR-Y-002", title: "注文内容確認および配送先変更画面", transitions: [{on: "戻る", to: "SCR-Y-001"}]}];
+  items.push(...dup);
+  const dupDiagram = diagramFor(dup[0]);
+  const dupGraph = screenGraph();
+  items.splice(items.length - dup.length, dup.length);
+  return JSON.stringify({
+    sample: screenSvg(names,
+      trans.map(([f, t, l]) => ({from: idx[f], to: idx[t], label: l}))),
+    page: screensPage(),
+    menu: commonMenu(),
+    menuWithout,
+    graph: screenGraph(),
+    item: diagramFor(scr),
+    mutual, incomingOnly, dupDiagram, dupGraph,
+  });
+})()`));
+""", encoding="utf-8")
+
+_e658 = tmp / "screen658-example"
+shutil.copytree(EXAMPLE, _e658, ignore=shutil.ignore_patterns("__pycache__", "html"))
+_pages658 = None
+if _node658:
+    _rh658 = run(BLD / "build_html.py", _e658 / "specs")
+    _page658 = _e658 / "specs/html/index.html"
+    if _rh658.returncode == 0 and _page658.is_file():
+        _rn658 = subprocess.run([_node658, str(_harness658), str(_page658)],
+                               capture_output=True, text=True)
+        if _rn658.returncode == 0:
+            try:
+                _pages658 = json.loads(_rn658.stdout)
+            except ValueError:
+                _pages658 = None
+        else:
+            print("  node render failed:", _rn658.stderr[-300:])
+if _pages658 is None or _pages642 is None:
+    check("658 layered screen diagram (node unavailable, structural only)",
+          _node658 is None
+          and "function screenSvg" in (BLD / "build_html.py").read_text(encoding="utf-8"))
+else:
+    _sample658 = _pages658["sample"]
+    _pos658 = _boxes658 = _boxes642(_sample658)
+    check("658 screen diagram layers run top to bottom from the entry screen",
+          len(_pos658) == 11
+          # main chain ログイン->ホーム->一覧->詳細->編集->確認->完了
+          # descends layer by layer
+          and [_pos658[i][1] for i in (0, 1, 2, 3, 4, 5, 6)]
+              == sorted(_pos658[i][1] for i in (0, 1, 2, 3, 4, 5, 6))
+          and len({_pos658[i][1] for i in (0, 1, 2, 3, 4, 5, 6)}) == 7
+          # 設定 and ヘルプ share 一覧's layer; the unreachable
+          # 管理<->監査ログ cycle sits in one final layer
+          and _pos658[7][1] == _pos658[2][1] and _pos658[8][1] == _pos658[2][1]
+          and _pos658[9][1] == _pos658[10][1] > _pos658[6][1]
+          # the five returns （詳細->一覧, 編集->詳細, 確認->編集,
+          # 完了->ホーム, 設定->ホーム) are dashed
+          and _sample658.count("stroke-dasharray") == 5
+          and "layered-diagram" in _sample658,
+          str(_pos658))
+    check("658 screen diagram labels and boxes do not overlap",
+          _clean642(_sample658) and len(_labels642(_sample658)) == 16)
+    check("658 whole-system screen page and menu entry exist",
+          "画面遷移図" in _pages658["page"]
+          and "layered-diagram" in _pages658["page"]
+          and 'href="#_screens"' in _pages658["menu"]
+          and 'href="#_screens"' not in _pages658["menuWithout"]
+          and _pages658["graph"]["nodes"][0].startswith("ログイン画面")
+          and "SCR-AUTH-001" in _pages658["graph"]["nodes"][0]
+          and len(_pages658["graph"]["edges"]) == 3)
+    check("658 per-screen diagram is layered with its destinations below",
+          "layered-diagram" in _pages658["item"]
+          and len(_boxes642(_pages658["item"])) == 4
+          and _clean642(_pages658["item"]))
+    _mut658 = _boxes642(_pages658["mutual"])
+    check("658 mutual transition keeps the overview order on the item page",
+          # 入口 above, then 一覧 (this screen), then 詳細 below;
+          # 詳細->一覧 written by ID joins the same node and is
+          # the one dashed return
+          len(_mut658) == 3
+          and _mut658[0][1] < _mut658[1][1] < _mut658[2][1]
+          and _pages658["mutual"].count("stroke-dasharray") == 1
+          and _clean642(_pages658["mutual"]),
+          str(_mut658))
+    _inc658 = _boxes642(_pages658["incomingOnly"])
+    check("658 a screen with only incoming transitions still gets a diagram",
+          len(_inc658) == 2 and _inc658[0][1] < _inc658[1][1]
+          and _clean642(_pages658["incomingOnly"]),
+          str(_inc658))
+    check("658 screens sharing a title stay separate nodes",
+          len(_boxes642(_pages658["dupDiagram"])) == 2
+          and "（SCR-Y-001）" in _pages658["dupDiagram"]
+          and "（SCR-Y-002）" in _pages658["dupDiagram"]
+          and sum("SCR-Y-001" in n for n in _pages658["dupGraph"]["nodes"]) == 1
+          and sum("SCR-Y-002" in n for n in _pages658["dupGraph"]["nodes"]) == 1
+          and _clean642(_pages658["dupDiagram"]))
+
+# 291. Issue #660: job diagrams use the longest dependency
+# chain across all jobs, but show only the immediate neighbours
+# on each item page. Shortcuts must keep the global layer gap.
+_node660 = shutil.which("node")
+_harness660 = tmp / "html-job660-harness.js"
+_harness660.write_text(
+    _harness658.read_text(encoding="utf-8").split("console.log(eval", 1)[0] + r"""
+console.log(eval(script + `
+;(() => {
+  const dep = (job_ref, wait_for) => ({job_ref, wait_for});
+  const job = (name, job_dependencies) =>
+    ({id: "JOB-X-" + name, title: "ジョブ" + name, job_dependencies});
+  const fake = [
+    job("A", []),
+    job("B", [dep("JOB-X-A", "A完了")]),
+    job("C", [dep("JOB-X-B", "B完了")]),
+    job("D", [dep("JOB-X-C", "C完了"), dep("JOB-X-A", "A完了")]),
+    job("E", [dep("JOB-X-B", "分岐")]),
+    job("F", [dep("JOB-X-G", "循環"), dep("JOB-X-999", "先行")]),
+    job("G", [dep("JOB-X-F", "戻り")]),
+    job("H", [dep("JOB-X-H", "再実行"), dep("JOB-X-H", "再実行"),
+      null, {}, "invalid", {job_ref: []}, {job_ref: ""}]),
+    job("I", []),
+    job("J", {job_ref: "JOB-X-A"}),
+  ];
+  items.push(...fake);
+  return JSON.stringify(Object.fromEntries(fake.map(i =>
+    [i.id, diagramFor(i)])));
+})()`));
+""", encoding="utf-8")
+_pages660 = None
+if _node660 and _page658.is_file():
+    _rn660 = subprocess.run([_node660, str(_harness660), str(_page658)],
+                            capture_output=True, text=True)
+    if _rn660.returncode == 0:
+        try:
+            _pages660 = json.loads(_rn660.stdout)
+        except ValueError:
+            _pages660 = None
+    else:
+        print("  node render failed:", _rn660.stderr[-300:])
+if _pages660 is None or _pages642 is None:
+    _src660 = (BLD / "build_html.py").read_text(encoding="utf-8")
+    check("660 layered job diagram (node unavailable, structural only)",
+          _node660 is None
+          and "function jobGraph()" in _src660
+          and "layeredLayers(graph.nodes, graph.edges, -1, true)" in _src660
+          and "indices.map(i => layer[i])" in _src660)
+else:
+    def _positions660(name):
+        svg = _pages660["JOB-X-" + name]
+        ids = re.findall(r'<g><title>[^<]*(JOB-X-[A-Z0-9]+)[^<]*</title>', svg)
+        return dict(zip(ids, _boxes642(svg)))
+
+    _a660, _b660, _c660, _d660, _e660 = (
+        _positions660(name) for name in "ABCDE")
+    check("660 job chain and branch use global top-to-bottom layers",
+          set(_b660) == {"JOB-X-" + name for name in "ABCE"}
+          and _b660["JOB-X-A"][1] < _b660["JOB-X-B"][1]
+          < _b660["JOB-X-C"][1] == _b660["JOB-X-E"][1]
+          and set(_c660) == {"JOB-X-" + name for name in "BCD"}
+          and _c660["JOB-X-B"][1] < _c660["JOB-X-C"][1] < _c660["JOB-X-D"][1]
+          and set(_d660) == {"JOB-X-" + name for name in "ACD"}
+          and _d660["JOB-X-A"][1] < _d660["JOB-X-C"][1] < _d660["JOB-X-D"][1]
+          and _d660["JOB-X-C"][1] - _d660["JOB-X-A"][1]
+          == 2 * (_d660["JOB-X-D"][1] - _d660["JOB-X-C"][1]))
+    check("660 job with only successors has a diagram",
+          set(_a660) == {"JOB-X-" + name for name in "ABD"}
+          and _a660["JOB-X-A"][1] < _a660["JOB-X-B"][1] < _a660["JOB-X-D"][1]
+          and "layered-diagram" in _pages660["JOB-X-A"])
+    check("660 cyclic dependencies share a layer and missing IDs are drawn",
+          all(set(_positions660(name)) == {"JOB-X-F", "JOB-X-G", "JOB-X-999"}
+              if name == "F" else set(_positions660(name)) == {"JOB-X-F", "JOB-X-G"}
+              for name in "FG")
+          and _positions660("F")["JOB-X-999"][1] < _positions660("F")["JOB-X-F"][1]
+          and all(_positions660(name)["JOB-X-F"][1] == _positions660(name)["JOB-X-G"][1]
+                  for name in "FG"))
+    check("660 self dependency, duplicate and malformed rows are safe",
+          set(_positions660("H")) == {"JOB-X-H"}
+          and len(_labels642(_pages660["JOB-X-H"])) == 1
+          and not _pages660["JOB-X-I"] and not _pages660["JOB-X-J"])
+    check("660 job diagram labels and boxes do not overlap",
+          all(_clean642(svg) for svg in _pages660.values() if svg))
+
+# 292. Digest open questions and approval tables grouped by type
+# (issue #662): count questions separately from items and retain
+# each item's links, status and coverage notes in its own group.
+if True:
+    _out662 = tmp / "digest662.html"
+    _r662 = run(BLD / "build_html.py", EXAMPLE / "specs", _out662)
+    _html662 = _out662.read_text(encoding="utf-8") if _out662.exists() else ""
+    check("662 digest shares type grouping and preserves table styling",
+          _r662.returncode == 0
+          and "digestGrouped(questioned" in _html662
+          and "digestGrouped(pending, group => tableHtml" in _html662
+          and "TYPE_ORDER.filter(t => groups[t])" in _html662
+          and 'group.map(renderRow).join("")' in _html662
+          and ".table-scroll-hint.show{display:block}" in _html662
+          and ".table-wrap { overflow-x:visible; }" in _html662)
+    _node662 = shutil.which("node")
+    if not _node662:
+        check("662 grouped digest rendering (node unavailable, structural only)",
+              "未決事項${group.reduce((n, i) => n + i.open_questions.length, 0)}件" in _html662
+              and '<td data-label="確認ポイント">' in _html662
+              and "検証エラー・警告の件数は" in _html662)
+    else:
+        _harness662 = tmp / "html-digest662-harness.js"
+        _harness662.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + `
+;(() => {
+  const fake = [
+    {id: "ZZZ-X-001", title: "未知の種類", status: "draft", open_questions: ["未知の質問"]},
+    {id: "TEST-X-001", title: "テスト", status: "review", suspect: ["SPEC-X-001"]},
+    {id: "SPEC-X-001", title: "仕様", status: "review", open_questions: ["仕様の質問"],
+      links: {downstream: ["TEST-X-001"]}},
+    {id: "REQ-X-002", title: "要件2", status: "draft", open_questions: ["質問3"]},
+    {id: "REQ-X-001", title: "要件1", status: "draft",
+      open_questions: ["質問1", "質問2 <確認>"], links: {downstream: ["SPEC-X-001"]}},
+  ];
+  items.splice(0, items.length, ...fake);
+  for (const i of fake) byId[i.id] = i;
+  const multiple = digestPage();
+  items.splice(0, items.length, fake[4]);
+  const single = digestPage();
+  items.length = 0;
+  return JSON.stringify({multiple, single, empty: digestPage()});
+})()`));
+""", encoding="utf-8")
+        _rn662 = subprocess.run([_node662, str(_harness662), str(_out662)],
+                                capture_output=True, text=True)
+        try:
+            _pages662 = json.loads(_rn662.stdout)
+        except ValueError:
+            _pages662 = {"multiple": "", "single": "", "empty": ""}
+        _q662 = _pages662["multiple"].split("<h3>⚠ 未決事項（5件）</h3>", 1)[-1].split("</section>", 1)[0]
+        check("662 open question groups count questions and retain item lists",
+              _rn662.returncode == 0
+              and re.findall(r"<h4>(.*?)</h4>", _q662) ==
+                  ["要件（未決事項3件）", "機能仕様（未決事項1件）", "ZZZ（未決事項1件）"]
+              and '<a href="#REQ-X-001">要件1（REQ-X-001）</a></p><ul><li>質問1</li><li>質問2 &lt;確認&gt;</li></ul>' in _q662
+              and '<a href="#REQ-X-002">要件2（REQ-X-002）</a></p><ul><li>質問3</li></ul>' in _q662
+              and '<a href="#SPEC-X-001">仕様（SPEC-X-001）</a></p><ul><li>仕様の質問</li></ul>' in _q662
+              and '<a href="#ZZZ-X-001">未知の種類（ZZZ-X-001）</a></p><ul><li>未知の質問</li></ul>' in _q662,
+              _rn662.stderr[-300:])
+        _a662 = _pages662["multiple"].split("<h3>承認対象と影響範囲</h3>", 1)[-1].split("</section>", 1)[0]
+        _tables662 = re.findall(r'<h4>(.*?)</h4>.*?<table class="table-compare">(.*?)</table>', _a662)
+        check("662 approval tables split by type in menu order with counts",
+              [heading for heading, table in _tables662] ==
+                  ["要件（2件）", "機能仕様（1件）", "テスト仕様（1件）", "ZZZ（1件）"]
+              and [table.count("<tr><td") for heading, table in _tables662] == [2, 1, 1, 1]
+              and all("<th>項目</th><th>状態</th><th>下流</th><th>確認ポイント</th>" in table
+                      for heading, table in _tables662)
+              and [re.findall(r'<td data-label="項目"><a href="#([^"]+)"', table)
+                   for heading, table in _tables662] ==
+                  [["REQ-X-001", "REQ-X-002"], ["SPEC-X-001"], ["TEST-X-001"], ["ZZZ-X-001"]])
+        check("662 approval tables keep downstream, statuses, notes and footer",
+              '<td data-label="下流"><a href="#SPEC-X-001">仕様（SPEC-X-001）</a></td>' in _a662
+              and '<td data-label="状態"><span class="badge draft">' in _a662
+              and '<td data-label="状態"><span class="badge review">' in _a662
+              and "要再確認の印（suspect）が付いています" in _a662
+              and "未決事項が残っているため承認対象から外れます" in _a662
+              and "仕様直下のテスト到達は「下書きのみ」です（カバーの欠け）" in _a662
+              and "未決事項が残っているため承認対象から外れます<br>テスト到達は「下書きのみ」です（カバーの欠け）" in _a662
+              and _a662.count("検証エラー・警告の件数は") == 1
+              and _a662.rindex("</table>") < _a662.index("検証エラー・警告の件数は"))
+        check("662 single groups keep headings and empty digest stays unchanged",
+              "<h4>要件（未決事項2件）</h4>" in _pages662["single"]
+              and '<h3>承認対象と影響範囲</h3><h4>要件（1件）</h4>' in _pages662["single"]
+              and "確認が必要なものは今のところありません。" in _pages662["empty"]
+              and "<h4>" not in _pages662["empty"])
+
+
+# 293. Issue #666: make essential requirement hearing viewpoints,
+# provisional assumptions and the implementation session explicit.
+_as666 = (SKILLS / "tora-author/SKILL.md").read_text(encoding="utf-8")
+_hr666 = (SKILLS / "tora-author/references/hearing.md").read_text(encoding="utf-8")
+_sec2_666 = section(_as666, "### 2. ヒアリングする")
+_common666 = section(_hr666, "## 共通")
+_nfr666 = section(_hr666, "## 非機能要件")
+_summary666 = section(_hr666, "## ヒアリング結果の提示")
+check("666 hearing questions and options",
+      "質問は一度に3問程度までとし、難しい判断は1つずつ聞く" in _hr666
+      and "関連する単純な事実確認は、2〜3点までまとめて聞いてよい" in _hr666
+      and "選択肢がある場合は、選ぶと何が変わるかを添えて示す" in _hr666
+      and "選択肢がある場合は、それぞれを示す" in _sec2_666)
+check("666 essential requirement hearing viewpoints",
+      "扱う情報と例外時の扱いを必ず確認し、非機能要件の要否も確認する" in _sec2_666
+      and "対象ユーザー・扱う情報・例外時の扱い・対象外とする範囲を必ず確認する" in _common666
+      and "資料や既に得た回答から分かる点は聞き直さない" in _common666
+      and "利用者が避けたいこと" in _common666
+      and "要件のヒアリングでも非機能要件の要否を確認する" in _nfr666
+      and "性能・可用性・セキュリティ・アクセシビリティ・運用保守・移行" in _nfr666)
+check("666 hearing summary and implementation handoff",
+      "回答をもとに要件の案と未決事項を整理する" in _summary666
+      and "仮の前提: 判断できない点について" in _summary666
+      and "確定事項と区別して明記し、未決定・不足にも判断が必要な点を残す" in _summary666
+      and "判断できない点に置く仮の前提" in _sec2_666
+      and "手順2のヒアリング結果の要点も含め" in _as666
+      and "未決定・不足、仮の前提、要件に上げない要望）を消さない" in _hr666
+      and "要件の確定はユーザーの承認（手順8）を経て行い、実装へ進む場合は新しいセッションで承認済みの要件をもとに始める" in section(_as666, "### 9. 報告する"))
+
+
+# 294. Previous/next item links (issue #668): reading order is
+# the menu/home type order with ID order within a type, across
+# all items, in both the generated Markdown and the viewing
+# HTML; the first/last item lacks that side, and the neighbour's
+# type is named so a type boundary is visible.
+if True:
+    _md668 = EXAMPLE / "specs" / "markdown"
+    _first668 = (_md668 / "requirements/auth/REQ-AUTH-001.md").read_text(encoding="utf-8")
+    _last668 = (_md668 / "policies/POL-0001.md").read_text(encoding="utf-8")
+    _bound668 = (_md668 / "specifications/common/auth/SPEC-AUTH-002.md").read_text(encoding="utf-8")
+    check("668 markdown prev/next at the ends and across a type boundary",
+          _first668.count("→ 次の仕様書（要件）: [連続失敗したアカウントを一時的にロックする（REQ-AUTH-002）](REQ-AUTH-002.md)") == 2
+          and "前の仕様書" not in _first668
+          and _last668.count("← 前の仕様書（テスト仕様）:") == 2
+          and "次の仕様書" not in _last668
+          and "← 前の仕様書（機能仕様）: [ログイン処理の振る舞い（SPEC-AUTH-001）](SPEC-AUTH-001.md)"
+              "　｜　→ 次の仕様書（業務フロー）: [アカウントロック対応フロー（FLOW-AUTH-001）](../../../flows/auth/FLOW-AUTH-001.md)" in _bound668)
+    _links668 = re.findall(r"\]\(([^)]+\.md)\)", _bound668)
+    check("668 markdown prev/next relative links resolve",
+          all((_md668 / "specifications/common/auth" / _l).resolve().exists()
+              for _l in _links668 if "flows/auth" in _l or _l == "SPEC-AUTH-001.md"))
+    _out668 = tmp / "prev-next668.html"
+    _r668 = run(BLD / "build_html.py", EXAMPLE / "specs", _out668)
+    _html668 = _out668.read_text(encoding="utf-8") if _out668.exists() else ""
+    check("668 html prev/next structure and print hiding",
+          _r668.returncode == 0
+          and "function prevNextNav(item, foot)" in _html668
+          and ".home-switch, .prev-next { display:none !important; }" in _html668)
+    _node668 = shutil.which("node")
+    if not _node668:
+        check("668 html prev/next rendering (node unavailable, structural only)",
+              "readingOrder.indexOf(item)" in _html668
+              and 'aria-label="前後の仕様書"' in _html668)
+    else:
+        _harness668 = tmp / "html-prev-next668-harness.js"
+        _harness668.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + `
+;(() => JSON.stringify({
+  order: readingOrder.map(i => i.id),
+  first: itemPage(readingOrder[0]),
+  last: itemPage(readingOrder[readingOrder.length - 1]),
+  bound: itemPage(byId["SPEC-AUTH-002"]),
+  menu: (renderMenu(), document.getElementById("menu").innerHTML),
+}))()`));
+""", encoding="utf-8")
+        _rn668 = subprocess.run([_node668, str(_harness668), str(_out668)],
+                                capture_output=True, text=True)
+        try:
+            _pages668 = json.loads(_rn668.stdout)
+        except ValueError:
+            _pages668 = {"order": [], "first": "", "last": "", "bound": ""}
+        check("668 html reading order matches menu type order, ID within type",
+              _rn668.returncode == 0
+              and _pages668["order"][:3] == ["REQ-AUTH-001", "REQ-AUTH-002", "SPEC-AUTH-001"]
+              and _pages668["order"][-1] == "POL-0001"
+              and len(_pages668["order"]) == 28,
+              _rn668.stderr[-300:])
+        check("668 menu order matches the prev/next reading order",
+              [i for i in re.findall(r'data-id="([^"]+)"', _pages668.get("menu", ""))
+               if i and not i.startswith("_")] == _pages668["order"])
+        check("668 html prev/next at the ends and across a type boundary",
+              _pages668["first"].count('class="pn-next" href="#REQ-AUTH-002"') == 2
+              and "pn-prev" not in _pages668["first"]
+              and _pages668["last"].count('class="pn-prev"') == 2
+              and "pn-next" not in _pages668["last"]
+              and 'class="pn-prev" href="#SPEC-AUTH-001"' in _pages668["bound"]
+              and 'class="pn-next" href="#FLOW-AUTH-001"' in _pages668["bound"]
+              and "← 前の仕様書（機能仕様）" in _pages668["bound"]
+              and "→ 次の仕様書（業務フロー）" in _pages668["bound"])
+
+# 295. Design rules on the frontend basic design (issue #670):
+# DES design_rules carry target/rule plus optional token references
+# and rationale; unknown tokens are a validation error, the field
+# is optional for existing items, and Markdown/HTML/context/
+# impact/semantic-prep all surface the rules and their tokens.
+if True:
+    _md670 = (EXAMPLE / "specs/markdown/designs/frontend/DES-AUTH-002.md").read_text(encoding="utf-8")
+    check("670 markdown design rules table",
+          "## デザインの決まり\n| 対象 | 決まり | 参照トークン | 理由 |" in _md670
+          and "| エラー表示 | 入力欄の直上にエラーメッセージを出し、エラー表示色だけに頼らず文言でも誤りを示す | エラー表示色 |" in _md670)
+    _c670 = tmp / "design-rules670"
+    shutil.copytree(EXAMPLE, _c670, ignore=shutil.ignore_patterns("__pycache__"))
+    _f670 = _c670 / "specs/yaml/designs/frontend/DES-AUTH-002.yaml"
+    _orig670 = _f670.read_text(encoding="utf-8")
+    _f670.write_text(_orig670.replace("tokens: [エラー表示色]", "tokens: [未知の色]"), encoding="utf-8")
+    _r670 = run(VAL / "validate.py", _c670 / "specs")
+    check("670 unknown design token is a validation error",
+          _r670.returncode == 1
+          and "DES-AUTH-002: design_rules references unknown design token 未知の色" in _r670.stdout,
+          _r670.stdout[-300:])
+    _f670.write_text(_orig670.replace("    rule: 入力欄の直上に", "    xrule: 入力欄の直上に", 1), encoding="utf-8")
+    _r670 = run(VAL / "validate.py", _c670 / "specs")
+    check("670 design rule without rule is a schema error",
+          _r670.returncode == 1 and "schema" in _r670.stdout and "design_rules" in _r670.stdout,
+          _r670.stdout[-300:])
+    _start670 = _orig670.index("design_rules:\n")
+    _end670 = _orig670.index("decisions: []")
+    _f670.write_text(_orig670[:_start670] + _orig670[_end670:], encoding="utf-8")
+    _r670 = run(VAL / "validate.py", _c670 / "specs")
+    check("670 design_rules is optional for existing items",
+          _r670.returncode == 0 and "0 errors" in _r670.stdout,
+          _r670.stdout[-300:])
+    _ctx670 = run(BLD / "context.py", EXAMPLE / "specs", "SCR-AUTH-001")
+    _imp670 = run(VAL / "impact.py", EXAMPLE / "specs", "--registry", "design", "エラー表示色")
+    _sem670 = run(SKILLS / "tora-implement/scripts/semantic_prep.py",
+                  EXAMPLE / "specs", EXAMPLE, "DES-AUTH-002")
+    check("670 context, impact and semantic prep surface design tokens",
+          _ctx670.returncode == 0 and "### デザイントークン" in _ctx670.stdout
+          and "- エラー表示色: kind: 色、value: #B3261E" in _ctx670.stdout
+          and _imp670.returncode == 0
+          and "direct references (via design_rules):" in _imp670.stdout
+          and "DES-AUTH-002" in _imp670.stdout
+          and _sem670.returncode == 0
+          and "- [design] エラー表示色:" in _sem670.stdout
+          and "references 3 [design] values" not in _sem670.stdout)
+    _guide670 = (SKILLS / "tora-author/references/writing-design.md").read_text(encoding="utf-8")
+    _tmpl670 = (SKILLS / "tora-author/templates/design.yaml").read_text(encoding="utf-8")
+    _schema670 = json.loads((SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_schemas/design.schema.json").read_text(encoding="utf-8"))
+    check("670 guide, template and schema carry design_rules",
+          "## デザインの決まり" in _guide670 and "design_rules" in _guide670
+          and "# design_rules:" in _tmpl670
+          and _schema670["properties"]["design_rules"]["items"]["required"] == ["target", "rule"])
+    _out670 = tmp / "design-rules670.html"
+    _r670 = run(BLD / "build_html.py", EXAMPLE / "specs", _out670)
+    _html670 = _out670.read_text(encoding="utf-8") if _out670.exists() else ""
+    _node670 = shutil.which("node")
+    if not _node670:
+        check("670 html design rules rendering (node unavailable, structural only)",
+              _r670.returncode == 0 and 'design_rules:"デザインの決まり"' in _html670
+              and 'design_rules:{target:"対象",rule:"決まり",tokens:"参照トークン",rationale:"理由"}' in _html670)
+    else:
+        _harness670 = tmp / "html-design-rules670-harness.js"
+        _harness670.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + `;itemPage(byId["DES-AUTH-002"])`));
+""", encoding="utf-8")
+        _rn670 = subprocess.run([_node670, str(_harness670), str(_out670)],
+                                capture_output=True, text=True)
+        check("670 html design rules table rendering",
+              _r670.returncode == 0 and _rn670.returncode == 0
+              and "デザインの決まり" in _rn670.stdout
+              and '<th>対象</th><th>決まり</th><th>参照トークン</th><th>理由</th>' in _rn670.stdout
+              and "エラー表示色" in _rn670.stdout,
+              _rn670.stderr[-300:])
+
+# 296. Screen rules (issue #672): SCR screen_rules group screen-
+# specific operation/display/appearance/state rules with per-
+# category ids, so the overview can stay purpose-only. The field
+# is optional, bad categories/ids/text are validation errors,
+# and Markdown/HTML/context/semantic-prep surface the rules.
+if True:
+    _md672 = (EXAMPLE / "specs/markdown/specifications/frontend/auth/SCR-AUTH-001.md").read_text(encoding="utf-8")
+    check("672 markdown screen rules grouped by category",
+          "## 概要\n\nメールアドレスとパスワードを入力し、ログインを実行する画面。\n" in _md672
+          and "## 画面の決まり\n### 操作\n- **OP1**:" in _md672
+          and "### 表示\n- **DP1**:" in _md672
+          and "### 見た目\n- **AP1**:" in _md672
+          and "### 状態\n- **ST1**:" in _md672)
+    _c672 = tmp / "screen-rules672"
+    shutil.copytree(EXAMPLE, _c672, ignore=shutil.ignore_patterns("__pycache__"))
+    _f672 = _c672 / "specs/yaml/specifications/frontend/auth/SCR-AUTH-001.yaml"
+    _orig672 = _f672.read_text(encoding="utf-8")
+    _cases672 = [
+        ("unknown category", _orig672.replace("  operation:\n", "  layout:\n", 1),
+         "screen_rules category 'layout' must be one of"),
+        ("wrong id sequence", _orig672.replace("id: ST1", "id: ST2", 1),
+         "screen_rules ST2: id must be ST1"),
+        ("explicit null", _orig672[:_orig672.index("screen_rules:\n")]
+         + "screen_rules: null\n"
+         + _orig672[_orig672.index("transitions:\n"):],
+         "screen_rules must be a mapping"),
+        ("missing text", _orig672.replace("text: メールアドレスとパスワードの両方が", "xtext: メールアドレスとパスワードの両方が", 1),
+         "screen_rules"),
+        ("flat list", _orig672[:_orig672.index("screen_rules:\n")]
+         + "screen_rules:\n  - { id: OP1, text: 平たい規則 }\n"
+         + _orig672[_orig672.index("transitions:\n"):],
+         "screen_rules must be grouped by category"),
+    ]
+    for _name672, _txt672, _needle672 in _cases672:
+        _f672.write_text(_txt672, encoding="utf-8")
+        _r672 = run(VAL / "validate.py", _c672 / "specs")
+        check(f"672 screen_rules {_name672} is a validation error",
+              _r672.returncode == 1 and _needle672 in _r672.stdout,
+              _r672.stdout[-300:])
+    _start672 = _orig672.index("screen_rules:\n")
+    _end672 = _orig672.index("transitions:\n")
+    _f672.write_text(_orig672[:_start672] + _orig672[_end672:], encoding="utf-8")
+    _r672 = run(VAL / "validate.py", _c672 / "specs")
+    check("672 screen_rules is optional for existing items",
+          _r672.returncode == 0 and "0 errors" in _r672.stdout,
+          _r672.stdout[-300:])
+    _ctx672 = run(BLD / "context.py", EXAMPLE / "specs", "SCR-AUTH-001")
+    _sem672 = run(SKILLS / "tora-implement/scripts/semantic_prep.py",
+                  EXAMPLE / "specs", EXAMPLE, "SCR-AUTH-001")
+    check("672 context and semantic prep surface screen rules",
+          _ctx672.returncode == 0 and "screen_rules:" in _ctx672.stdout
+          and "id: OP1" in _ctx672.stdout
+          and _sem672.returncode == 0 and "screen_rules:" in _sem672.stdout
+          and "id: DP1" in _sem672.stdout)
+    _guide672 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+    _tmpl672 = (SKILLS / "tora-author/templates/screen.yaml").read_text(encoding="utf-8")
+    _schema672 = json.loads((SKILLS / "tora-project-init/assets/scaffold/specs/yaml/_schemas/screen.schema.json").read_text(encoding="utf-8"))
+    check("672 guide, template and schema carry screen_rules",
+          "概要（description）には、何のための画面かだけ" in _guide672
+          and "配置は独立した分類にしない" in _guide672
+          and "# screen_rules:" in _tmpl672
+          and list(_schema672["properties"]["screen_rules"]["properties"])
+              == ["operation", "display", "appearance", "state"]
+          and _schema672["properties"]["screen_rules"]["additionalProperties"] is False)
+    _out672 = tmp / "screen-rules672.html"
+    _r672 = run(BLD / "build_html.py", EXAMPLE / "specs", _out672)
+    _html672 = _out672.read_text(encoding="utf-8") if _out672.exists() else ""
+    _node672 = shutil.which("node")
+    if not _node672:
+        check("672 html screen rules rendering (node unavailable, structural only)",
+              _r672.returncode == 0 and 'screen_rules:"画面の決まり"' in _html672
+              and 'SCREEN_RULE_GROUP = {operation:"操作",display:"表示",appearance:"見た目",state:"状態"}' in _html672)
+    else:
+        _harness672 = tmp / "html-screen-rules672-harness.js"
+        _harness672.write_text(r"""
+const fs = require("fs");
+const el = () => ({addEventListener() {}, textContent: "", innerHTML: "", value: "",
+  dataset: {}, style: {},
+  classList: {add() {}, remove() {}, toggle() { return false; },
+    contains: () => false}});
+const els = {};
+global.document = {documentElement: {dataset: {}},
+  getElementById: id => els[id] || (els[id] = el()),
+  querySelectorAll: () => [], querySelector: () => null};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.matchMedia = () => ({matches: false});
+global.location = {hash: ""};
+global.window = {addEventListener() {}, scrollTo() {}};
+global.addEventListener = () => {};
+const html = fs.readFileSync(process.argv[2], "utf-8");
+const script = html.split("<script>")[1].split("</script>")[0];
+console.log(eval(script + `;itemPage(byId["SCR-AUTH-001"])`));
+""", encoding="utf-8")
+        _rn672 = subprocess.run([_node672, str(_harness672), str(_out672)],
+                                capture_output=True, text=True)
+        check("672 html screen rules grouped rendering",
+              _r672.returncode == 0 and _rn672.returncode == 0
+              and "画面の決まり" in _rn672.stdout
+              and "<h4>操作</h4>" in _rn672.stdout
+              and "<h4>表示</h4>" in _rn672.stdout
+              and "<h4>見た目</h4>" in _rn672.stdout
+              and "<h4>状態</h4>" in _rn672.stdout
+              and "OP1" in _rn672.stdout and "DP1" in _rn672.stdout
+              and "AP1" in _rn672.stdout and "ST1" in _rn672.stdout,
+              _rn672.stderr[-300:])
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

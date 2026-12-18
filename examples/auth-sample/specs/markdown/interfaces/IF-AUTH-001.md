@@ -32,6 +32,7 @@ downstream:
 
 [← 仕様目次へ戻る](../index.md)
 
+← 前の仕様書（画面仕様）: [ログイン画面（SCR-AUTH-001）](../specifications/frontend/auth/SCR-AUTH-001.md)　｜　→ 次の仕様書（データ（論理））: [ログイン試行（論理）（DATA-AUTH-001）](../data/logical/DATA-AUTH-001.md)
 
 ## 概要
 
@@ -121,3 +122,7 @@ flowchart TD
 - 設計: [認証サービス（バックエンド基本設計）（DES-AUTH-001）](../designs/backend/DES-AUTH-001.md)
 - 設計: [ログイン画面（フロントエンド基本設計）（DES-AUTH-002）](../designs/frontend/DES-AUTH-002.md)
 - テスト仕様: [ログイン成功と失敗の確認（TEST-AUTH-001）](../tests/auth/TEST-AUTH-001.md)
+
+---
+
+← 前の仕様書（画面仕様）: [ログイン画面（SCR-AUTH-001）](../specifications/frontend/auth/SCR-AUTH-001.md)　｜　→ 次の仕様書（データ（論理））: [ログイン試行（論理）（DATA-AUTH-001）](../data/logical/DATA-AUTH-001.md)

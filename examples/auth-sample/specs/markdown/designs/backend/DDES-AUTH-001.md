@@ -30,6 +30,7 @@ downstream:
 
 [← 仕様目次へ戻る](../../index.md)
 
+← 前の仕様書（設計）: [ログイン画面（フロントエンド基本設計）（DES-AUTH-002）](../frontend/DES-AUTH-002.md)　｜　→ 次の仕様書（決定記録）: [パスワードのハッシュ方式に bcrypt を採用する（DEC-0001）](../../decisions/DEC-0001.md)
 
 ## 概要
 
@@ -70,3 +71,7 @@ downstream:
 
 - テスト仕様: [ログイン成功と失敗の確認（TEST-AUTH-001）](../../tests/auth/TEST-AUTH-001.md)
 - テスト仕様: [アカウントロックの確認（TEST-AUTH-002）](../../tests/auth/TEST-AUTH-002.md)
+
+---
+
+← 前の仕様書（設計）: [ログイン画面（フロントエンド基本設計）（DES-AUTH-002）](../frontend/DES-AUTH-002.md)　｜　→ 次の仕様書（決定記録）: [パスワードのハッシュ方式に bcrypt を採用する（DEC-0001）](../../decisions/DEC-0001.md)

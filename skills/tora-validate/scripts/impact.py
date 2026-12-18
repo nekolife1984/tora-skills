@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the impact scope of a spec item or a registry entry.
 Usage: python3 impact.py [specs_folder] <ITEM-ID>
-       python3 impact.py [specs_folder] --registry <params|errors|logs|metrics> <key>
+       python3 impact.py [specs_folder] --registry <params|errors|logs|metrics|notifications|design> <key>
 """
 from collections import deque
 from collections.abc import Hashable
@@ -50,6 +50,7 @@ REGISTRIES = {
     "logs": ("logs", "event", "log_events"),
     "metrics": ("metrics", "name", "metric_events"),
     "notifications": ("notifications", "event", "notification_events"),
+    "design": ("tokens", "name", "design_rules"),
 }
 
 
@@ -153,7 +154,13 @@ def registry_impact(source, name, key):
     items = collect_items(source)
     direct = []
     for item_id, item in items.items():
-        refs = item.get(reference_field)
+        if reference_field == "design_rules":
+            # Design rules reference tokens from inside each rule (#670).
+            refs = [token for rule in (item.get("design_rules") if isinstance(item.get("design_rules"), list) else [])
+                    if isinstance(rule, dict)
+                    for token in (rule.get("tokens") if isinstance(rule.get("tokens"), list) else [])]
+        else:
+            refs = item.get(reference_field)
         if isinstance(refs, list) and any(is_registry_scalar(ref) and str(ref) == key for ref in refs):
             direct.append(item_id)
     direct.sort()
@@ -184,7 +191,7 @@ def main() -> None:
     )
     if not (registry_mode or item_mode):
         print("usage: impact.py [specs_folder] <ITEM-ID>")
-        print("       impact.py [specs_folder] --registry <params|errors|logs|metrics> <key>")
+        print("       impact.py [specs_folder] --registry <params|errors|logs|metrics|notifications|design> <key>")
         sys.exit(2)
     if registry_mode:
         root = pathlib.Path(args[0]) if len(args) == 4 else pathlib.Path(__file__).resolve().parents[2]

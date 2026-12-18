@@ -74,6 +74,10 @@ draft と review の項目に approved_hash が残っている場合は、警告
 通知登録簿（notifications.yaml）のイベント名は重複してはならず、送信先の種類（channel）と文面（message）は必須で、項目の notification_events が指すイベントは登録簿に存在しなければならない。どの項目からも参照されていない通知は警告として知らせる。件名（subject）と文面の {項目名} の埋め込みが fields に無い場合は警告として知らせる。
 営業日カレンダー登録簿（calendars.yaml）はカレンダーIDと版の組み合わせが重複してはならず、ジョブの calendar_ref が指すカレンダーは登録簿に存在しなければならない。どのジョブからも参照されていないカレンダーは警告として知らせる。
 デザイントークン登録簿（design.yaml）はトークンの名前が重複してはならず、名前と種類と値は必須である。
+基本設計の design_rules が tokens で指すトークンは、登録簿に存在しなければならない。
+画面仕様の screen_rules は、分類（operation・display・appearance・state）ごとのグループで書かなければならない。
+平たいリスト、未知の分類、各規則の id と text の欠落、分類ごとの連番（OP・DP・AP・ST）と合わない id はエラーとする。
+screen_rules は画面仕様以外には書けない。欄が無い既存の画面仕様はそのまま読める。
 項目の layout が指すレイアウト図のファイルは、正本（specs/yaml）の内側に存在しなければならない。layout は1枚分の対応（file と binding）か、状態ごとのリスト（各要素に state・file・binding）で書く。拘束範囲（binding）が無い図がある場合は警告として知らせる。図が外部リソースを参照している場合も警告として知らせる。図の置き場所は `specs/yaml/assets/` で、assets 以外（`_project/assets/` を除く）を指している場合は警告として知らせる。
 ジョブの completion_check の refs は、存在する SPEC・DATA の項目でなければならない。job_dependencies の job_ref は、存在する他のジョブでなければならない。ログ登録簿の common_fields は、項目名のリストでなければならない。
 表参照（table_refs）の ref は、存在する DATA の項目でなければならない。table_refs はリストでなければならない。
