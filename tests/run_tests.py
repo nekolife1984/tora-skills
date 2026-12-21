@@ -9751,7 +9751,7 @@ if True:
           _r647.returncode == 0
           and ".tile .s {" in _html647 and "-webkit-line-clamp:2" in _html647
           and ".home-switch button.on" in _html647
-          and ".home-row .rs{flex-basis:100%" in _html647
+          and ".home-row .rs{grid-column:1 / -1" in _html647
           and ".table-scroll-hint, .home-switch, .prev-next { display:none !important; }" in _html647
           and 'localStorage.getItem("tora-home-view")' in _html647
           and 'localStorage.setItem("tora-home-view", homeView)' in _html647)
@@ -9863,9 +9863,8 @@ if True:
     _html652 = _out652.read_text(encoding="utf-8") if _out652.exists() else ""
     check("652 list title wraps in full while the summary ellipsizes",
           _r652.returncode == 0
-          and ".home-row .rt { font-weight:700; line-height:1.5; flex:0 1 auto; "
-              "max-width:55%; min-width:0; overflow-wrap:anywhere; }" in _html652
-          and ".home-row .rt{flex:1 1 0; max-width:none}" in _html652
+          and ".home-row .rt { font-weight:700; line-height:1.5; "
+              "min-width:0; overflow-wrap:anywhere; }" in _html652
           and ".home-row .rs { color:var(--muted); font-size:13px; white-space:nowrap; "
               "overflow:hidden; text-overflow:ellipsis;" in _html652
           and ".tile .t { font-weight:700; margin:5px 0; line-height:1.5; "
@@ -11062,6 +11061,147 @@ with tempfile.TemporaryDirectory(dir=REPO / "tests") as _tmp684:
     _r684 = run(_impl684, _spec684, _code684, "--autonomous", *_blocked684)
     check("684 resolved open questions pass implementation check",
           _r684.returncode == 0 and "承認待ち (autonomous): SPEC-001" in _r684.stdout)
+
+# 299. Home list column alignment (issue #686): identical grid tracks
+# keep the title, ID and summary starts independent of their content.
+# On phones the first three tracks stay above the full-width summary.
+if True:
+    _c686 = tmp / "home686"
+    shutil.copytree(EXAMPLE, _c686, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _out686 = tmp / "home686.html"
+    _r686 = run(BLD / "build_html.py", _c686 / "specs", _out686)
+    _html686 = _out686.read_text(encoding="utf-8") if _out686.exists() else ""
+    _pc686, _media686, _phone686 = _html686.partition("@media (max-width:760px) {")
+    check("686 desktop rows share fixed badge and ID tracks and proportional title and summary tracks",
+          _r686.returncode == 0
+          and ".home-row { display:grid; grid-template-columns:84px minmax(0, 3fr) "
+              "160px minmax(0, 2fr);" in _pc686
+          and ".home-row .badge { margin-right:0; text-align:center; }" in _pc686)
+    check("686 long IDs wrap inside their fixed track",
+          ".home-row .rid { color:var(--muted); font-size:12.5px; min-width:0; "
+          "overflow-wrap:anywhere; font-family:ui-monospace,monospace; }" in _pc686)
+    _phone686, _, _print686 = _phone686.partition("@media print {")
+    check("686 phone rows keep three tracks and put the summary below",
+          bool(_media686)
+          and ".home-row{grid-template-columns:84px minmax(0, 1fr) min(160px, 40%);" in _phone686
+          and ".home-row .rs{grid-column:1 / -1; white-space:normal; display:-webkit-box; "
+              "-webkit-line-clamp:2; -webkit-box-orient:vertical}" in _phone686)
+    check("686 print keeps rows together and shows the full summary",
+          ".home-row { break-inside:avoid; }" in _print686
+          and ".home-row .rs { display:block; white-space:normal; overflow:visible; "
+              "overflow-wrap:anywhere; }" in _print686)
+    shutil.rmtree(_c686)
+
+# 300. Domain headings in the menu and generated index (issue #687).
+# Count only visible hits in the menu and keep domainless and single-domain
+# types flat. Unregistered domains and legacy domain lists use the ID token.
+with tempfile.TemporaryDirectory(dir=REPO / "tests") as _tmp687:
+    _c687 = pathlib.Path(_tmp687) / "sample"
+    shutil.copytree(EXAMPLE, _c687, ignore=shutil.ignore_patterns("__pycache__", "html"))
+    _spec687 = _c687 / "specs"
+    _yaml687 = _spec687 / "yaml"
+    _project687 = _yaml687 / "_project/project.yaml"
+    _cfg687 = _yaml.safe_load(_project687.read_text(encoding="utf-8"))
+    _cfg687["domains"].append({"id": "billing", "title": "請求"})
+    _req687 = _yaml687 / "requirements/auth/REQ-AUTH-001.yaml"
+    _template687 = _yaml.safe_load(_req687.read_text(encoding="utf-8"))
+    for _domain687, _num687 in [("OTHER", "001"), ("BILLING", "002"), ("BILLING", "001")]:
+        _id687 = f"REQ-{_domain687}-{_num687}"
+        _item687 = dict(_template687, id=_id687, domain=_domain687.lower(),
+                        title=f"追加要件 {_id687}", status="draft",
+                        summary=f"追加検索 {_id687}",
+                        description=f"追加検索 {_id687}" + (" 共通絞込" if _num687 == "001" else ""),
+                        links={"upstream": [], "downstream": []}, acceptance_refs=[])
+        for _key687 in ("approved_by", "approved_at", "approved_hash"):
+            _item687.pop(_key687, None)
+        _path687 = _yaml687 / "requirements" / _domain687.lower() / f"{_id687}.yaml"
+        _path687.parent.mkdir(parents=True, exist_ok=True)
+        _path687.write_text(_yaml.safe_dump(_item687, allow_unicode=True), encoding="utf-8")
+
+    _html687 = pathlib.Path(_tmp687) / "menu.html"
+    _node687 = shutil.which("node")
+    if _node687:
+        _harness687 = pathlib.Path(_tmp687) / "menu.js"
+        _harness687.write_text(_harness656.read_text(encoding="utf-8").split(
+            'eval(script +', 1)[0] + r"""
+console.log(eval(script + `
+;(() => {
+  const menu = (q, status) => {
+    document.getElementById("q").value = q;
+    document.getElementById("status").value = status;
+    renderMenu();
+    return document.getElementById("menu").innerHTML;
+  };
+  return JSON.stringify({
+    all: menu("", ""), approved: menu("", "approved"),
+    draft: menu("", "draft"), search: menu("追加検索", ""),
+    one: menu("REQ-BILLING-001", ""), partial: menu("共通絞込", ""),
+  });
+})()`));
+""", encoding="utf-8")
+
+    for _malformed687 in (None, ["auth", "billing"], 42):
+        if _malformed687 is not None:
+            _cfg687["domains"] = _malformed687
+        _project687.write_text(_yaml.safe_dump(_cfg687, allow_unicode=True), encoding="utf-8")
+        # A scalar domains value is rejected by validation; exercise the
+        # renderer fallback through the existing bypass for that fixture.
+        _flags687 = ["--no-validate"] if _malformed687 == 42 else []
+        _r687 = run(BLD / "build.py", _spec687, "--no-html", *_flags687)
+        _rh687 = run(BLD / "build_html.py", _spec687, _html687)
+        _suffix687 = f" (malformed domains: {_malformed687!r})" if _malformed687 is not None else ""
+        check("687 build fixture" + _suffix687, _r687.returncode == 0 and _rh687.returncode == 0,
+              (_r687.stdout + _r687.stderr)[-300:] if _r687.returncode else _rh687.stderr[-300:])
+        _index687 = (_spec687 / "markdown/index.md").read_text(encoding="utf-8")
+        _req_index687 = _index687.split("## 要件\n", 1)[1].split("\n## ", 1)[0]
+        _auth687 = "AUTH" if _malformed687 else "認証"
+        _billing687 = "BILLING" if _malformed687 else "請求"
+        check("687 Markdown groups domains in ID order with per-domain tables" + _suffix687,
+              re.findall(r"(?m)^### (.+)$", _req_index687) ==
+              [f"{_auth687}（2件）", f"{_billing687}（2件）", "OTHER（1件）"]
+              and _req_index687.count("| 項目 | 状態 | 概要 | 印 |") == 3
+              and re.findall(r"\((?:[^)]*/)?(REQ-[A-Z]+-\d+)\.md\)", _req_index687) ==
+              ["REQ-AUTH-001", "REQ-AUTH-002", "REQ-BILLING-001", "REQ-BILLING-002", "REQ-OTHER-001"])
+        _sample_index687 = (EXAMPLE / "specs/markdown/index.md").read_text(encoding="utf-8")
+        check("687 Markdown keeps single-domain and domainless sections flat" + _suffix687,
+              all("### " not in _index687.split(f"## {_type687}\n", 1)[1].split("\n## ", 1)[0]
+                  and _index687.split(f"## {_type687}\n", 1)[1].split("\n## ", 1)[0] ==
+                  _sample_index687.split(f"## {_type687}\n", 1)[1].split("\n## ", 1)[0]
+                  for _type687 in ("機能仕様", "決定記録", "方針")))
+        if _node687:
+            _rn687 = subprocess.run([_node687, str(_harness687), str(_html687)],
+                                    capture_output=True, text=True)
+            try:
+                _menus687 = json.loads(_rn687.stdout)
+            except ValueError:
+                _menus687 = {}
+            check("687 HTML renders fixture" + _suffix687, _rn687.returncode == 0, _rn687.stderr[-300:])
+            _req_menus687 = {k: v.split("<h3>要件", 1)[1].split("<h3>", 1)[0]
+                            if "<h3>要件" in v else "" for k, v in _menus687.items()}
+            _all687 = _req_menus687.get("all", "")
+            check("687 HTML groups domains in ID order" + _suffix687,
+                  re.findall(r"<h4>(.*?)</h4>", _all687) ==
+                  [f"{_auth687}（2）", f"{_billing687}（2）", "OTHER（1）"]
+                  and re.findall(r'data-id="(REQ-[^"]+)"', _all687) ==
+                  ["REQ-AUTH-001", "REQ-AUTH-002", "REQ-BILLING-001", "REQ-BILLING-002", "REQ-OTHER-001"])
+            check("687 HTML filters domain headings and counts" + _suffix687,
+                  "<h4>" not in _req_menus687.get("approved", "")
+                  and "REQ-AUTH-001" in _req_menus687.get("approved", "")
+                  and "<h4>" not in _req_menus687.get("one", "")
+                  and "REQ-BILLING-001" in _req_menus687.get("one", "")
+                  and all(re.findall(r"<h4>(.*?)</h4>", _req_menus687.get(k, "")) ==
+                          [f"{_billing687}（2）", "OTHER（1）"] for k in ("draft", "search"))
+                  and re.findall(r"<h4>(.*?)</h4>", _req_menus687.get("partial", "")) ==
+                      [f"{_billing687}（1）", "OTHER（1）"]
+                  and 'class="search-hit"' in _req_menus687.get("search", ""))
+            check("687 HTML keeps single-domain and domainless sections flat" + _suffix687,
+                  all(f"<h3>{_type687}" in _menus687.get("all", "")
+                      and "<h4>" not in _menus687["all"].split(f"<h3>{_type687}", 1)[1].split("<h3>", 1)[0]
+                      for _type687 in ("機能仕様", "決定記録", "方針")))
+        else:
+            check("687 HTML domain grouping (node unavailable, structural only)" + _suffix687,
+                  "const multi = [...domains.keys()].filter(Boolean).length > 1" in
+                  _html687.read_text(encoding="utf-8"))
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

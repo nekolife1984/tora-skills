@@ -2169,6 +2169,9 @@ def _write_generated_project(items_dir) -> None:
         if _proj.get("profile"):
             lines += ["## プロファイル", str(vlabel("profile", _proj["profile"])), ""]
         _doms = _proj.get("domains") or []
+        # Keep the project page renderable for malformed scalar domains (#687).
+        if not isinstance(_doms, (list, dict, str)):
+            _doms = [_doms]
         if _doms:
             lines.append("## ドメイン")
             for _d in _doms:
@@ -2469,41 +2472,65 @@ def _write_generated_index(items_dir) -> None:
         if (proj_dir / "data-relations.md").exists():
             lines.append("| 図 | [データ関連図](_project/data-relations.md) | データ項目全体の参照関係 |")
         lines.append("")
-    _cur = None
+    # Group the index by ID domain when a type has multiple domains (#687).
+    # Keep the existing order for types with only one domain.
+    _domain_titles = {}
+    _domains = _proj.get("domains")
+    if isinstance(_domains, list):
+        for _entry in _domains:
+            if (isinstance(_entry, dict) and isinstance(_entry.get("id"), str)
+                    and isinstance(_entry.get("title"), str) and _entry["title"].strip()):
+                _domain_titles[_entry["id"].upper()] = _entry["title"]
+    _types = {}
     for it in select_items(lambda _x: True):
-        if it.get("type") != _cur:
-            if _cur is not None:
+        _types.setdefault(it.get("type"), []).append(it)
+    for _cur, _entries in _types.items():
+        if lines[-1] != "":
+            lines.append("")
+        lines.append(f"## {vlabel('type', _cur)}")
+        _groups = {}
+        for it in _entries:
+            _parts = it["id"].split("-")
+            _domain = _parts[1] if len(_parts) == 3 else ""
+            _groups.setdefault(_domain, []).append(it)
+        _multi = sum(bool(_domain) for _domain in _groups) > 1
+        _tables = sorted(_groups.items()) if _multi else [("", _entries)]
+        for _domain, _rows in _tables:
+            if _multi:
                 lines.append("")
-            _cur = it.get("type")
-            lines.append(f"## {vlabel('type', _cur)}")
+                if _domain:
+                    _title = _domain_titles.get(_domain.upper(), _domain)
+                    lines.append(f"### {_title}（{len(_rows)}件）")
+                _rows = sorted(_rows, key=lambda it: it["id"])
             lines.append("| 項目 | 状態 | 概要 | 印 |")
             lines.append("|---|---|---|---|")
-        _d = item_dirs[it["id"]]
-        _path = it["id"] if _d == pathlib.Path(".") else f"{_d.as_posix()}/{it['id']}"
-        _status = str(vlabel("status", it["status"])) if it.get("status") else ""
-        _marks = []
-        if it.get("open_questions"):
-            _marks.append("未決事項あり")
-        if it.get("suspect"):
-            _marks.append("要再確認")
-        # The index overview is summary when present, otherwise
-        # description -- the same choice as the HTML list and the
-        # duplicate-overview warning (#626), so all three agree on
-        # which text identifies the item in a list.
-        _overview = it.get("summary")
-        if not (isinstance(_overview, str) and _overview.strip()):
-            _overview = it.get("description")
-        _desc_lines = str(_overview or "").strip().splitlines()
-        _d1 = _desc_lines[0].strip() if _desc_lines else ""
-        if _d1 and "。" not in _d1 and len(_desc_lines) > 1:
-            _rest = "".join(_desc_lines[1:])
-            _end = _rest.find("。")
-            _d1 += _rest[:_end + 1] if _end >= 0 else _rest
-        if len(_d1) > 120:
-            _d1 = _d1[:120] + "…"
-        _d1 = _d1.replace("|", "｜")
-        _link = _item_link(it["id"], f"{_path}.md")
-        lines.append(f"| {_link} | {_status} | {_d1} | {'・'.join(_marks)} |")
+            for it in _rows:
+                _d = item_dirs[it["id"]]
+                _path = it["id"] if _d == pathlib.Path(".") else f"{_d.as_posix()}/{it['id']}"
+                _status = str(vlabel("status", it["status"])) if it.get("status") else ""
+                _marks = []
+                if it.get("open_questions"):
+                    _marks.append("未決事項あり")
+                if it.get("suspect"):
+                    _marks.append("要再確認")
+                # The index overview is summary when present, otherwise
+                # description -- the same choice as the HTML list and the
+                # duplicate-overview warning (#626), so all three agree on
+                # which text identifies the item in a list.
+                _overview = it.get("summary")
+                if not (isinstance(_overview, str) and _overview.strip()):
+                    _overview = it.get("description")
+                _desc_lines = str(_overview or "").strip().splitlines()
+                _d1 = _desc_lines[0].strip() if _desc_lines else ""
+                if _d1 and "。" not in _d1 and len(_desc_lines) > 1:
+                    _rest = "".join(_desc_lines[1:])
+                    _end = _rest.find("。")
+                    _d1 += _rest[:_end + 1] if _end >= 0 else _rest
+                if len(_d1) > 120:
+                    _d1 = _d1[:120] + "…"
+                _d1 = _d1.replace("|", "｜")
+                _link = _item_link(it["id"], f"{_path}.md")
+                lines.append(f"| {_link} | {_status} | {_d1} | {'・'.join(_marks)} |")
     text = "\n".join(lines).rstrip("\n") + "\n"
     (items_dir / "index.md").write_text(text, encoding="utf-8")
     print(f"index written: {items_dir / 'index.md'}")

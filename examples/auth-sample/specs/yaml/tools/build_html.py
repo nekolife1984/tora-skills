@@ -98,6 +98,7 @@ TEMPLATE = '''
   nav { width:300px; flex:none; position:sticky; top:0; height:100vh; overflow-y:auto; background:var(--card); border-right:1px solid var(--border); padding:14px; }
   nav input, nav select { width:100%; padding:8px; margin-bottom:8px; border:1px solid var(--border); border-radius:6px; font-size:14px; }
   nav h3 { font-size:12px; color:var(--muted); margin:16px 0 6px; letter-spacing:.05em; }
+  nav h4 { font-size:11px; color:var(--muted); margin:10px 0 4px 8px; }
   nav a { display:block; padding:5px 8px; border-radius:6px; color:var(--text); text-decoration:none; font-size:13.5px; line-height:1.45; }
   nav a:hover { background:var(--hover); }
   nav a.active { background:var(--active); }
@@ -201,16 +202,19 @@ TEMPLATE = '''
   .home-switch button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:999px; padding:7px 16px; font-size:14px; cursor:pointer; }
   .home-switch button.on { background:var(--ink); border-color:var(--ink); color:var(--card); font-weight:700; }
   .home-list { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
-  .home-row { display:flex; align-items:flex-start; gap:10px; padding:10px 14px; text-decoration:none; color:var(--text); border-top:1px solid var(--border); }
+  /* Keep the badge, title and ID tracks consistent across rows
+     so the title, ID and summary start at the same positions
+     regardless of their content (#686). Divide the space left
+     by the fixed tracks between the title and summary. */
+  .home-row { display:grid; grid-template-columns:84px minmax(0, 3fr) 160px minmax(0, 2fr); align-items:start; gap:10px; padding:10px 14px; text-decoration:none; color:var(--text); border-top:1px solid var(--border); }
   .home-row:first-child { border-top:none; }
   .home-row:hover { background:var(--hover); }
-  .home-row .badge { margin-right:0; flex:none; }
+  .home-row .badge { margin-right:0; text-align:center; }
   /* The list title is the heading that identifies the item, so
-     it wraps in full (#652); only the summary is ellipsized.
-     The width cap leaves room for the ID and summary. */
-  .home-row .rt { font-weight:700; line-height:1.5; flex:0 1 auto; max-width:55%; min-width:0; overflow-wrap:anywhere; }
-  .home-row .rid { color:var(--muted); font-size:12.5px; white-space:nowrap; font-family:ui-monospace,monospace; }
-  .home-row .rs { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1 1 auto; }
+     it wraps in full (#652); only the summary is ellipsized. */
+  .home-row .rt { font-weight:700; line-height:1.5; min-width:0; overflow-wrap:anywhere; }
+  .home-row .rid { color:var(--muted); font-size:12.5px; min-width:0; overflow-wrap:anywhere; font-family:ui-monospace,monospace; }
+  .home-row .rs { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   #theme-toggle { margin-left:auto; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
   #menu-toggle { display:block; margin-left:8px; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
   nav.closed { display:none; }
@@ -230,9 +234,8 @@ TEMPLATE = '''
     .tile{padding:12px}
     /* List rows (#647) wrap on a phone: badge, title and ID on
        the first line, the summary below clamped to two lines. */
-    .home-row{flex-wrap:wrap; row-gap:3px; padding:10px 12px}
-    .home-row .rt{flex:1 1 0; max-width:none}
-    .home-row .rs{flex-basis:100%; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
+    .home-row{grid-template-columns:84px minmax(0, 1fr) min(160px, 40%); row-gap:3px; padding:10px 12px}
+    .home-row .rs{grid-column:1 / -1; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
     .kv{grid-template-columns:1fr; gap:2px 0}
     .kv dt{margin-top:10px; font-weight:600}
     .kv dt:first-child{margin-top:0}
@@ -269,7 +272,7 @@ TEMPLATE = '''
     /* Paper has no hover or item-page jump, so the clamped
        summaries print in full (#647). */
     .tile .s { display:block; overflow:visible; }
-    .home-row .rs { display:block; white-space:normal; overflow:visible; }
+    .home-row .rs { display:block; white-space:normal; overflow:visible; overflow-wrap:anywhere; }
     body { background:#fff; }
     :root, :root[data-theme="dark"], :root:not([data-theme="light"]) { --bg:#fff; --card:#fff; --text:#222; --muted:#667; --border:#dde1e8; --hover:#eef1f6; --active:#fdeee2; --panel:#fff; --badge:#e8edf5; --ok-bg:#e2f3e5; --ok:#1c6b34; --warn-bg:#fdf3d8; --warn:#8a6d1a; --ng-bg:#f3e2e2; --ng:#8a2a2a; --ink:#1b2a4a; --g0:#1b2a4a; --g0-bg:#e8ecf4; --g1:#2c5f8a; --g1-bg:#e6f0f8; --g2:#7a5c2e; --g2-bg:#f7efdd; --g3:#6b4a8a; --g3-bg:#f0e8f8; --g4:#8a4a2c; --g4-bg:#f8ece6; --g5:#1c6b34; --g5-bg:#e2f3e5; color-scheme:light; }
     .layout { display:block; }
@@ -2422,9 +2425,7 @@ function renderMenu() {
   // to its ID so the label is never empty. Search still matches
   // IDs (searchMatches includes item.id), and the section hits
   // below keep their section label and excerpt.
-  document.getElementById("menu").innerHTML = commonMenu() + (TYPE_ORDER.filter(t => groups[t]).map(t =>
-    `<h3>${esc(TYPE_LABEL[t])}（${groups[t].length}）</h3>` +
-    groups[t].map(({item: i, matches}) =>
+  const renderItem = ({item: i, matches}) =>
       `<a href="#${esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemTitle(i) || i.id)}</a>`
       + matches.slice(0, 3).map(m =>
           `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">`
@@ -2437,9 +2438,30 @@ function renderMenu() {
                 + `<span class="hit-section">${m.labelHtml}</span>`
                 + `<span class="hit-excerpt">${m.excerpt}</span></a>`).join("")
             + `</details>`
-          : "")
-    ).join("")
-  ).join("") || "<p>該当なし</p>");
+          : "");
+  // Group filtered hits by ID domain only when a type has
+  // multiple domains (#687). Domainless IDs retain plain links.
+  const domainTitles = new Map();
+  for (const d of Array.isArray(DATA.project.domains) ? DATA.project.domains : []) {
+    if (typeof d?.id === "string" && typeof d.title === "string" && d.title.trim())
+      domainTitles.set(d.id.toUpperCase(), d.title);
+  }
+  document.getElementById("menu").innerHTML = commonMenu() + (TYPE_ORDER.filter(t => groups[t]).map(t => {
+    const domains = new Map();
+    for (const h of groups[t]) {
+      const parts = h.item.id.split("-");
+      const domain = parts.length === 3 ? parts[1] : "";
+      if (!domains.has(domain)) domains.set(domain, []);
+      domains.get(domain).push(h);
+    }
+    const multi = [...domains.keys()].filter(Boolean).length > 1;
+    const body = multi ? [...domains.keys()].sort().map(domain => {
+      const entries = domains.get(domain);
+      const heading = domain ? `<h4>${esc(domainTitles.get(domain.toUpperCase()) || domain)}（${entries.length}）</h4>` : "";
+      return heading + entries.map(renderItem).join("");
+    }).join("") : groups[t].map(renderItem).join("");
+    return `<h3>${esc(TYPE_LABEL[t])}（${groups[t].length}）</h3>` + body;
+  }).join("") || "<p>該当なし</p>");
   markActive();
 }
 
