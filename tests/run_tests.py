@@ -11203,6 +11203,50 @@ console.log(eval(script + `
                   "const multi = [...domains.keys()].filter(Boolean).length > 1" in
                   _html687.read_text(encoding="utf-8"))
 
+# 301. Previous/next navigation alignment (issue #690).
+# Equal tracks preserve the side of a lone link; phones stack full-width
+# links with left-aligned text, and long titles wrap without truncation.
+if True:
+    _out690 = tmp / "prev-next690.html"
+    _r690 = run(BLD / "build_html.py", EXAMPLE / "specs", _out690)
+    _html690 = _out690.read_text(encoding="utf-8") if _out690.exists() else ""
+    _pc690, _media690, _phone690 = _html690.partition("@media (max-width:760px) {")
+    _phone690, _print_media690, _print690 = _phone690.partition("@media print {")
+    check("690 desktop prev/next use equal tracks and keep the next link on the right",
+          _r690.returncode == 0
+          and ".prev-next { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr));" in _pc690
+          and ".prev-next .pn-next { grid-column:2; text-align:right; }" in _pc690)
+    check("690 phone prev/next stack at full width and align left",
+          bool(_media690)
+          and ".prev-next{grid-template-columns:minmax(0, 1fr)}" in _phone690
+          and ".prev-next .pn-next{grid-column:1; text-align:left}" in _phone690)
+    _link690 = re.search(r"\.prev-next a \{([^}]+)\}", _pc690)
+    check("690 prev/next titles wrap without truncation",
+          _link690 is not None
+          and "overflow-wrap:anywhere" in _link690[1]
+          and "white-space:nowrap" not in _link690[1]
+          and "overflow:hidden" not in _link690[1]
+          and "text-overflow:" not in _link690[1])
+    check("690 print hides prev/next navigation",
+          bool(_print_media690)
+          and ".home-switch, .prev-next { display:none !important; }" in _print690)
+
+# 302. Offer an early screen prototype during requirements hearing (issue #691).
+_hr691 = (SKILLS / "tora-author/references/hearing.md").read_text(encoding="utf-8")
+check("691 hearing offers an early screen sample with dummy data",
+      "画面のあるシステムだと分かった時点で" in _hr691
+      and "画面サンプル（見た目と画面遷移だけで、データはダミー）を先に作り、それを見ながら要件を詰めるかをユーザーに提案する" in _hr691)
+check("691 screen sample proposal explains benefits and scope",
+      "画面の流れ、項目の過不足、操作のしやすさを確かめられること" in _hr691
+      and "作る範囲の目安" in _hr691)
+check("691 hearing respects rejection without repeating the proposal",
+      "画面サンプルを提案したこととユーザーの回答は、作業メモに残す" in _hr691
+      and "提案の前と再開時には、アーカイブ済みも含めて過去の作業メモを確認し、断られたことがある場合は言葉によるヒアリングで進め、同じプロジェクトで繰り返し提案しない" in _hr691)
+check("691 hearing skips the proposal when a screen sample is unnecessary",
+      "画面のないシステムや、小さな変更で画面の流れが既に決まっている場合は、画面サンプルを提案しない" in _hr691)
+check("691 hearing refers to existing prototype guidance",
+      "試作の進め方は `references/feasibility-check.md` の「試作で要件を確かめてから仕様化する場合」に従う" in _hr691)
+
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)

@@ -142,11 +142,12 @@ TEMPLATE = '''
   .summary-lead { color:var(--muted); line-height:1.7; margin:6px 0 0; }
   /* Previous/next item links (#668): reading order across all
      items, shown at the top and foot of an item page. */
-  .prev-next { display:flex; flex-wrap:wrap; gap:10px; margin:16px 0 0; }
+  /* Equal tracks keep both links aligned even with long titles (#690). */
+  .prev-next { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:16px 0 0; }
   .prev-next.foot { margin-top:28px; }
   .prev-next a { display:block; max-width:100%; padding:8px 14px; border:1px solid var(--border); border-radius:8px; text-decoration:none; color:var(--ink); background:var(--panel); font-size:13.5px; line-height:1.5; overflow-wrap:anywhere; }
   .prev-next a:hover { border-color:var(--accent); }
-  .prev-next .pn-next { margin-left:auto; text-align:right; }
+  .prev-next .pn-next { grid-column:2; text-align:right; }
   .prev-next .pn-dir { display:block; color:var(--muted); font-size:12px; }
   .item-ident { color:var(--muted); font-size:13px; line-height:1.6; margin:2px 0 0; }
   /* The print-scope note (#585) only matters on paper, where a
@@ -232,6 +233,9 @@ TEMPLATE = '''
     h2.title{font-size:21px}
     section.section-target{margin-left:-10px; margin-right:-10px; padding:10px}
     .tile{padding:12px}
+    /* Stack previous/next links at full width on phones (#690). */
+    .prev-next{grid-template-columns:minmax(0, 1fr)}
+    .prev-next .pn-next{grid-column:1; text-align:left}
     /* List rows (#647) wrap on a phone: badge, title and ID on
        the first line, the summary below clamped to two lines. */
     .home-row{grid-template-columns:84px minmax(0, 1fr) min(160px, 40%); row-gap:3px; padding:10px 12px}
