@@ -9815,7 +9815,7 @@ console.log(eval(script + "\n;const card647 = homePage(); homeView = 'list';"
 if True:
     _guide650 = (SKILLS / "tora-author" / "references" / "writing-specification.md").read_text(encoding="utf-8")
     check("650 guide names assets as the layout figure place",
-          "図のファイルは SVG で作って `specs/yaml/assets/` に置き" in _guide650
+          "図のファイルは `specs/yaml/assets/` に置き" in _guide650
           and "assets 以外の場所に置くと" in _guide650)
     _c650 = tmp / "layout650"
     shutil.copytree(EXAMPLE, _c650, ignore=shutil.ignore_patterns("__pycache__", "html"))
@@ -11246,6 +11246,38 @@ check("691 hearing skips the proposal when a screen sample is unnecessary",
       "画面のないシステムや、小さな変更で画面の流れが既に決まっている場合は、画面サンプルを提案しない" in _hr691)
 check("691 hearing refers to existing prototype guidance",
       "試作の進め方は `references/feasibility-check.md` の「試作で要件を確かめてから仕様化する場合」に従う" in _hr691)
+
+# 303. Distinguish user choices from delegated hearing decisions (issue #694).
+_hr694 = (SKILLS / "tora-author/references/hearing.md").read_text(encoding="utf-8")
+_result694 = _hr694.split("## ヒアリング結果の提示\n", 1)[1].split("\n## ", 1)[0]
+_decided694 = _result694.split("- 決まったこと: ", 1)[1].split("\n- ", 1)[0]
+_delegated694 = _result694.split("- 「おまかせ」で決めたこと: ", 1)[1].split("\n- ", 1)[0]
+check("694 hearing records user choices including recommended options as decided",
+      "AIが提示した選択肢からユーザーが選んだ内容も含める（おすすめの選択肢を選んだ場合も含む）" in _decided694)
+check("694 hearing limits delegated decisions to explicit delegation or autonomous mode",
+      "ユーザーが「おまかせ」「おすすめで」と判断自体を任せた場合、または自律モードで推奨案を選んだものとして進めた場合に限り" in _delegated694
+      and "その内容と理由を示す" in _delegated694)
+
+# 304. Choose layout figure formats by purpose (issue #696).
+_guide696 = (SKILLS / "tora-author/references/writing-specification.md").read_text(encoding="utf-8")
+_layout696 = _guide696.split("レイアウト図を付ける場合は", 1)[1].split("帳票の寸法は", 1)[0]
+check("696 PNG captures record agreed appearance and are refreshed",
+      "合意した見た目の記録には、HTML の画面サンプルを状態ごとに PNG でキャプチャ" in _layout696
+      and "binding には見た目の参考であることを書く" in _layout696
+      and "画面サンプルを直したらキャプチャを撮り直す" in _layout696)
+check("696 SVG specifies placement and retains existing drawing rules",
+      "配置そのものを仕様として維持し、拘束したい画面は SVG で描き起こす" in _layout696
+      and "`assets/<図のファイル>.svg`" in _layout696
+      and "外部フォントや外部画像には依存しない" in _layout696
+      and "id は二重引用符で書き、style 要素の id セレクタは使わない" in _layout696)
+check("696 prototypes can remain in poc without a layout figure",
+      "図を付けず、HTML の画面サンプルを `poc/` に置いて検討の材料として参照" in _layout696
+      and "画面仕様（SCR）の文字の欄と決定記録（DEC）に書き戻す" in _layout696
+      and "HTML ファイル自体は layout に置けない" in _layout696)
+check("696 images use assets and large data URI images increase HTML size",
+      "図のファイルは `specs/yaml/assets/` に置き" in _layout696
+      and "`assets/<図のファイル>.png`" in _layout696
+      and "PNG などの画像は閲覧HTMLへデータURIで埋め込むため、大きい画像を使うと HTML が重くなる" in _layout696)
 
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
