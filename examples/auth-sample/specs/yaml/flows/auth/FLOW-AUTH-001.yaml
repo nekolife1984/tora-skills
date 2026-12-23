@@ -14,7 +14,7 @@ updated: 2026-11-20
 tags: []
 links:
   upstream: [REQ-AUTH-002]
-  downstream: [SPEC-AUTH-002, STATE-AUTH-001, PERM-AUTH-001, TEST-AUTH-002]
+  downstream: [SPEC-AUTH-002, STATE-AUTH-001, PERM-AUTH-001, TEST-AUTH-002, TEST-AUTH-007]
 summary: ログインの失敗からアカウントのロックと解除までの業務の流れ。
 description: |
   ログインの失敗から、アカウントのロックと解除までの業務全体の流れを定める。

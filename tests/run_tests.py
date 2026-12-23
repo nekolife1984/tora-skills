@@ -171,7 +171,7 @@ try:
     run(PLAN, "mark", c / "specs", "auth", "SPEC-AUTH-001", "done", "--files", "src/auth/login.py", "--evidence", "pytest: all passed")
     r = run(PLAN, "create", c / "specs", c / "impl", "auth", "--domain", "auth")
     r2 = run(PLAN, "status", c / "specs", c / "impl", "auth")
-    ok2 = "progress preserved for 1" in r.stdout and "done 1 / total 28" in r2.stdout and "NEXT: FLOW-AUTH-001" in r2.stdout
+    ok2 = "progress preserved for 1" in r.stdout and "done 1 / total 29" in r2.stdout and "NEXT: FLOW-AUTH-001" in r2.stdout
     empty = tmp / "emptycode"; empty.mkdir()
     r = run(PLAN, "status", c / "specs", empty, "auth")
     ok3 = r.returncode == 1 and "NEEDS ATTENTION" in r.stdout
@@ -191,7 +191,7 @@ try:
     check("open_questions gate + vague warning", ok1 and ok2 and ok3)
     # 16. router detect: example state and missing-specs routing
     r = run(ROUTER / "detect.py", EXAMPLE)
-    ok1 = "specs present, items 28" in r.stdout and "approved 28" in r.stdout
+    ok1 = "specs present, items 29" in r.stdout and "approved 29" in r.stdout
     empty = tmp / "noproj"; empty.mkdir()
     r = run(ROUTER / "detect.py", empty)
     ok2 = "specs missing" in r.stdout and "tora-project-init" in r.stdout
@@ -745,8 +745,8 @@ try:
     shutil.copytree(EXAMPLE, rproj, ignore=shutil.ignore_patterns("__pycache__"))
     rv = run(VAL / "validate.py", rproj / "specs")
     rb = run(BLD / "build.py", rproj / "specs")
-    ok1 = rv.returncode == 0 and "items: 28" in rv.stdout
-    ok2 = rb.returncode == 0 and any(l.startswith("items written: 28") for l in rb.stdout.splitlines())
+    ok1 = rv.returncode == 0 and "items: 29" in rv.stdout
+    ok2 = rb.returncode == 0 and any(l.startswith("items written: 29") for l in rb.stdout.splitlines())
     check("relative-path item loading", ok1 and ok2)
     # 41. validate reports malformed structures instead of crashing
     base = "id: {iid}\ntype: {typ}\ntitle: malformed\ndomain: auth\ncomponent: common\nstatus: draft\nversion: 1\nowner: test\ncreated: 2026-11-20\nupdated: 2026-11-20\n{extra}description: malformed\nrationale: malformed\n"
@@ -774,7 +774,7 @@ try:
         return out
     r = run(VAL / "checkup.py", EXAMPLE / "specs")
     secs = _sections(r.stdout)
-    ok1 = r.returncode == 0 and "| 承認済み | 28 |" in secs.get("状態別の件数", "") and "| 合計 | 28 |" in secs.get("状態別の件数", "")
+    ok1 = r.returncode == 0 and "| 承認済み | 29 |" in secs.get("状態別の件数", "") and "| 合計 | 29 |" in secs.get("状態別の件数", "")
     ok2 = "（該当なし）" in secs.get("長く止まっている項目", "") and "（該当なし）" in secs.get("未解決の確認事項がある項目", "") \
         and all(x in secs.get("承認済みで下流のない項目", "") for x in ("POL-0001", "TEST-AUTH-001", "TEST-AUTH-006")) \
         and "JOB-AUTH-001" not in secs.get("承認済みで下流のない項目", "") and "PERM-AUTH-001" not in secs.get("承認済みで下流のない項目", "") \
@@ -799,12 +799,12 @@ try:
     secs = _sections(r.stdout)
     ok3 = r.returncode == 0 and "REQ-AUTH-001" in secs.get("長く止まっている項目", "") and "2020-01-01" in secs.get("長く止まっている項目", "") \
         and "確認が終わっていない" in secs.get("未解決の確認事項がある項目", "") and "POL-0001" in secs.get("廃止済みの項目", "") \
-        and "| 下書き | 1 |" in secs.get("状態別の件数", "") and "| 承認済み | 26 |" in secs.get("状態別の件数", "") and "| 合計 | 29 |" in secs.get("状態別の件数", "")
+        and "| 下書き | 1 |" in secs.get("状態別の件数", "") and "| 承認済み | 27 |" in secs.get("状態別の件数", "") and "| 合計 | 30 |" in secs.get("状態別の件数", "")
     ok4 = "（不明）" in secs.get("状態別の件数", "") and "REQ-AUTH-098" in secs.get("集計から除いたファイル", "") \
         and "REQ-AUTH-096" in secs.get("集計から除いたファイル", "") and "REQ-AUTH-002.yaml" in secs.get("集計から除いたファイル", "") \
         and "auth.unused_param" in secs.get("参照されていない登録簿", "") and "未参照の判定は不完全" in secs.get("参照されていない登録簿", "")
     r = run(EXAMPLE / "specs/yaml/tools/checkup.py", "--stale-days", "7")
-    ok5 = r.returncode == 0 and "停滞の目安: 7日" in r.stdout and "項目数: 28" in r.stdout
+    ok5 = r.returncode == 0 and "停滞の目安: 7日" in r.stdout and "項目数: 29" in r.stdout
     proj = tmp / "init6"; run(INIT, proj)
     ok6 = (proj / "specs/yaml/tools/checkup.py").exists()
     r = run(proj / "specs/yaml/tools/checkup.py", proj / "specs")
@@ -1303,7 +1303,7 @@ try:
     # 74. flow type: validates, renders in its file, plans as an implementation target, schema enforced
     c = tmp / "flow-type"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     r = run(VAL / "validate.py", c / "specs")
-    ok1 = r.returncode == 0 and "items: 28" in r.stdout and "'flow': 1" in r.stdout
+    ok1 = r.returncode == 0 and "items: 29" in r.stdout and "'flow': 1" in r.stdout
     book74 = (EXAMPLE / "specs/markdown/flows/auth/FLOW-AUTH-001.md").read_text(encoding="utf-8")
     ok2 = "id: FLOW-AUTH-001" in book74 and "引渡し条件" in book74
     r = run(PLAN, "create", c / "specs", c / "impl", "flowplan", "--only", "FLOW-AUTH-001")
@@ -1318,7 +1318,7 @@ try:
     # 75. deployment type: validates, renders in its file, plans as an implementation target, schema enforced
     c = tmp / "deployment-type"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     r = run(VAL / "validate.py", c / "specs")
-    ok1 = r.returncode == 0 and "items: 28" in r.stdout and "'deployment': 1" in r.stdout
+    ok1 = r.returncode == 0 and "items: 29" in r.stdout and "'deployment': 1" in r.stdout
     book75 = (EXAMPLE / "specs/markdown/deployments/auth/DEP-AUTH-001.md").read_text(encoding="utf-8")
     ok2 = "id: DEP-AUTH-001" in book75 and "昇格経路" in book75 and "切り戻し" in book75
     r = run(PLAN, "create", c / "specs", c / "impl", "depplan", "--only", "DEP-AUTH-001")
@@ -1333,7 +1333,7 @@ try:
     # 76. operation type: validates, renders in its file, plans as an implementation target, schema enforced, verifiable gate
     c = tmp / "operation-type"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     r = run(VAL / "validate.py", c / "specs")
-    ok1 = r.returncode == 0 and "items: 28" in r.stdout and "'operation': 1" in r.stdout
+    ok1 = r.returncode == 0 and "items: 29" in r.stdout and "'operation': 1" in r.stdout
     book76 = (EXAMPLE / "specs/markdown/operations/auth/OPS-AUTH-001.md").read_text(encoding="utf-8")
     ok2 = "id: OPS-AUTH-001" in book76 and "完了判定" in book76 and "開始・観測条件" in book76
     r = run(PLAN, "create", c / "specs", c / "impl", "opsplan", "--only", "OPS-AUTH-001")
@@ -2149,7 +2149,7 @@ try:
     test131p = idir / "tests" / "auth" / "TEST-AUTH-001.md"
     test131 = test131p.read_text(encoding="utf-8") if test131p.exists() else ""
     body131 = test131.split("\n---\n", 1)[1] if "\n---\n" in test131 else ""
-    ok2 = r.returncode == 0 and "items written: 28" in r.stdout and len(files131) == 28 and "STALE-001.md" not in files131
+    ok2 = r.returncode == 0 and "items written: 29" in r.stdout and len(files131) == 29 and "STALE-001.md" not in files131
     ok3 = spec131.startswith("---\nid: SPEC-AUTH-001\n") and "\n- REQ-AUTH-001\n" in spec131 and "tora/specification" in spec131 \
         and "\n# ログイン処理の振る舞い\n" in spec131 and "\n## エラーコード\n" in spec131
     scr131p = idir / "specifications" / "frontend" / "auth" / "SCR-AUTH-001.md"
@@ -2222,7 +2222,7 @@ try:
     idx = idxp.read_text(encoding="utf-8") if idxp.exists() else ""
     item_links = [ln for ln in idx.splitlines() if ln.startswith("| [") and "_project/" not in ln]
     ok1 = r.returncode == 0 and "index written:" in r.stdout and idx.startswith("# サンプル認証システム 仕様目次\n")
-    ok2 = len(item_links) == 28 and "| [ログイン処理の振る舞い（SPEC-AUTH-001）](specifications/common/auth/SPEC-AUTH-001.md) |" in idx \
+    ok2 = len(item_links) == 29 and "| [ログイン処理の振る舞い（SPEC-AUTH-001）](specifications/common/auth/SPEC-AUTH-001.md) |" in idx \
         and "| 設定 | [プロジェクト設定](_project/project.md) |" in idx and "| 登録簿 | [エラーコード一覧](_project/errors.md) |" in idx
     ok3 = idx.index("## 要件") < idx.index("## 機能仕様") < idx.index("## テスト仕様")
     targets133 = [re.search(r"\]\(([^)]+)\)", ln).group(1) for ln in idx.splitlines() if "](" in ln]
@@ -4645,7 +4645,7 @@ if True:
     c = tmp / "html204"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     r = run(BLD / "build_html.py", c / "specs")
     html204 = (c / "specs/html/index.html").read_text(encoding="utf-8") if (c / "specs/html/index.html").is_file() else ""
-    ok1 = r.returncode == 0 and "HTML: 28 items" in r.stdout and "サンプル認証システム" in html204
+    ok1 = r.returncode == 0 and "HTML: 29 items" in r.stdout and "サンプル認証システム" in html204
     ok2 = "プロジェクト共通" in html204 and "用語集" in html204 and "デザイントークン" in html204
     ok3 = "基本情報" in html204 and "<details>" in html204 and "diagramFor" in html204 and 0 <= html204.find("基本情報</summary>") < html204.find("図</h3>")
     ok4 = "<svg" in html204 and "data:image" not in html204
@@ -4661,7 +4661,7 @@ if True:
 if True:
     c = tmp / "html205"; shutil.copytree(EXAMPLE, c, ignore=shutil.ignore_patterns("__pycache__"))
     r = run(BLD / "build.py", c / "specs")
-    ok1 = r.returncode == 0 and (c / "specs/html/index.html").is_file() and "HTML: 28 items" in r.stdout
+    ok1 = r.returncode == 0 and (c / "specs/html/index.html").is_file() and "HTML: 29 items" in r.stdout
     shutil.rmtree(c / "specs/html")
     r = run(BLD / "build.py", "--no-html", c / "specs")
     ok2 = r.returncode == 0 and not (c / "specs/html/index.html").exists() and "HTML VIEW: SKIPPED by --no-html" in r.stdout
@@ -7207,7 +7207,7 @@ check("585 identification line and scope note in generated Markdown",
       "> 識別: サンプル認証システム｜ID: SPEC-AUTH-001｜版: 1.1｜更新日: 2026-11-21｜状態: 承認済み（approved）" in _spec585
       and _spec585.index("> 識別:") < _spec585.index("[← 仕様目次へ戻る]")
       and "\n>\n> 生成物につき編集禁止" in _spec585
-      and len(_items585) == 28
+      and len(_items585) == 29
       and all("> 識別: サンプル認証システム｜ID: " in f.read_text(encoding="utf-8")
               and "> このファイルは現在の項目のみを載せており、全仕様ではない。" in f.read_text(encoding="utf-8")
               for f in _items585)
@@ -9792,14 +9792,14 @@ console.log(eval(script + "\n;const card647 = homePage(); homeView = 'list';"
               _rn647.returncode == 0
               and 'data-home-view="card" class="on" aria-pressed="true">カード</button>' in _card647
               and 'data-home-view="list" class="" aria-pressed="false">リスト</button>' in _card647
-              and _card647.count('class="tile"') == 31
+              and _card647.count('class="tile"') == 32
               and 'class="home-row"' not in _card647
               and _card647.index("home-switch") < _card647.index("要件（2件）"),
               _rn647.stderr[-300:])
         check("647 home list view is one row per item under the same group heads",
-              _list647.count('class="home-row"') == 28
+              _list647.count('class="home-row"') == 29
               and 'data-home-view="list" class="on" aria-pressed="true">リスト</button>' in _list647
-              and "要件（2件）" in _list647 and "テスト仕様（6件）" in _list647
+              and "要件（2件）" in _list647 and "テスト仕様（7件）" in _list647
               and '<a class="home-row" href="#REQ-AUTH-001"><span class="badge approved">承認済み</span>'
                   '<span class="rt">メールアドレスとパスワードでログインできる</span>'
                   '<span class="rid">REQ-AUTH-001</span>' in _list647
@@ -10472,7 +10472,7 @@ console.log(eval(script + `
               _rn668.returncode == 0
               and _pages668["order"][:3] == ["REQ-AUTH-001", "REQ-AUTH-002", "SPEC-AUTH-001"]
               and _pages668["order"][-1] == "POL-0001"
-              and len(_pages668["order"]) == 28,
+              and len(_pages668["order"]) == 29,
               _rn668.stderr[-300:])
         check("668 menu order matches the prev/next reading order",
               [i for i in re.findall(r'data-id="([^"]+)"', _pages668.get("menu", ""))
@@ -11472,6 +11472,94 @@ with tempfile.TemporaryDirectory() as _tmp698:
         r = run(_impl698, _specs698, _code698, _id698)
         check(f"698 missing method definition ({_call698})",
               r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+
+
+# 306. Issue #700: scenario-based E2E TESTs, evidence and blocked results.
+with tempfile.TemporaryDirectory(dir=REPO / "tests") as _tmp700:
+    _c700 = pathlib.Path(_tmp700) / "example"
+    shutil.copytree(EXAMPLE, _c700)
+    _specs700 = _c700 / "specs"
+    _yaml700 = _specs700 / "yaml"
+    _test700 = _yaml.safe_load((_yaml700 / "tests/auth/TEST-AUTH-007.yaml").read_text(encoding="utf-8"))
+    _flow700 = _yaml.safe_load((_yaml700 / "flows/auth/FLOW-AUTH-001.yaml").read_text(encoding="utf-8"))
+    _id700 = _test700["id"]
+    check("700 E2E sample is a FLOW scenario with reciprocal links",
+          _test700["kind"] == "e2e" and _test700["target"] == _flow700["id"]
+          and _flow700["id"] in _test700["links"]["upstream"]
+          and _id700 in _flow700["links"]["downstream"]
+          and _test700["preconditions"] and len(_test700["steps"]) >= 3
+          and all(step["action"] and step["expected"] for step in _test700["steps"])
+          and _test700["automation"] == "not_yet")
+    r = run(VAL / "validate.py", _specs700)
+    check("700 E2E sample validates without execution records",
+          r.returncode == 0 and "0 errors, 0 warnings" in r.stdout, r.stdout[-300:])
+    r = run(BLD / "build.py", _specs700)
+    _md700 = (_specs700 / "markdown/tests/auth/TEST-AUTH-007.md").read_text(encoding="utf-8")
+    _html700 = (_specs700 / "html/index.html").read_text(encoding="utf-8")
+    check("700 E2E labels in generated Markdown and HTML",
+          r.returncode == 0 and "| 種別 | E2E |" in _md700 and 'e2e:"E2E"' in _html700
+          and _id700 in _html700)
+    if _node584:
+        _harness700 = pathlib.Path(_tmp700) / "e2e-label.js"
+        _harness700.write_text(_harness584.read_text(encoding="utf-8").replace(
+            "TEST-AUTH-001", _id700), encoding="utf-8")
+        _render700 = subprocess.run([_node584, str(_harness700), str(_specs700 / "html/index.html")],
+                                    capture_output=True, text=True)
+        check("700 E2E label renders on the HTML item page",
+              _render700.returncode == 0 and ">E2E<" in json.loads(_render700.stdout)["test"],
+              _render700.stderr[-300:])
+    for _script700 in ("build.py", "build_html.py"):
+        _source700 = (BLD / _script700).read_bytes()
+        check(f"700 {_script700} copies match",
+              all((base / _script700).read_bytes() == _source700 for base in (
+                  SKILLS / "tora-project-init/assets/scaffold/specs/yaml/tools",
+                  EXAMPLE / "specs/yaml/tools")))
+    _results700 = _yaml700 / "_plans/test-results.yaml"
+    _pass700 = {"test": _id700, "test_version": _test700["version"],
+                "executed_at": "2026-11-20", "result": "pass",
+                "environment": "Chromium / test",
+                "evidence": ["screenshots/login.png", "https://ci.example/runs/700"],
+                "note": "ログイン失敗、ロック、自動解除、再ログイン"}
+    _blocked700 = {"test": _id700, "test_version": _test700["version"],
+                   "executed_at": "2026-11-21", "result": "blocked",
+                   "note": "検証環境が利用できず未実施"}
+    for _records700, _status700 in (([_pass700], "問題なし"),
+                                     ([_pass700, _blocked700], "最新blocked")):
+        _results700.write_text(_yaml.safe_dump(_records700, allow_unicode=True), encoding="utf-8")
+        r = run(VAL / "validate.py", _specs700)
+        check(f"700 {_records700[-1]['result']} execution record validates",
+              r.returncode == 0, r.stdout[-300:])
+        r = run(VAL / "checkup.py", _specs700)
+        _row700 = next((line for line in r.stdout.splitlines()
+                        if line.startswith(f"| {_id700} |") and _status700 in line), "")
+        check(f"700 checkup reports {_status700} for E2E",
+              r.returncode == 0 and bool(_row700), _row700)
+    # A legacy project without an E2E item still validates.
+    _results700.unlink()
+    (_yaml700 / "tests/auth/TEST-AUTH-007.yaml").unlink()
+    _flow700["links"]["downstream"].remove(_id700)
+    (_yaml700 / "flows/auth/FLOW-AUTH-001.yaml").write_text(
+        _yaml.safe_dump(_flow700, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    r = run(VAL / "validate.py", _specs700)
+    check("700 existing project without E2E validates", r.returncode == 0, r.stdout[-300:])
+for _path700, _words700 in (
+    ("tora-author/references/writing-test.md", ("仕様単位TEST", "フロー単位TEST", "画面単位スモーク",
+      "1対1原則", "kind: e2e", "target", "links", "シナリオ形式", "全画面", "validate", "#691",
+      "検証用データを基本", "認証情報・個人情報", "伏せる")),
+    ("tora-author/SKILL.md", ("主要フロー", "kind: e2e")),
+    ("tora-author/references/frontend-backend.md", ("主要フロー", "kind: e2e")),
+    ("tora-implement/SKILL.md", ("実ブラウザ", "実データ", "実API", "test-results.yaml",
+      "environment", "evidence", "note", "result: blocked", "自律モード", "捏造",
+      "仕様の穴", "実装不具合", "tora-author", "書き戻し", "再実行", "手動", "ブラウザ操作",
+      "手順5のE2Eが成功するまで done の記録を保留", "in_progress に戻す", "既存プロジェクトの改修時も",
+      "E2E実行前に tora-author へ差し戻して作成", "実アプリ・実端末", "検証用データを基本", "認証情報・個人情報", "伏せる")),
+    ("tora-implement/templates/implement-spec.prompt.md", ("実ブラウザ", "result: blocked", "完了扱いにしない",
+      "E2Eが成功するまで done の記録を保留", "in_progress に戻す", "既存プロジェクトの改修時も",
+      "E2E実行前に tora-author へ差し戻して作成", "実アプリ・実端末", "検証用データを基本", "認証情報・個人情報", "伏せる")),
+    ("tora-implement/references/traceability-in-code.md", ("手動E2E", "手動実施記録", "TEST IDを残す")),
+):
+    _doc700 = (SKILLS / _path700).read_text(encoding="utf-8")
+    check(f"700 procedure keywords in {_path700}", all(word in _doc700 for word in _words700))
 
 
 failed = [n for n, ok, _ in results if not ok]

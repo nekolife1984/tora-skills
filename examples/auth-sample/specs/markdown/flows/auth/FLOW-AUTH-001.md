@@ -19,6 +19,7 @@ downstream:
 - STATE-AUTH-001
 - PERM-AUTH-001
 - TEST-AUTH-002
+- TEST-AUTH-007
 ---
 
 # アカウントロック対応フロー
@@ -102,6 +103,7 @@ flowchart TD
 - 状態遷移: [アカウントの状態遷移（STATE-AUTH-001）](../../states/auth/STATE-AUTH-001.md)
 - 権限マトリクス: [認証まわりの権限マトリクス（PERM-AUTH-001）](../../permissions/auth/PERM-AUTH-001.md)
 - テスト仕様: [アカウントロックの確認（TEST-AUTH-002）](../../tests/auth/TEST-AUTH-002.md)
+- テスト仕様: [アカウントロックから解除後の再ログインまでのE2E確認（TEST-AUTH-007）](../../tests/auth/TEST-AUTH-007.md)（検証する）
 
 ---
 

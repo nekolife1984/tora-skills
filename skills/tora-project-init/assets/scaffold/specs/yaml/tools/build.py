@@ -327,7 +327,7 @@ VALUE_LABELS = {
     "level": {"basic": "基本", "detailed": "詳細"},
     "priority": {"must": "必須", "should": "推奨", "could": "任意", "high": "高", "medium": "中", "low": "低"},
     "verification_method": {"test": "テスト", "inspection": "検査", "analysis": "分析", "demonstration": "実演"},
-    "layer": {"logical": "論理", "physical": "物理"}, "kind": {"api": "API", "file": "ファイル", "acceptance": "受け入れ"},
+    "layer": {"logical": "論理", "physical": "物理"}, "kind": {"api": "API", "file": "ファイル", "acceptance": "受け入れ", "e2e": "E2E"},
     "pattern": {"ubiquitous": "常時適用", "event-driven": "イベント駆動", "state-driven": "状態駆動", "optional": "任意機能", "unwanted": "異常対応", "plain": "その他"},
     "effect": {"allow": "許可", "deny": "禁止"},
     "category": {"functional": "機能", "security": "セキュリティ", "usability": "使いやすさ",

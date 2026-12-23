@@ -83,6 +83,7 @@ argument-hint: "[specsフォルダのパス] [ドメイン] [種類：REQ/SPEC/F
 「作らない」のまま項目を作ると、適用方針と実態が矛盾し、定期点検（checkup）の「矛盾（「作らない」なのに項目が在る）」に出る。
 配置先と採番とリンクの規則は `references/id-and-links.md` を読む。
 種類ごとの書き方は、対応する `references/writing-*.md` を読む。
+画面のあるシステムでは、主要フローごとに E2E TEST（`kind: e2e`）を作る（`references/writing-test.md`）。
 開発の文脈（Web・デスクトップ・モバイル・ゲーム・AIシステム）ごとに抜けやすい観点は、`references/context-viewpoints.md` を読む。
 フロントエンドとバックエンドの振り分けは `references/frontend-backend.md` を読む。
 ファイル名はIDと一致させる。

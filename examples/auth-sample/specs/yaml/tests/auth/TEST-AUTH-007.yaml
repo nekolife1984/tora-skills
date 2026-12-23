@@ -1,0 +1,33 @@
+id: TEST-AUTH-007
+type: test
+title: アカウントロックから解除後の再ログインまでのE2E確認
+domain: auth
+component: common
+status: approved
+approved_by: sample-reviewer
+approved_at: 2026-11-20
+approved_hash: "05441b8f004f56f3"
+version: 1.0
+owner: sample-owner
+created: 2026-11-20
+updated: 2026-11-21
+tags: [auth, test, e2e]
+links:
+  upstream: [FLOW-AUTH-001]
+  downstream: []
+link_types: { FLOW-AUTH-001: verifies }
+description: |
+  FLOW-AUTH-001 に沿って、ブラウザでログイン失敗を重ね、ロックと通知を確認し、自動解除後に再ログインできることを確認する。
+rationale: |
+  ロックの発生から解除後の利用再開まで、画面と認証APIとデータの状態が一貫している必要があるためである。
+target: FLOW-AUTH-001
+kind: e2e
+preconditions: [実APIに接続できる検証環境, 失敗回数0でロックされていない検証用アカウントが登録されている, ロック通知を受信できる]
+steps:
+  - { action: 実ブラウザでログイン画面を開く, expected: メールアドレスとパスワードの入力欄およびログインボタンが表示される }
+  - { action: 検証用アカウントのメールアドレスと誤ったパスワードを入力して4回ログインする, expected: 各回で「メールアドレスまたはパスワードが違います」が表示されログイン画面に留まる }
+  - { action: 5回目の誤ったパスワードでログインする, expected: AUTH_FAILED が返りアカウントがロックされ本人宛てのロック通知が届く }
+  - { action: ロック中に正しいパスワードでログインする, expected: AUTH_LOCKED が返り「アカウントがロックされています」が表示される }
+  - { action: ロック開始から30分が経過し自動解除された後に正しいパスワードでログインする, expected: 失敗回数が0に戻り認証が成功してダッシュボード画面へ遷移する }
+automation: not_yet
+code_ref: null
