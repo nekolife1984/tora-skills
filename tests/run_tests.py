@@ -2095,7 +2095,7 @@ try:
     hr127 = (SKILLS / "tora-author" / "references" / "hearing.md").read_text(encoding="utf-8")
     ok1 = "## 要望の扱い" in hr127 and "まず要望として受け取る" in hr127
     ok2 = "発生源と、必要性" in hr127 and "対象範囲が確認できた要望だけ" in hr127
-    ok3 = "上げなかった理由を添えて作業記録として残す" in hr127 and "この記録は正本ではない" in hr127
+    ok3 = "要件に上げなかった要望やヒアリング中に見送った案の記録と再提案の扱いは" in hr127 and "この記録は正本ではない" in hr127
     check("hearing wish selection", ok1 and ok2 and ok3)
 
     # 128. checkup shows per-behavior reachable/missing types (#316)
@@ -10397,7 +10397,7 @@ check("666 hearing summary and implementation handoff",
       and "確定事項と区別して明記し、未決定・不足にも判断が必要な点を残す" in _summary666
       and "判断できない点に置く仮の前提" in _sec2_666
       and "手順2のヒアリング結果の要点も含め" in _as666
-      and "未決定・不足、仮の前提、要件に上げない要望）を消さない" in _hr666
+      and "未決定・不足、仮の前提、要件に上げない要望）と、質問と回答、矛盾点検の結果を消さない" in _hr666
       and "要件の確定はユーザーの承認（手順8）を経て行い、実装へ進む場合は新しいセッションで承認済みの要件をもとに始める" in section(_as666, "### 9. 報告する"))
 
 
@@ -11651,6 +11651,107 @@ with tempfile.TemporaryDirectory(dir=REPO / "tests") as _tmp702:
     r = run(_scripts702 / "impl_check.py", _specs702, _code702)
     check("702 numeric ID with no code files", r.returncode == 1
           and "MISSING (no code reference): 123" in r.stdout)
+
+
+# 308. Issue #705: reconcile approval summaries with actual review records.
+_hb705 = (SKILLS / "tora-router/references/handback-guide.md").read_text(encoding="utf-8")
+_gate705 = section(_hb705, "## レビュー結果の照合")
+check("705 approval gate checks review records including archived rounds",
+      all(w in _gate705 for w in ("承認を依頼する前に", "レビューレポート",
+          "specs/yaml/_plans/", "archive/", "そのものを開く", "再レビュー前の指摘の対応状況",
+          "未解決の必須と提案の件数・内容を承認依頼の要約と照合する",
+          "サマリ行だけで判断せず", "記録と要約が一致することを確認する")))
+check("705 unresolved findings cannot be hidden at approval",
+      "未解決の必須の指摘が残っている場合や、実施すべきレビューの記録を照合できない場合は、承認を依頼しない" in _gate705
+      and "未解決の提案が残る場合は、件数と内容と、各提案の実施／見送りの扱い" in _gate705
+      and "要約で「指摘なし」とは書かない" in _gate705)
+_format705 = section(_hb705, "## 承認依頼の型")
+check("705 approval format reports mandatory zero and remaining proposals",
+      "参照した記録、未解決の必須0件、残る提案の件数・一覧と実施／見送りの扱い" in _format705
+      and "残る提案が無い場合は提案0件と示す" in _format705
+      and "レビューを省略した場合は、省略した旨と理由を示す" in _format705)
+check("705 pre-review confirmations are outside reconciliation",
+      "レビュー記録の作成前に行う確認（方針候補の確認や変更提案の承認など）は、この照合の対象にしない" in _gate705)
+_change705 = section(
+    (SKILLS / "tora-router/references/change-proposal.md").read_text(encoding="utf-8"),
+    "## 手順")
+check("705 change proposal flow reaches reconciliation rules",
+      "承認を依頼する前に、提案の差分について tora-review の仕様レビューを必須で実施" in _change705
+      and "`handback-guide.md` の「承認依頼の型」" in _change705
+      and "仕様レビューを経た承認依頼では、依頼の前に「レビュー結果の照合」を行い" in _format705)
+for _path705, _heading705, _words705 in (
+    ("tora-author/SKILL.md", "### 8. 承認を依頼する", ("承認依頼の前に",)),
+    ("tora-implement/SKILL.md", "### 9. コードレビューをする",
+     ("完了報告の前に", "未解決の必須の指摘が残っている場合は完了として報告しない")),
+    ("tora-implement/references/report-format.md", "## 必須の内容", ("記録との照合結果も含める",)),
+    ("tora-router/references/delegation-guide.md", "## ゲートでの確認", ("仕様レビューを経た承認依頼の前には、メインが",)),
+    ("tora-router/references/autonomous-mode.md", "## 完成時の報告",
+     ("完成時の一括承認依頼の前にも、仕様レビューとコードレビューについて", "照合結果を承認依頼に含める")),
+):
+    _doc705 = section((SKILLS / _path705).read_text(encoding="utf-8"), _heading705)
+    check(f"705 review reconciliation referenced in {_path705}",
+          "handback-guide.md` の「レビュー結果の照合」" in _doc705
+          and all(w in _doc705 for w in _words705))
+
+
+# 309. Issue #706: hearing question format, consistency checks and work memo.
+_hr706 = (SKILLS / "tora-author/references/hearing.md").read_text(encoding="utf-8")
+_questions706 = _hr706.split("## 質問の選び方と聞き終わり\n", 1)[1].split("\n## ", 1)[0]
+_result706 = _hr706.split("## ヒアリング結果の提示\n", 1)[1].split("\n## ", 1)[0]
+_memo706 = _hr706.split("## 作業メモと中断・再開\n", 1)[1].split("\n## ", 1)[0]
+check("706 judgment questions offer choices and free text, fact checks can be open-ended",
+      "判断が要る質問は、選択肢と自由記述の形で示し" in _questions706
+      and "提示した案以外の回答も受け付ける" in _questions706
+      and "選ぶと何が変わるかを添えて示す" in _questions706
+      and "選択肢で答えるのが適さない質問は、自由記述など答えやすい形で聞く" in _questions706)
+check("706 hearing ends only after answer contradictions are resolved",
+      "集まった回答どうしの矛盾や食い違いが解消済みである" in _questions706)
+check("706 hearing choices avoid overlap and incomplete decisions",
+      "選択肢同士の意味や適用範囲が重ならない" in _questions706
+      and "どの選択肢を選んでも聞きたい判断に漏れが残らないかを確認する" in _questions706)
+check("706 inconsistent answers return to the relevant questions before item creation",
+      "項目を作る前に、回答どうしに矛盾や食い違いがないかを点検する" in _result706
+      and "該当する質問に戻り、どの回答がどう食い違うかを示してユーザーに確認する" in _result706
+      and "回答が変わったら改めて点検し、矛盾や食い違いが解消するまで項目を作らない" in _result706
+      and "点検済みの回答をもとに結果をまとめてユーザーへ提示し、確認を得る" in _result706)
+check("706 checked answers feed the existing hearing result categories",
+      "矛盾点検後の回答に従って、決まったこと、「おまかせ」で決めたこと、未決定・不足に反映する" in _result706
+      and "おすすめの選択肢を選んだ場合も含む" in _result706)
+check("706 existing work memo preserves questions, answers and consistency checks for resume",
+      "置き場所は `specs/yaml/_plans/<YYYY-MM-DD>-<作業名>-hearing.md`" in _memo706
+      and "質問内容、提示した選択肢（選ぶと何が変わるかを含む）、回答（未回答の場合はその旨）をメモ本文に残す" in _memo706
+      and "未実施、矛盾なし、食い違った質問と回答、確認の結果と未解消の点" in _memo706
+      and "質問を提示した時点と回答を受けた時点、矛盾点検をした時点で更新する" in _memo706
+      and "確認し直す質問は、次に必要な回答・作業に残し" in _memo706
+      and "再開時はメモ本文の質問と回答、矛盾点検の結果を読み直して続きから進める" in _memo706)
+
+
+# 310. Issue #707: record rejected alternatives and avoid repeated proposals.
+_dec707 = (SKILLS / "tora-author/references/writing-others.md").read_text(encoding="utf-8")
+_dec707 = _dec707.split("## 決定記録\n", 1)[1].split("\n## ", 1)[0]
+check("707 DEC records alternatives even when none were considered",
+      all(word in _dec707 for word in ("検討した代替案とそれぞれの却下理由は省略しない",
+                                     "代替案が無い場合", "alternatives", "option", "rejected_reason")))
+check("707 DEC recording threshold",
+      all(word in _dec707 for word in ("再提案されそうな判断", "影響が残る判断",
+                                     "細かな判断のすべてに DEC を作る必要はない")))
+check("707 non-DEC rejection record and decision maker",
+      all(word in _dec707 for word in ("要件に上げない要望", "ヒアリング中に見送った案",
+                                     "作業メモ", "レビューレポート", "見送った案とその理由",
+                                     "誰の判断か", "ユーザーの選択", "「おまかせ」や自律モード",
+                                     "再検討する条件")))
+check("707 avoid repeated proposals unless conditions change",
+      all(word in _dec707 for word in ("再レビューや作業の再開時には、既存の見送り記録を確認してから進める",
+                                     "同じ作業では、見送った案を再提案しない",
+                                     "新しい情報によって前提や条件が変わった場合",
+                                     "何が変わったかを示して見直す", "未決事項として扱う")))
+for _path707, _link707 in (
+    ("tora-author/references/hearing.md", "writing-others.md#決定記録"),
+    ("tora-review/SKILL.md", "../tora-author/references/writing-others.md#決定記録"),
+    ("tora-review/references/checklists.md", "../../tora-author/references/writing-others.md#決定記録"),
+):
+    _doc707 = (SKILLS / _path707).read_text(encoding="utf-8")
+    check(f"707 canonical decision guidance in {_path707}", f"]({_link707})" in _doc707)
 
 
 failed = [n for n, ok, _ in results if not ok]

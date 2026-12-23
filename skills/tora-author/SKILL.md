@@ -220,6 +220,7 @@ python3 <skill>/scripts/finish_check.py <project>/specs
 繰り返しの進め方は、tora-review の「必須の実施と繰り返し」に従う。
 自律モードの宣言がある範囲では、tora-router の `references/autonomous-mode.md` に従い、仕様レビュー後の承認依頼を完成時の一括承認依頼へ回し、未承認項目の status は draft / review のままとして approved_by、approved_at、approved_hash を付けずに次の工程へ進む。
 承認を依頼する際は、レビューの結果（回した回数と、必須の指摘への対応と、見送った提案とその理由）もあわせて示す。
+承認依頼の前に、tora-router の `references/handback-guide.md` の「レビュー結果の照合」を行う。
 レビューを終えたら、報告の前に、今回作成または改訂した項目の承認をユーザーへ依頼する。
 承認を依頼するときは、作業メモの4点を「最終承認待ち」の状態に更新し（作業メモがまだ無い場合は、同じ置き場所に同じ形で作る）、短い再開案内を添える。作業メモには、承認対象の項目ごとの版と、提示した内容の要旨（変わる振る舞い）と、提示した「承認後に進む作業」を残す。
 案内の型は tora-router の `references/handback-guide.md` の「承認依頼の型」に従う。
