@@ -11,7 +11,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from impl_check import _hit, load_items, parse_bindings
+from impl_check import load_items, parse_bindings, referenced_ids
 
 CONTEXT_TYPES = {"decision", "policy", "requirement", "nonfunctional"}
 TYPE_LABELS = {
@@ -87,7 +87,7 @@ def main():
     if not bound:
         print("束縛なし")
         print("ID参照:")
-        references = sorted(iid for iid in items if _hit(iid, text))
+        references = sorted(referenced_ids(items, text))
         for iid in references:
             show_item(iid, items)
         if not references:

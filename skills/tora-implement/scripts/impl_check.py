@@ -90,6 +90,29 @@ def _hit(iid, txt):
     return re.search(r"(?<![A-Z0-9-])" + re.escape(iid) + r"(?![A-Z0-9-])", txt) is not None
 
 
+ID_TOKEN = re.compile(r"[A-Z0-9-]+")
+NAME_TOKEN = re.compile(r"[A-Za-z0-9_]+")
+
+
+def token_targets(targets, pattern):
+    regular, fallback = set(), set()
+    for target in targets:
+        (regular if isinstance(target, str) and pattern.fullmatch(target) else fallback).add(target)
+    return regular, fallback
+
+
+def matching_tokens(text, pattern, regular, fallback, hit):
+    # Maximal runs have the same boundaries as the legacy lookarounds.
+    matches = regular.intersection(match[0] for match in pattern.finditer(text)) if regular else set()
+    matches.update(target for target in fallback if hit(target, text))
+    return matches
+
+
+def referenced_ids(ids, text):
+    regular, fallback = token_targets(ids, ID_TOKEN)
+    return matching_tokens(text, ID_TOKEN, regular, fallback, _hit)
+
+
 # Existing slash-separated bindings and standalone docstring lines are supported.
 BINDING_LINE = re.compile(r"^\s*(?:(?:#|//+|--|/\*+|\*|<!--|;|%)\s*)?(?:Implements|Verifies):\s*(.*)$")
 BINDING_ENTRY = re.compile(
@@ -118,7 +141,18 @@ def parse_bindings(text):
                     yield binding[1], binding[2]
 
 
+def mask_comments(text):
+    return COMMENT_OR_QUOTE.sub(
+        lambda match: re.sub(r"[^\n]", " ", match[0]) if match["comment"] or match["multiline"] else match[0],
+        text,
+    )
+
+
 def symbol_defined(symbol, text):
+    return _symbol_defined(symbol, mask_comments(text))
+
+
+def _symbol_defined(symbol, text):
     escaped = re.escape(symbol)
     name = escaped + r"(?![\w$])"
     modifiers = r"(?:(?:export|default|declare|public|private|protected|static|abstract|async)\s+)*"
@@ -136,10 +170,6 @@ def symbol_defined(symbol, text):
         r"(?i:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)"
         + rf"(?:{schema}\s*\.\s*)*{table}(?!\s*\.)",
     )
-    text = COMMENT_OR_QUOTE.sub(
-        lambda match: re.sub(r"[^\n]", " ", match[0]) if match["comment"] or match["multiline"] else match[0],
-        text,
-    )
     return any(re.search(r"^\s*" + modifiers + pattern, text, re.MULTILINE)
                for pattern in definitions)
 
@@ -148,13 +178,17 @@ def check_bindings(items, code_dir, texts):
     bound = set()
     errors = []
     for path, text in texts:
+        masked = None
         for iid, symbol in parse_bindings(text):
             bound.add(iid)
             relative = path.relative_to(code_dir)
             if iid not in items:
                 errors.append(f"未知の束縛: {iid} -> {relative}")
-            elif symbol and not symbol_defined(symbol, text):
-                errors.append(f"アンカーの定義なし: {iid} -> {relative} @{symbol}")
+            elif symbol:
+                if masked is None:
+                    masked = mask_comments(text)
+                if not _symbol_defined(symbol, masked):
+                    errors.append(f"アンカーの定義なし: {iid} -> {relative} @{symbol}")
     for error in errors:
         print(error)
     return bound, errors
@@ -190,6 +224,7 @@ def classify_items(scope, code_dir, texts, autonomous=False, bound=None) -> tupl
     context: list[str] = []
     missing_names: list[str] = []
     defined: dict[str, tuple[str, set[str]]] = {}
+    targets = []
     for iid in sorted(scope):
         d = scope[iid]
         if d.get("open_questions"):
@@ -202,13 +237,7 @@ def classify_items(scope, code_dir, texts, autonomous=False, bound=None) -> tupl
             continue
         t = d.get("type")
         if t in IMPL_TYPES or t == "test":
-            hits = [str(f.relative_to(code_dir)) for f, txt in texts if _hit(iid, txt)]
-            if hits:
-                found.append(f"{iid} -> {', '.join(hits[:3])}")
-                if bound is not None and iid not in bound:
-                    print(f"警告 (束縛なし): {iid}")
-            else:
-                missing.append(iid)
+            targets.append(iid)
             for name, kind in defined_names(d):
                 if name in defined:
                     defined[name][1].add(iid)
@@ -216,9 +245,27 @@ def classify_items(scope, code_dir, texts, autonomous=False, bound=None) -> tupl
                     defined[name] = (kind, {iid})
         else:
             context.append(iid)
+    ids, special_ids = token_targets(targets, ID_TOKEN)
+    names, special_names = token_targets(defined, NAME_TOKEN)
+    hits_by_id = {iid: [] for iid in targets}
+    found_names = set()
+    for path, text in texts:
+        for iid in matching_tokens(text, ID_TOKEN, ids, special_ids, _hit):
+            if len(hits_by_id[iid]) < 3:
+                hits_by_id[iid].append(str(path.relative_to(code_dir)))
+        found_names.update(matching_tokens(text, NAME_TOKEN, names, special_names, _name_hit))
+
+    for iid in targets:
+        hits = hits_by_id[iid]
+        if hits:
+            found.append(f"{iid} -> {', '.join(hits)}")
+            if bound is not None and iid not in bound:
+                print(f"警告 (束縛なし): {iid}")
+        else:
+            missing.append(iid)
     for name in sorted(defined):
         kind, iids = defined[name]
-        if not any(_name_hit(name, txt) for _, txt in texts):
+        if name not in found_names:
             missing_names.append(f"{name} ({kind}, defined in {', '.join(sorted(iids))})")
 
     return blocked, missing, found, context, missing_names, approval_pending

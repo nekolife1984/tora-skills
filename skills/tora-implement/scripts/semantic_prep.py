@@ -143,7 +143,11 @@ def print_plan_files(src, target):
 
 
 def code_mentions(code_dir, target):
-    found = []
+    return code_mentions_many(code_dir, [target])[target]
+
+
+def code_mentions_many(code_dir, targets):
+    found = {target: [] for target in targets}
     if code_dir.is_dir():
         for f in sorted(code_dir.rglob("*")):
             if not f.is_file() or any(p in SKIP_CODE_DIRS for p in f.parts):
@@ -152,8 +156,9 @@ def code_mentions(code_dir, target):
                 text = f.read_text(encoding="utf-8")
             except Exception:
                 continue
-            if target in text:
-                found.append(str(f.relative_to(code_dir)))
+            for target in found:
+                if target in text:
+                    found[target].append(str(f.relative_to(code_dir)))
     return found
 
 
@@ -193,10 +198,11 @@ def main() -> None:
     print_plan_files(src, target)
     print()
     print(f"## Code files mentioning {target}")
-    print_code_paths(code_mentions(code_dir, target))
+    mentions = code_mentions_many(code_dir, [target] + [test["id"] for test in tests])
+    print_code_paths(mentions[target])
     for test in sorted(tests, key=lambda item: item["id"]):
         test_id = test["id"]
-        found = code_mentions(code_dir, test_id)
+        found = mentions[test_id]
         print()
         print(f"## Code files mentioning {test_id}")
         print_code_paths(found)

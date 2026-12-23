@@ -11562,6 +11562,97 @@ for _path700, _words700 in (
     check(f"700 procedure keywords in {_path700}", all(word in _doc700 for word in _words700))
 
 
+# 307. Issue #702: single code scan preserves traceability results.
+with tempfile.TemporaryDirectory(dir=REPO / "tests") as _tmp702:
+    _root702 = pathlib.Path(_tmp702)
+    _specs702 = _root702 / "specs"
+    _yaml702 = _specs702 / "yaml"
+    _yaml702.mkdir(parents=True)
+    _code702 = _root702 / "code"
+    _code702.mkdir()
+    _scripts702 = SKILLS / "tora-implement" / "scripts"
+    _id702 = "SPEC-AUTH-001"
+    _design702 = "DES-AUTH-001"
+    _special702 = "SPEC.special"
+    for _item702 in (
+        {"id": _id702, "type": "specification"},
+        {"id": _design702, "type": "design",
+         "functions": [{"name": "login"}, {"name": "obj.run"}]},
+        {"id": _special702, "type": "specification"},
+        {"id": "TEST-AUTH-001", "type": "test", "target": _id702},
+        {"id": "TEST-AUTH-002", "type": "test", "target": _id702},
+    ):
+        (_yaml702 / (_item702["id"] + ".yaml")).write_text(
+            json.dumps(dict(_item702, status="approved")), encoding="utf-8")
+    _file702 = _code702 / "a.py"
+    for _prefix702, _suffix702, _expected702 in (
+        ("A", "", False), ("1", "", False), ("-", "", False),
+        ("", "A", False), ("", "1", False), ("", "-", False),
+        ("x", "", True), ("", "x", True), ("", "", True),
+    ):
+        _file702.write_text(_prefix702 + _id702 + _suffix702, encoding="utf-8")
+        r = run(_scripts702 / "impl_check.py", _specs702, _code702, _id702)
+        check(f"702 ID boundary {_prefix702!r}/{_suffix702!r}",
+              r.returncode == (0 if _expected702 else 1)
+              and ("FOUND:" in r.stdout) == _expected702)
+    _file702.write_text(f"{_design702} xlogin login_ 1login login2 obj.run", encoding="utf-8")
+    r = run(_scripts702 / "impl_check.py", _specs702, _code702, _design702)
+    check("702 name boundaries and special name fallback", r.returncode == 1
+          and "MISSING NAME (not in code): login (function" in r.stdout
+          and "MISSING NAME (not in code): obj.run" not in r.stdout)
+    _file702.write_text(f"{_design702} login obj.run {_special702}", encoding="utf-8")
+    r = run(_scripts702 / "impl_check.py", _specs702, _code702, _design702, _special702)
+    check("702 special ID and name references", r.returncode == 0)
+    r = run(_scripts702 / "contract.py", _specs702, _code702, "a.py")
+    check("702 contract reference order", r.returncode == 0
+          and r.stdout.splitlines()[1:] == ["束縛なし", "ID参照:",
+              f"  {_design702} （設計）", f"  {_special702} （機能仕様）"])
+    _file702.write_text(f"# Implements: {_id702} @login / {_id702} @missing / DEC-9999\n"
+                        "def login(): pass\n# def missing(): pass\n", encoding="utf-8")
+    r = run(_scripts702 / "impl_check.py", _specs702, _code702, _id702)
+    check("702 anchor and unknown binding order", r.returncode == 1
+          and r.stdout.splitlines() == [
+              f"アンカーの定義なし: {_id702} -> a.py @missing",
+              "未知の束縛: DEC-9999 -> a.py",
+              f"FOUND: {_id702} -> a.py",
+              "IMPL CHECK: NG (0 blocked, 0 missing, 0 missing names, 2 binding errors)",
+          ])
+    r = run(_scripts702 / "impl_check.py", _specs702, _code702, "unknown")
+    check("702 unknown requested ID", r.returncode == 1
+          and r.stdout == "UNKNOWN: unknown (not in specs)\nIMPL CHECK: NG\n")
+    for _name702 in ("a.py", "b.py", "c.py", "d.py"):
+        (_code702 / _name702).write_text(_id702, encoding="utf-8")
+    r = run(_scripts702 / "impl_check.py", _specs702, _code702, _id702)
+    check("702 first three files and warning", r.returncode == 0
+          and r.stdout.splitlines() == [f"警告 (束縛なし): {_id702}",
+              f"FOUND: {_id702} -> a.py, b.py, c.py",
+              "IMPL CHECK: OK (1 targets referenced, 0 context items)"])
+    _file702.write_text(f"A{_id702}9 TEST-AUTH-0011 TEST-AUTH-002", encoding="utf-8")
+    (_code702 / "b.py").write_text("TEST-AUTH-002 TEST-AUTH-001", encoding="utf-8")
+    (_code702 / "generated").mkdir()
+    (_code702 / "generated" / "skip.py").write_text("TEST-AUTH-001", encoding="utf-8")
+    (_code702 / "invalid.py").write_bytes(b"TEST-AUTH-002\xff")
+    r = run(_scripts702 / "semantic_prep.py", _specs702, _code702, _id702)
+    check("702 semantic substring mentions for multiple tests", r.returncode == 0
+          and r.stdout.split("## Code files mentioning ", 1)[1] ==
+          f"{_id702}\n- a.py\n- c.py\n- d.py\n\n"
+          "## Code files mentioning TEST-AUTH-001\n- a.py\n- b.py\n\n"
+          "## Code files mentioning TEST-AUTH-002\n- a.py\n- b.py\n")
+
+with tempfile.TemporaryDirectory(dir=REPO / "tests") as _tmp702:
+    _root702 = pathlib.Path(_tmp702)
+    _specs702 = _root702 / "specs"
+    _yaml702 = _specs702 / "yaml"
+    _yaml702.mkdir(parents=True)
+    _code702 = _root702 / "code"
+    _code702.mkdir()
+    (_yaml702 / "123.yaml").write_text(
+        "id: 123\ntype: specification\nstatus: approved\n", encoding="utf-8")
+    r = run(_scripts702 / "impl_check.py", _specs702, _code702)
+    check("702 numeric ID with no code files", r.returncode == 1
+          and "MISSING (no code reference): 123" in r.stdout)
+
+
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)
