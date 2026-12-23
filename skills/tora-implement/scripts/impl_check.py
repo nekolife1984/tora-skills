@@ -10,7 +10,8 @@ Rules:
   - Test items (test) must also be referenced by ID under <code_dir>.
   - Names defined by eligible design items (classes, functions) and physical
     data items (table, columns) must appear verbatim under <code_dir>.
-  - Files under the specs folder never count as evidence, and an ID only
+  - Files under the specs folder or installed skill directories (.agents/skills,
+    .claude/skills) never count as evidence, and an ID only
     counts as a whole token (SPEC-AUTH-001 does not match SPEC-AUTH-0011).
   - Requirements, nonfunctional items and decisions are context: listed, not required.
 Prints IMPL CHECK: OK / NG. Exit 1 on NG (blocked or missing references).
@@ -69,12 +70,16 @@ def scan_code(root, code_dir):
     for f in sorted(code_dir.rglob("*")):
         if f.is_dir() or any(p in SKIP_DIRS for p in f.parts) or f.suffix in (".png", ".jpg", ".ico", ".lock"):
             continue
+        # Installed skills contain illustrative bindings, not project code.
+        if any(parent.name == "skills" and parent.parent.name in {".agents", ".claude"}
+               for parent in f.parents):
+            continue
         try:
             rf = f.resolve()
             if rf == specs_root or specs_root in rf.parents:
                 continue
             if f.stat().st_size <= 2_000_000:
-                texts.append((f, f.read_text(encoding="utf-8", errors="ignore")))
+                texts.append((f, f.read_text(encoding="utf-8-sig", errors="ignore")))
         except OSError:
             pass
 
@@ -83,6 +88,76 @@ def scan_code(root, code_dir):
 
 def _hit(iid, txt):
     return re.search(r"(?<![A-Z0-9-])" + re.escape(iid) + r"(?![A-Z0-9-])", txt) is not None
+
+
+# Existing slash-separated bindings and standalone docstring lines are supported.
+BINDING_LINE = re.compile(r"^\s*(?:(?:#|//+|--|/\*+|\*|<!--|;|%)\s*)?(?:Implements|Verifies):\s*(.*)$")
+BINDING_ENTRY = re.compile(
+    r"^\s*((?:REQ|SPEC|FLOW|SCR|IF|DATA|PDATA|NFR|PERM|STATE|JOB|DEP|OPS|DES|DDES|DEC|TEST|POL)"
+    r"-(?:[A-Z]+-[0-9]{3}|[0-9]{4}))(?![A-Za-z0-9_-])(?:\s+@([\w$]+))?"
+)
+
+# Match strings and comments in source order. Mask triple-quoted strings as
+# well as comments, while retaining single-line quoted SQL identifiers.
+COMMENT_OR_QUOTE = re.compile(
+    r'(?P<multiline>"""(?:\\[\s\S]|(?!""")[^\\])*(?:"""|\Z)'
+    r"|'''(?:\\[\s\S]|(?!''')[^\\])*(?:'''|\Z))|"
+    r'''"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`'''
+    r"|(?P<comment>/\*[\s\S]*?(?:\*/|\Z)|<!--[\s\S]*?(?:-->|\Z)|//[^\n]*|--[^\n]*|#[^\n]*|^[ \t]*[;%][^\n]*)",
+    re.MULTILINE,
+)
+
+
+def parse_bindings(text):
+    for line in text.removeprefix("\ufeff").splitlines():
+        match = BINDING_LINE.match(line)
+        if match:
+            for entry in match[1].split("/"):
+                binding = BINDING_ENTRY.match(entry)
+                if binding:
+                    yield binding[1], binding[2]
+
+
+def symbol_defined(symbol, text):
+    escaped = re.escape(symbol)
+    name = escaped + r"(?![\w$])"
+    modifiers = r"(?:(?:export|default|declare|public|private|protected|static|abstract|async)\s+)*"
+    schema = r'(?:[\w$]+|"[^"]+"|`[^`]+`|\[[^\]]+\])'
+    table = rf'(?:{name}|"{escaped}"|`{escaped}`|\[{escaped}\])'
+    # Class methods have a body after their parameter list and optional return
+    # type. A Java/C# declaration can also have a return type before the name.
+    return_type = r"(?!(?:await|return|throw|new|yield|else|case|async)\b)[\w$]+(?:[.\w$<>\[\],? \t]*[\w$>\]?])?"
+    method = (rf"(?:{return_type}[ \t]+)?{name}\s*\((?:[^();{{}}]|\([^()]*\))*\)"
+              r"\s*(?::\s*[\w$][\w$<>.,? \t\[\]]*)?\s*\{")
+    definitions = (
+        r"(?:def|class|function\s*\*?|interface|type|enum)\s+" + name,
+        r"(?:const|let|var)\s+" + name,
+        method,
+        r"(?i:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)"
+        + rf"(?:{schema}\s*\.\s*)*{table}(?!\s*\.)",
+    )
+    text = COMMENT_OR_QUOTE.sub(
+        lambda match: re.sub(r"[^\n]", " ", match[0]) if match["comment"] or match["multiline"] else match[0],
+        text,
+    )
+    return any(re.search(r"^\s*" + modifiers + pattern, text, re.MULTILINE)
+               for pattern in definitions)
+
+
+def check_bindings(items, code_dir, texts):
+    bound = set()
+    errors = []
+    for path, text in texts:
+        for iid, symbol in parse_bindings(text):
+            bound.add(iid)
+            relative = path.relative_to(code_dir)
+            if iid not in items:
+                errors.append(f"未知の束縛: {iid} -> {relative}")
+            elif symbol and not symbol_defined(symbol, text):
+                errors.append(f"アンカーの定義なし: {iid} -> {relative} @{symbol}")
+    for error in errors:
+        print(error)
+    return bound, errors
 
 
 def defined_names(d):
@@ -107,7 +182,7 @@ def _name_hit(name, txt):
     return re.search(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", txt) is not None
 
 
-def classify_items(scope, code_dir, texts, autonomous=False) -> tuple[list[str], list[str], list[str], list[str], list[str], list[str]]:
+def classify_items(scope, code_dir, texts, autonomous=False, bound=None) -> tuple[list[str], list[str], list[str], list[str], list[str], list[str]]:
     blocked: list[str] = []
     approval_pending: list[str] = []
     missing: list[str] = []
@@ -130,6 +205,8 @@ def classify_items(scope, code_dir, texts, autonomous=False) -> tuple[list[str],
             hits = [str(f.relative_to(code_dir)) for f, txt in texts if _hit(iid, txt)]
             if hits:
                 found.append(f"{iid} -> {', '.join(hits[:3])}")
+                if bound is not None and iid not in bound:
+                    print(f"警告 (束縛なし): {iid}")
             else:
                 missing.append(iid)
             for name, kind in defined_names(d):
@@ -147,7 +224,7 @@ def classify_items(scope, code_dir, texts, autonomous=False) -> tuple[list[str],
     return blocked, missing, found, context, missing_names, approval_pending
 
 
-def report_results(blocked, missing, found, context, missing_names, approval_pending):
+def report_results(blocked, missing, found, context, missing_names, approval_pending, binding_errors=()):
     for item in approval_pending:
         print("承認待ち (autonomous):", item)
     for b in blocked:
@@ -162,8 +239,9 @@ def report_results(blocked, missing, found, context, missing_names, approval_pen
         print("context (no reference required):", ", ".join(context))
     # BLOCKED is a failure, but declared draft/review items are eligible for
     # implementation. Approval pending alone is not a traceability failure.
-    if blocked or missing or missing_names:
-        print(f"IMPL CHECK: NG ({len(blocked)} blocked, {len(missing)} missing, {len(missing_names)} missing names)")
+    if blocked or missing or missing_names or binding_errors:
+        detail = f", {len(binding_errors)} binding errors" if binding_errors else ""
+        print(f"IMPL CHECK: NG ({len(blocked)} blocked, {len(missing)} missing, {len(missing_names)} missing names{detail})")
         sys.exit(1)
     print(f"IMPL CHECK: OK ({len(found)} targets referenced, {len(context)} context items)")
 
@@ -193,7 +271,8 @@ def main() -> None:
         sys.exit(1)
 
     texts = scan_code(root, code_dir)
-    report_results(*classify_items(scope, code_dir, texts, autonomous))
+    bound, binding_errors = check_bindings(items, code_dir, texts)
+    report_results(*classify_items(scope, code_dir, texts, autonomous, bound), binding_errors=binding_errors)
 
 
 if __name__ == "__main__":

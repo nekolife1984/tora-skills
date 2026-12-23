@@ -1,4 +1,4 @@
--- Implements: PDATA-USER-001
+-- Implements: PDATA-USER-001 @users
 CREATE TABLE users (
     id bigint PRIMARY KEY,
     email varchar(255) NOT NULL,

@@ -1,4 +1,4 @@
-# Implements: SPEC-AUTH-001 / SPEC-AUTH-002 / FLOW-AUTH-001 / IF-AUTH-001 / DATA-USER-001 / DATA-AUTH-001
+# Implements: SPEC-AUTH-001 @login / SPEC-AUTH-002 / FLOW-AUTH-001 / IF-AUTH-001 / DATA-USER-001 / DATA-AUTH-001
 # Design: DES-AUTH-001 / DDES-AUTH-001
 # Sample fixture for impl_check.py (not a real implementation).
 

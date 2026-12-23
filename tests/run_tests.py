@@ -11279,6 +11279,201 @@ check("696 images use assets and large data URI images increase HTML size",
       and "`assets/<図のファイル>.png`" in _layout696
       and "PNG などの画像は閲覧HTMLへデータURIで埋め込むため、大きい画像を使うと HTML が重くなる" in _layout696)
 
+# 305. Code bindings and pre-edit contract (issue #698).
+with tempfile.TemporaryDirectory() as _tmp698:
+    _code698 = pathlib.Path(_tmp698)
+    _file698 = _code698 / "login.py"
+    _specs698 = EXAMPLE / "specs"
+    _impl698 = SKILLS / "tora-implement/scripts/impl_check.py"
+    _contract698 = _impl698.with_name("contract.py")
+    _id698 = "SPEC-AUTH-001"
+    _file698.write_text("# Implements: SPEC-AUTH-001 @login\ndef login(): pass\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 valid anchored binding", r.returncode == 0 and "IMPL CHECK: OK" in r.stdout)
+    for _skill_dir698 in (".agents/skills", ".claude/skills"):
+        _doc698 = _code698 / _skill_dir698 / "example" / "references" / "bindings.md"
+        _doc698.parent.mkdir(parents=True)
+        _doc698.write_text("```python\n# Implements: SPEC-UNKNOWN-999\n```\n", encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 installed skill binding example ignored ({_skill_dir698})",
+              r.returncode == 0 and "IMPL CHECK: OK" in r.stdout)
+    _agent_file698 = _code698 / ".agents" / "other.py"
+    _agent_file698.write_text("# Implements: SPEC-UNKNOWN-999\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 binding outside installed skills under .agents remains an error",
+          r.returncode == 1 and f"未知の束縛: SPEC-UNKNOWN-999 -> {_agent_file698.relative_to(_code698)}" in r.stdout)
+    _agent_file698.unlink()
+    _file698.write_text("# Implements: SPEC-AUTH-001 @login\nlogin()\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 missing anchor definition", r.returncode == 1 and "IMPL CHECK: NG" in r.stdout
+          and any(all(x in line for x in (_id698, "login.py", "@login", "アンカー"))
+                  for line in r.stdout.splitlines()))
+    _file698.write_text("# Implements: SPEC-AUTH-001 / SPEC-UNKNOWN-999\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 unknown binding", r.returncode == 1 and "未知の束縛: SPEC-UNKNOWN-999 -> login.py" in r.stdout)
+    _file698.write_text("# SPEC-AUTH-001\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 reference without binding remains FOUND", r.returncode == 0
+          and "FOUND: SPEC-AUTH-001" in r.stdout and "束縛なし" in r.stdout)
+    r = run(_contract698, _specs698, _code698, "login.py")
+    check("698 contract without binding shows references", r.returncode == 0
+          and "束縛なし" in r.stdout and _id698 in r.stdout)
+    r = run(_contract698, _specs698, _code698, "missing.py")
+    check("698 contract missing file", r.returncode == 1 and "エラー" in r.stdout)
+    r = run(_contract698, _specs698, EXAMPLE / "impl", "src/auth/login.py")
+    check("698 sample contract lists bound items and linked context", r.returncode == 0
+          and all(x in r.stdout for x in ("SPEC-AUTH-001 ログイン処理の振る舞い（機能仕様）",
+                                          "DEC-0001", "POL-0001", "REQ-AUTH-001", "NFR-AUTH-001")))
+
+    # Regression tests for the first independent review.
+    _file698.write_text("# Implements: RFC-9110 / SPEC-AUTH-001 / ISO-8601\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 external IDs are ignored", r.returncode == 0 and "束縛なし" not in r.stdout)
+    r = run(_contract698, _specs698, _code698, "login.py")
+    check("698 contract ignores external IDs", r.returncode == 0 and _id698 in r.stdout
+          and "RFC-9110" not in r.stdout and "ISO-8601" not in r.stdout)
+    _prefixes698 = "REQ SPEC FLOW SCR IF DATA PDATA NFR PERM STATE JOB DEP OPS DES DDES DEC TEST POL".split()
+    _unknown698 = [f"{prefix}-UNKNOWN-999" for prefix in _prefixes698]
+    _file698.write_text("# Implements: SPEC-AUTH-001 / " + " / ".join(_unknown698) + "\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 unknown TORA IDs remain errors for all item prefixes", r.returncode == 1
+          and all(f"未知の束縛: {iid}" in r.stdout for iid in _unknown698))
+
+    _file698.write_text("# Implements: SPEC-AUTH-001 @login\ndef login(): pass\n", encoding="utf-8-sig")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 BOM binding is parsed by impl_check", r.returncode == 0 and "束縛なし" not in r.stdout)
+    r = run(_contract698, _specs698, _code698, "login.py")
+    check("698 BOM binding is parsed by contract", r.returncode == 0 and "束縛された項目:" in r.stdout
+          and _id698 in r.stdout)
+    _file698.write_text("# Implements: SPEC-AUTH-001 @login\nlogin()\n", encoding="utf-8-sig")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 BOM binding with missing anchor is rejected", r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+    _file698.unlink()
+
+    _ts698 = _code698 / "login.ts"
+    _ts698.write_text("// Implements: SPEC-AUTH-001 @login\n"
+                      "export const login = async (\n  user: string,\n  password: string,\n): Promise<void> => {};\n",
+                      encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 multiline TypeScript arrow definition", r.returncode == 0 and "束縛なし" not in r.stdout)
+    _ts698.write_text("/// Implements: SPEC-AUTH-001 @login\nfunction login() {}\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 triple slash binding", r.returncode == 0 and "束縛なし" not in r.stdout)
+    r = run(_contract698, _specs698, _code698, "login.ts")
+    check("698 contract parses triple slash binding", r.returncode == 0 and "束縛された項目:" in r.stdout)
+
+    for _comment698 in ("/*\nfunction login() {}\n*/", "// function login() {}"):
+        _ts698.write_text("// Implements: SPEC-AUTH-001 @login\n" + _comment698 + "\n", encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 commented TypeScript definition rejected ({_comment698[:2]})",
+              r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+    _ts698.unlink()
+    _file698.write_text("# Implements: SPEC-AUTH-001 @login\n# def login(): pass\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 commented Python definition rejected", r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+    _file698.unlink()
+
+    _sql698 = _code698 / "users.sql"
+    for _table698 in ('"users"', 'public."users"', '"public"."users"', '`public`.`users`', '[public].[users]'):
+        _sql698.write_text(f"-- Implements: SPEC-AUTH-001 @users\nCREATE TABLE IF NOT EXISTS {_table698} (id INT);\n",
+                           encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 quoted SQL table definition ({_table698})", r.returncode == 0 and "束縛なし" not in r.stdout)
+    _sql698.write_text("-- Implements: SPEC-AUTH-001 @users\n-- CREATE TABLE users (id INT);\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 commented SQL definition rejected", r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+    _sql698.write_text('/*\nCREATE TABLE "users" (id INT);\n*/\n-- Implements: SPEC-AUTH-001 @users\n', encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 block commented SQL definition rejected", r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+    _sql698.unlink()
+
+    _file698.write_text("# Implements: SPEC-AUTH-001\n", encoding="utf-8")
+    _reverse698 = _code698 / "specs" / "yaml"
+    _reverse698.mkdir(parents=True)
+    (_reverse698 / "SPEC-AUTH-001.yaml").write_text("id: SPEC-AUTH-001\ntype: specification\n", encoding="utf-8")
+    (_reverse698 / "REQ-AUTH-001.yaml").write_text(
+        "id: REQ-AUTH-001\ntype: requirement\nlinks:\n  downstream: [SPEC-AUTH-001]\n", encoding="utf-8")
+    (_reverse698 / "DEC-0001.yaml").write_text(
+        "id: DEC-0001\ntype: decision\nlinks:\n  upstream: [REQ-AUTH-001]\n", encoding="utf-8")
+    r = run(_contract698, _reverse698.parent, _code698, "login.py")
+    check("698 contract follows reverse upstream and downstream links transitively", r.returncode == 0
+          and all(x in r.stdout for x in ("REQ-AUTH-001", "DEC-0001")))
+
+    # Regression tests for the second independent review.
+    _external698 = ("TEST-123", "SPEC-AUTH-1234", "SPEC-AUTH-12", "SPEC-AUTH2-123",
+                    "SPEC-AUTH-123-extra", "DEC-12345")
+    _file698.write_text("# Implements: SPEC-AUTH-001 / " + " / ".join(_external698) + "\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 malformed TORA IDs are ignored", r.returncode == 0 and "束縛なし" not in r.stdout)
+    r = run(_contract698, _specs698, _code698, "login.py")
+    check("698 contract ignores malformed TORA IDs", r.returncode == 0 and _id698 in r.stdout
+          and all(iid not in r.stdout for iid in _external698))
+    _file698.write_text("# Implements: SPEC-AUTH-001 / DEC-9999\n", encoding="utf-8")
+    r = run(_impl698, _specs698, _code698, _id698)
+    check("698 unknown domainless TORA ID is rejected", r.returncode == 1 and "未知の束縛: DEC-9999" in r.stdout)
+
+    for _quote698 in ('"""', "'''"):
+        _file698.write_text(f"# Implements: SPEC-AUTH-001 @login\n{_quote698}\n/*\n{_quote698}\ndef login(): pass\n",
+                            encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 docstring comment marker preserves real definition ({_quote698})",
+              r.returncode == 0 and "束縛なし" not in r.stdout)
+        _file698.write_text(f"# Implements: SPEC-AUTH-001 @login\n{_quote698}\ndef login(): pass\n{_quote698}\n",
+                            encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 docstring example is not a definition ({_quote698})",
+              r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+    _file698.unlink()
+
+    for _arrow698 in ("const login: (user: string) => void = (user) => {}",
+                      "const login = <T>(user: T): T => user"):
+        _ts698.write_text("// Implements: SPEC-AUTH-001 @login\n" + _arrow698 + "\n", encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 TypeScript arrow definition ({_arrow698})",
+              r.returncode == 0 and "束縛なし" not in r.stdout)
+
+    for _label698, _definition698 in (
+        ("multiline function type", "export const login: (\n  user: string,\n) => void = (user) => {};"),
+        ("nested generic", "const login = <T extends Map<string, Array<string>>>(user: T): T => user;"),
+        ("typed let", "export let login: string = 'login';"),
+        ("var definition", "var login = 1;"),
+        ("declare const", "export declare const login: string;"),
+    ):
+        _ts698.write_text("// Implements: SPEC-AUTH-001 @login\n" + _definition698 + "\n", encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 TypeScript symbol definition ({_label698})",
+              r.returncode == 0 and "束縛なし" not in r.stdout)
+
+    for _definition698 in ("const loginOther = 1;", "// const login = 1;", "login = 1;"):
+        _ts698.write_text("// Implements: SPEC-AUTH-001 @login\n" + _definition698 + "\n", encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 TypeScript missing symbol definition ({_definition698})",
+              r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+
+    _ts698.unlink()
+    for _suffix698, _definition698 in (
+        ("ts", "login() {}"),
+        ("ts", "async login() {}"),
+        ("ts", "public async login(user: string): Promise<boolean> {}"),
+        ("java", "public void login() {}"),
+        ("cs", "public async Task<bool> login() {}"),
+    ):
+        _method698 = _code698 / f"Login.{_suffix698}"
+        _method698.write_text("// Implements: SPEC-AUTH-001 @login\nclass Login {\n  "
+                              + _definition698 + "\n}\n", encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 class method definition ({_definition698})",
+              r.returncode == 0 and "IMPL CHECK: OK" in r.stdout)
+        _method698.unlink()
+
+    for _call698 in ("login();", "await login()", "obj.login()", "return login();",
+                    "loginOther() {}", "// async login() {}"):
+        _ts698.write_text("// Implements: SPEC-AUTH-001 @login\n" + _call698 + "\n", encoding="utf-8")
+        r = run(_impl698, _specs698, _code698, _id698)
+        check(f"698 missing method definition ({_call698})",
+              r.returncode == 1 and "アンカーの定義なし" in r.stdout)
+
+
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)
