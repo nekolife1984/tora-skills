@@ -5776,11 +5776,10 @@ with tempfile.TemporaryDirectory(prefix="tora-registry-impact-") as work576:
           r576.stdout.strip() + r576.stderr)
 
 r576 = run(example_impact576, "REQ-AUTH-002")
-check("576 item impact keeps the existing output format",
-      r576.returncode == 0 and len(r576.stdout.splitlines()) == 3
+check("576 item impact accepts the default specs folder",
+      r576.returncode == 0
       and r576.stdout.startswith("target: REQ-AUTH-002 ")
-      and r576.stdout.splitlines()[1].startswith("upstream (transitive): ")
-      and r576.stdout.splitlines()[2].startswith("downstream (transitive): ")
+      and "upstream:\n" in r576.stdout and "downstream:\n" in r576.stdout
       and "SPEC-AUTH-002" in r576.stdout and "TEST-AUTH-002" in r576.stdout,
       r576.stderr)
 scaffold_impact576 = SKILLS / "tora-project-init/assets/scaffold/specs/yaml/tools/impact.py"
@@ -11752,6 +11751,69 @@ for _path707, _link707 in (
 ):
     _doc707 = (SKILLS / _path707).read_text(encoding="utf-8")
     check(f"707 canonical decision guidance in {_path707}", f"]({_link707})" in _doc707)
+
+
+# 311. Issue #711: item impact groups candidates by shortest distance in both directions.
+with tempfile.TemporaryDirectory() as work711:
+    specs711 = pathlib.Path(work711) / "specs"
+    source711 = specs711 / "yaml"
+    project711 = source711 / "_project"
+    project711.mkdir(parents=True)
+    (project711 / "errors.yaml").write_text("errors: [{code: E1}]\n", encoding="utf-8")
+    for id711, type711, title711, links711 in (
+        ("SPEC", "specification", "起点", {
+            "upstream": ["REQ-Z", "REQ-A", "MISSING", {"bad": 1}],
+            "downstream": ["STATE", "FLOW", "MISSING", ["bad"]],
+        }),
+        ("REQ-Z", "requirement", "要件Z", {"upstream": ["GOAL"]}),
+        ("REQ-A", "requirement", "要件A", {"upstream": ["GOAL"]}),
+        ("GOAL", "goal", "目標", ["invalid"]),
+        ("STATE", "state", "状態", {"downstream": ["TEST", "DES"]}),
+        ("FLOW", "flow", "フロー", {"downstream": ["TEST", "STATE"]}),
+        ("TEST", "test", "試験", {"downstream": "REQ-Z"}),
+        ("DES", "design", "設計", {"downstream": ["API"]}),
+        ("API", "interface", "連携", {"downstream": 42}),
+    ):
+        item711 = {"id": id711, "type": type711, "title": title711, "links": links711}
+        if id711 == "SPEC":
+            item711["error_codes"] = ["E1"]
+        (source711 / f"{id711}.yaml").write_text(json.dumps(item711, ensure_ascii=False),
+                                                  encoding="utf-8")
+
+    r711 = run(VAL / "impact.py", specs711, "SPEC")
+    check("711 item candidates use ID-ordered shortest paths through FLOW and STATE",
+          r711.returncode == 0 and r711.stdout.splitlines() == [
+              "target: SPEC 起点",
+              "impact candidates (review required):",
+              "upstream:",
+              "  direct:",
+              "    REQ-A [requirement] 要件A (1 hop, via SPEC -> REQ-A)",
+              "    REQ-Z [requirement] 要件Z (1 hop, via SPEC -> REQ-Z)",
+              "  indirect:",
+              "    GOAL [goal] 目標 (2 hops, via SPEC -> REQ-A -> GOAL)",
+              "downstream:",
+              "  direct:",
+              "    FLOW [flow] フロー (1 hop, via SPEC -> FLOW)",
+              "    STATE [state] 状態 (1 hop, via SPEC -> STATE)",
+              "  indirect:",
+              "    DES [design] 設計 (2 hops, via SPEC -> STATE -> DES)",
+              "    TEST [test] 試験 (2 hops, via SPEC -> FLOW -> TEST)",
+              "    API [interface] 連携 (3 hops, via SPEC -> STATE -> DES -> API)",
+          ], r711.stderr)
+
+    r711 = run(VAL / "impact.py", specs711, "--registry", "errors", "E1")
+    check("711 registry impact retains link order for equal paths and the existing format",
+          r711.returncode == 0 and r711.stdout.splitlines() == [
+              "registry: errors E1",
+              "direct references (via error_codes):",
+              "  SPEC 起点 (via error_codes)",
+              "downstream (transitive):",
+              "  FLOW フロー (via SPEC links.downstream, 1 hops)",
+              "  STATE 状態 (via SPEC links.downstream, 1 hops)",
+              "  DES 設計 (via SPEC -> STATE links.downstream, 2 hops)",
+              "  TEST 試験 (via SPEC -> STATE links.downstream, 2 hops)",
+              "  API 連携 (via SPEC -> STATE -> DES links.downstream, 3 hops)",
+          ], r711.stderr)
 
 
 failed = [n for n, ok, _ in results if not ok]

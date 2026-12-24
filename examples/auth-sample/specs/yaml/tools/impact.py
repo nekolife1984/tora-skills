@@ -70,19 +70,6 @@ def collect_items(source: pathlib.Path):
     return items
 
 
-def walk(items, start, relation):
-    pending = [start]
-    visited = set()
-    while pending:
-        item_id = pending.pop()
-        links = items.get(item_id, {}).get("links") or {}
-        for target in links.get(relation) or []:
-            if target not in visited and target in items:
-                visited.add(target)
-                pending.append(target)
-    return sorted(visited)
-
-
 def is_registry_scalar(value):
     if isinstance(value, str):
         return bool(value)
@@ -117,16 +104,18 @@ def require_registry_key(path, section, key_field, key):
         raise ValueError(f"{path}: registry key {key!r} not found")
 
 
-def downstream_paths(items, direct):
+def shortest_paths(items, direct, relation, *, sort_neighbors=False):
     # Seed all direct references at distance zero so the first visit is shortest.
     parents = dict.fromkeys(direct)
     pending = deque(direct)
     while pending:
         item_id = pending.popleft()
         links = items[item_id].get("links")
-        targets = links.get("downstream") if isinstance(links, dict) else None
+        targets = links.get(relation) if isinstance(links, dict) else None
         if not isinstance(targets, list):
             continue
+        if sort_neighbors:
+            targets = sorted(target for target in targets if isinstance(target, str))
         for target in targets:
             if isinstance(target, Hashable) and target in items and target not in parents:
                 parents[target] = item_id
@@ -142,6 +131,23 @@ def downstream_paths(items, direct):
             parent = parents[parent]
         paths.append(path[::-1])
     return sorted(paths, key=lambda path: (len(path), path[-1]))
+
+
+def print_item_candidates(items, target, relation):
+    paths = shortest_paths(items, [target], relation, sort_neighbors=True)
+    print(f"{relation}:")
+    for label, direct in (("direct", True), ("indirect", False)):
+        print(f"  {label}:")
+        group = [path for path in paths if (len(path) == 2) == direct]
+        if not group:
+            print("    (none)")
+        for path in group:
+            item_id = path[-1]
+            item = items[item_id]
+            hops = len(path) - 1
+            unit = "hop" if hops == 1 else "hops"
+            print(f"    {item_id} [{item.get('type', '?')}] {item.get('title', '')}"
+                  f" ({hops} {unit}, via {' -> '.join(path)})")
 
 
 def registry_impact(source, name, key):
@@ -164,7 +170,7 @@ def registry_impact(source, name, key):
         if isinstance(refs, list) and any(is_registry_scalar(ref) and str(ref) == key for ref in refs):
             direct.append(item_id)
     direct.sort()
-    paths = downstream_paths(items, direct)
+    paths = shortest_paths(items, direct, "downstream")
 
     print(f"registry: {name} {key}")
     print(f"direct references (via {reference_field}):")
@@ -213,8 +219,9 @@ def main() -> None:
         sys.exit(1)
 
     print(f"target: {target} {items[target].get('title')}")
-    print("upstream (transitive):", ", ".join(walk(items, target, "upstream")) or "(none)")
-    print("downstream (transitive):", ", ".join(walk(items, target, "downstream")) or "(none)")
+    print("impact candidates (review required):")
+    print_item_candidates(items, target, "upstream")
+    print_item_candidates(items, target, "downstream")
 
 
 if __name__ == "__main__":
