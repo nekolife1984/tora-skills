@@ -389,6 +389,26 @@ class WorkflowTest(ProjectTest):
                       screen)
         self.assertIn("ただし、聞き取りでPoC先行を断られた場合、または文章で仕様を固めるよう指定された場合は、その目的と同じ目的で画面サンプルを再提案しません。別の目的や無関係な新しい変更では改めて提案できます。", screen)
 
+    def test_implementation_interview_guidance(self):
+        interview = (SKILL / "references/interview.md").read_text()
+        guidance = interview.split("## 実装とテストの取り決め")[1].split("## パックの選択")[0]
+        before, coding, environment, testing, errors = guidance.split("\n- ")
+        for section, terms in (
+            (before, ("AGENTS.md", "pyproject.toml", "設定ファイル", "先に読む", "聞き直さない",
+                      "関係する範囲", "決まっていないことだけ", "まとめて確認")),
+            (coding, ("コーディング規約", "docstring", "型ヒント", "命名", "コメントの言語")),
+            (environment, ("言語と実行環境", "言語の版", "対応OS", "動かす場所")),
+            (testing, ("テストの方針", "枠組み", "主要な流れ", "条件ごと", "境界値", "異常系",
+                       "画面操作", "自動化", "手動", "実行方法", "CI", "テストデータ", "実データ",
+                       "作成したデータ", "個人情報を含めない")),
+            (errors, ("エラー処理とログ", "利用者", "メッセージ", "再試行", "ログの置き場所",
+                      "残す内容", "個人情報を含めない")),
+        ):
+            for term in terms:
+                self.assertIn(term, section)
+        self.assertRegex(guidance, r"コーディング規約.*方針（POL）")
+        self.assertRegex(guidance, r"言語・実行環境.*テストの枠組み.*決定記録（DEC）")
+
     def test_autonomous_mode_and_roles_guidance(self):
         entry = (SKILL / "SKILL.md").read_text()
         roles = entry.split("## 役割")[1].split("## 自律モード")[0]
