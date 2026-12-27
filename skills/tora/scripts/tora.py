@@ -12,6 +12,7 @@ import yaml
 from tora_lib.actions import action, intake_records, semantic_material
 from tora_lib.approval import save_snapshot
 from tora_lib.build import build
+from tora_lib.definitions import enabled_packs
 from tora_lib.project import CLI_VERSION, Project
 from tora_lib.revision import specification
 from tora_lib.workflow import completion_problem, load_changes, make_completion, workflow
@@ -494,6 +495,14 @@ def show_intake(summary):
                   "関係する項目", "、".join(judgment.get("items", [])) or "なし")
 
 
+def print_pack_contents(packs, names):
+    for group, labels, heading in (("items", "item_labels", "項目"),
+                                   ("registries", "registry_labels", "登録簿")):
+        entries = [f"{packs[name][labels][kind]}（{kind}）"
+                   for name in names for kind in packs[name][group]]
+        print(f"　{heading} {'、'.join(entries) or 'なし'}")
+
+
 def human(result):
     if "help" in result:
         print(result["help"], end="")
@@ -501,16 +510,19 @@ def human(result):
     if "message" in result:
         print(result["message"])
     if "available" in result:
-        for name, pack in result["available"].items():
+        available = result["available"]
+        for name, pack in available.items():
             status = "有効" if name in result["packs"] else "未有効"
             dependencies = "、".join(pack["depends_on"]) or "なし"
             print(f"{name}　{pack['label']}　{status}　依存先 {dependencies}")
             print(f"　{pack['description']}")
-            items = "、".join(f"{pack['item_labels'][kind]}（{kind}）" for kind in pack["items"]) or "なし"
-            registries = "、".join(f"{pack['registry_labels'][kind]}（{kind}）"
-                                    for kind in pack["registries"]) or "なし"
-            print(f"　項目 {items}")
-            print(f"　登録簿 {registries}")
+            print_pack_contents(available, [name])
+            if pack["depends_on"]:
+                # 常に有効な核は独立して表示し、選んだパックとその依存先をまとめる。
+                names = [key for key in enabled_packs(available, [name]) if key != "core"]
+                labels = "、".join(available[key]["label"] for key in names)
+                print(f"　依存込みで書けるもの（{labels}）")
+                print_pack_contents(available, names)
     for key, label in (("errors", "エラー"), ("warnings", "警告")):
         for issue in result[key]:
             print(f"{label}　{issue['target']}　{issue['message']}")

@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -99,12 +100,35 @@ class PackTest(ProjectTest):
         self.assertEqual(available["screen"]["registry_labels"]["design"], "デザイン登録簿")
         self.assertIn("画面・フロー・状態遷移", available["screen"]["description"])
         self.assertEqual(available["screen"]["depends_on"], ["data"])
+        self.assertEqual(available["screen"]["items"], ["SCR", "FLOW", "STATE"])
+        self.assertEqual(available["screen"]["registries"], ["design"])
         human = self.run_cli("pack", "list", human=True)
         for term in ("core　核　有効", "要件（REQ）", "用語集（glossary）",
                      "画面・フロー・状態遷移とデザイン登録簿を書ける",
                      "screen　画面　未有効　依存先 data", "デザイン登録簿（design）",
                      "design　設計　未有効　依存先 なし", "登録簿 なし"):
             self.assertIn(term, human)
+
+    def test_pack_list_with_dependencies(self):
+        self.run_cli("init", "--packs", "design")
+        available = self.run_cli("pack", "list")["available"]
+        human = self.run_cli("pack", "list", human=True)
+        for name, pack in available.items():
+            with self.subTest(pack=name):
+                section = human.split(f"{name}　{pack['label']}　", 1)[1]
+                lines = re.split(r"\n(?=[^　])", section, maxsplit=1)[0].splitlines()[1:]
+                self.assertEqual(len(lines), 6 if pack["depends_on"] else 3)
+                if not pack["depends_on"]:
+                    continue
+                names = [key for key in available if key in DEPENDENCIES[name]]
+                labels = "、".join(available[key]["label"] for key in names)
+                self.assertEqual(lines[3], f"　依存込みで書けるもの（{labels}）")
+                for line, group, label_key, heading in (
+                        (lines[4], "items", "item_labels", "項目"),
+                        (lines[5], "registries", "registry_labels", "登録簿")):
+                    expected = [f"{available[key][label_key][kind]}（{kind}）"
+                                for key in names for kind in available[key][group]]
+                    self.assertEqual(line, f"　{heading} {'、'.join(expected)}")
 
     def test_description_change_keeps_existing_project_valid(self):
         self.run_cli("init", "--packs", "design")
