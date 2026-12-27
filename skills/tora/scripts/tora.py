@@ -126,7 +126,7 @@ review_policy は personal（個人）、limited（限定）、public（公開�
 未設定の既存プロジェクトの承認を保つため、未設定の間は目的を計算に含めません。
 specs/tora.yaml の review_limit はレビューの連続回数の上限です（既定 2、詳細は help status）。
 intake_exclude は原典の除外パスの一覧です（既定 []、詳細は help import）。この2項目は仕様リビジョンに含めません。""",
-    "pack": PACKS + "\navailable は各パックの構成と依存先を示します。",
+    "pack": PACKS + "\navailable は各パックの説明、構成（項目・登録簿の日本語名を含む）と依存先を示します。",
     "validate": VALIDATION,
     "status": STATE + "\n" + REVIEW + "\n" + REVIEW_LIMIT,
     "next": STATE + "\n" + REVIEW_LIMIT,
@@ -193,7 +193,7 @@ test は --acceptance と --input も必要です。実行時に確認した対�
 入力を元に戻した場合も一致する結果を再利用できます。該当する結果がなければ再実行してください。""",
     "semantic": RESULT + """
 対象と上流の各 SPEC-ID/規則ID を --target に1件ずつ指定します。SPEC がない場合は変更IDで proposal を判定します。
-判定者は実装レビューの author と別の人にします。pass は充足、partial は部分的、fail は未充足、unknown は不明です。
+判定者は実装レビューの author と別の担当者にします。pass は充足、partial は部分的、fail は未充足、unknown は不明です。
 例外の topic に受入条件、reason に未達内容、impact に影響、actor に受入者を記録してください。
 exception には revision、implementation、expires（YYYY-MM-DD）も必要です。""",
     "complete": f"""status または next の completion_template は確認用です。--actor と --evidence が必要です。
@@ -247,7 +247,7 @@ def parsers():
             mode = parser.add_mutually_exclusive_group()
             mode.add_argument("--present", action="store_true", help="候補一覧を提示した記録を追記")
             mode.add_argument("--confirm", action="store_true", help="人による粒度確認を追記")
-            parser.add_argument("--actor", help="提示者または確認者")
+            parser.add_argument("--actor", help="--present は候補の提示者、--confirm は粒度を確認した人")
             parser.add_argument("--evidence", help="提示または確認の根拠")
             parser.add_argument("--at", help="タイムゾーン付き確認日時。省略時は実行日時")
         if name == "request":
@@ -255,7 +255,7 @@ def parsers():
         if name in ("approve", "withdraw"):
             parser.add_argument("--request-id", help="人が確認した依頼ID")
         if name == "withdraw":
-            parser.add_argument("--actor", help="取り下げを決めた人")
+            parser.add_argument("--actor", help="取り下げを決めた依頼者または承認者")
             parser.add_argument("--reason", help="取り下げの理由")
             parser.add_argument("--at", help="タイムゾーン付き取り下げ日時。省略時は実行日時")
         if name == "check":
@@ -268,7 +268,7 @@ def parsers():
             parser.add_argument("--move", nargs=6, action="append",
                                 metavar=("種類", "ID", "旧パス", "旧アンカー", "新パス", "新アンカー"),
                                 help="編集後に記録する束縛の移動。複数指定可")
-            parser.add_argument("--actor", help="束縛の移動を認めた人")
+            parser.add_argument("--actor", help="--move で指定した束縛の移動を認めた人")
             parser.add_argument("--reason", help="束縛の移動を認めた理由")
         if name in ("record-test", "semantic"):
             parser.add_argument("--target", help="TEST ID または受入条件")
@@ -282,14 +282,16 @@ def parsers():
             parser.add_argument("--exclude", action="append", help="TEST-ID=除外理由")
             parser.add_argument("--input", help="実行時に確認した対象TESTの入力版")
             parser.add_argument("--acceptance", choices=["pass", "fail", "unknown"], help="受入判定")
-        if name in ("approve", "record-test", "semantic"):
-            parser.add_argument("--actor", help="承認者、実行者または判定者")
+            parser.add_argument("--actor", help="--plan は網羅性と除外理由の確認者、結果記録はテストの実行者")
+        if name == "semantic":
+            parser.add_argument("--actor", help="実装者と別に意味的チェックを行った判定者")
         if name in ("record-test", "semantic"):
             parser.add_argument("--evidence", help="確認の根拠")
         if name == "approve":
+            parser.add_argument("--actor", help="差分と詳細を確認して正式承認した人（承認者）")
             parser.add_argument("--at", help="タイムゾーン付き承認日時。省略時は実行日時")
         if name == "complete":
-            parser.add_argument("--actor", metavar="完了者", help="完了を確認した人")
+            parser.add_argument("--actor", metavar="完了者", help="検証の証拠を確認して完了記録を残す担当者")
             parser.add_argument("--evidence", metavar="証拠", help="完了確認の証拠")
             parser.add_argument("--at", metavar="日時", help="タイムゾーン付きISO 8601日時。省略時は実行日時")
         if name == "help":
@@ -404,7 +406,14 @@ def pack_command(project, args, result):
         result["message"] = "パックを有効化しました。validate で再検証してください。"
     else:
         raise ValueError("pack list または pack enable <名前> を指定してください。")
-    result.update(packs=project.enabled, available=project.packs)
+    available = {}
+    for name, pack in project.packs.items():
+        available[name] = {**pack,
+                           "item_labels": {kind: project.definitions["items"][kind]["label"]
+                                           for kind in pack["items"]},
+                           "registry_labels": {kind: project.definitions["registries"][kind]["label"]
+                                               for kind in pack["registries"]}}
+    result.update(packs=project.enabled, available=available)
     return 0
 
 
@@ -496,7 +505,12 @@ def human(result):
             status = "有効" if name in result["packs"] else "未有効"
             dependencies = "、".join(pack["depends_on"]) or "なし"
             print(f"{name}　{pack['label']}　{status}　依存先 {dependencies}")
-            print("　" + "、".join(pack["items"] + pack["registries"]))
+            print(f"　{pack['description']}")
+            items = "、".join(f"{pack['item_labels'][kind]}（{kind}）" for kind in pack["items"]) or "なし"
+            registries = "、".join(f"{pack['registry_labels'][kind]}（{kind}）"
+                                    for kind in pack["registries"]) or "なし"
+            print(f"　項目 {items}")
+            print(f"　登録簿 {registries}")
     for key, label in (("errors", "エラー"), ("warnings", "警告")):
         for issue in result[key]:
             print(f"{label}　{issue['target']}　{issue['message']}")
@@ -584,8 +598,10 @@ def human(result):
         summary = ["判定対象", record["target"], "結果", record["result"]]
         if "acceptance" in record:
             labels = {"pass": "合格", "fail": "不合格", "unknown": "不明"}
-            summary.extend(["受入判定", labels[record["acceptance"]]])
-        print(*summary, "判定者", record["actor"])
+            summary.extend(["受入判定", labels[record["acceptance"]], "実行者"])
+        else:
+            summary.append("判定者")
+        print(*summary, record["actor"])
     if "material" in result and not record:
         print("判定材料")
         print(yaml.safe_dump(result["material"], allow_unicode=True, sort_keys=False), end="")

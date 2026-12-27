@@ -227,18 +227,19 @@ class WorkflowTest(ProjectTest):
             "init": ("--packs", "--purpose", "失効", "review_policy", "review_limit", "intake_exclude", "核のみ"),
             "pack": ("screen", "核のみ", "後から追加", "合意してから有効化"),
             "next": ("review_limit", "review_continue", "implementation_review"),
-            "import": ("intake_exclude", "粒度確認", "specs/markdown/"),
+            "import": ("intake_exclude", "粒度確認", "specs/markdown/", "--present は候補の提示者、--confirm は粒度を確認した人"),
             "build": ("specs/markdown/items/", "確認ダイジェスト", "未承認のみ"),
             "request": ("承認対象と影響範囲",),
             "status": ("仕様リビジョン", "実装の版", "impact_basis", "impact_candidates", "completion_template",
                        "スキルルート（SKILL.md のあるディレクトリ）からの相対パス", "対象IDが未定"),
             "validate": ("未リリース", "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
                          "許可されていないチャンクを除去したPNGを再登録"),
-            "check": ("Implements:", "Verifies:", "対象外"),
-            "record-test": ("test_inputs", "--acceptance"),
-            "semantic": ("SPEC-ID/規則ID", "別の人"),
-            "complete": ("completion_template", "completion_digest"),
-            "withdraw": ("--request-id", "--actor", "--reason", "取り下げ"),
+            "check": ("Implements:", "Verifies:", "対象外", "--move で指定した束縛の移動を認めた人"),
+            "approve": ("差分と詳細を確認して正式承認した人（承認者）",),
+            "record-test": ("test_inputs", "--acceptance", "--plan は網羅性と除外理由の確認者、結果記録はテストの実行者"),
+            "semantic": ("SPEC-ID/規則ID", "別の担当者", "実装者と別に意味的チェックを行った判定者"),
+            "complete": ("completion_template", "completion_digest", "検証の証拠を確認して完了記録を残す担当者"),
+            "withdraw": ("--request-id", "--actor", "--reason", "取り下げを決めた依頼者または承認者"),
         }
         for cmd in ("init", "pack", "import", "status", "next", "validate", "complete", "build", "context", "impact", "help",
                     "request", "approve", "withdraw", "check", "record-test", "semantic"):
@@ -262,10 +263,23 @@ class WorkflowTest(ProjectTest):
     def test_pack_selection_guidance(self):
         root = Path(__file__).resolve().parents[1] / "skills/tora"
         interview = (root / "references/interview.md").read_text()
-        for term in ("## パックの選択", "画面", "データベース", "非機能要件の記録", "ジョブ、配備、運用手順",
+        for term in ("## パックの選択", "画面", "データベース", "性能・可用性などの条件", "定期実行や配備手順",
                      "提案し、合意してから有効化", "核のみで足りる", "後から追加",
-                     "依存先のパックは自動で有効化", "追加のみで外せない", "核のみで進めることにした"):
+                     "依存先のパックは自動で有効化", "追加のみで外せない", "核のみで進めることにした",
+                     "| 核（`core`） | 要件・仕様・テスト・決定記録・方針、用語集・パラメータ |",
+                     "| 画面（`screen`） | 画面・フロー・状態遷移、デザイン登録簿 |",
+                     "データと運用も一緒に有効になる",
+                     "| データ（`data`） | インターフェース・論理データ・物理データ・権限、エラー登録簿 |",
+                     "運用も一緒に有効になる",
+                     "| 運用（`operations`） | ジョブ・配備・運用、外部システム・ログ・指標・カレンダー・通知の各登録簿 |",
+                     "要らない場合", "`pack list` でも各パックの説明と構成を確認できる",
+                     "質問ツールでパックを選ばせる際は、各パックの説明",
+                     "依存で一緒に有効化される範囲）を選択肢の説明に含める"):
             self.assertIn(term, interview)
+        self.assertIn(
+            "| 設計（`design`） | 設計・詳細設計・非機能要件 | 作り方の判断や性能・可用性などの条件を記録する場合 | "
+            "設計・詳細設計・非機能要件のいずれも記録しない場合 | なし |",
+            interview.splitlines())
         for path in ("SKILL.md", "references/authoring.md"):
             self.assertIn("合意してから", (root / path).read_text())
 
@@ -306,11 +320,170 @@ class WorkflowTest(ProjectTest):
                      "確認せずに進めない", "## 運用設定", "既定値（2回、除外なし）でよい"):
             self.assertIn(term, interview)
         verification = (root / "references/verification.md").read_text()
-        self.assertIn("依頼者（承認者）に示して確認", verification)
+        self.assertIn("依頼者または承認者に示して確認", verification)
         self.assertIn("自分で受け入れを決めない", verification)
         review = (root / "references/review.md").read_text()
         self.assertIn("自分で継続を決めない", review)
         self.assertIn("確認なしに取り下げない", review)
+
+    def test_autonomous_mode_and_roles_guidance(self):
+        entry = (SKILL / "SKILL.md").read_text()
+        roles = entry.split("## 役割")[1].split("## 自律モード")[0]
+        for term in ("| 依頼者 | 変更を依頼し、正式承認を行い、依頼者による確認が必要な条件について実装後の受入確認を行う人",
+                     "| 承認者 |", "| 仕様作成者 |", "| レビュー担当 |", "| 実装者 |", "| 確認者 |",
+                     "| 実行者 | テストを実行し、実行結果と受入判定を記録する担当者（`test.actor`）",
+                     "| 判定者 | 実装者と別に、受入条件ごとの意味的チェックを行う担当者（`semantic.actor`）",
+                     "| 完了者 | 検証の証拠を確認して `complete` を実行する担当者"):
+            self.assertIn(term, roles)
+        for term in ("依頼者が「自律モードで進めてください」と明示した場合に限り",
+                     "「あとはお任せ」だけでは自律モードに入らず", "何を委任するのかを依頼者に確認",
+                     "追加指定がないという回答だけで委任を推定しない",
+                     "委任範囲と理由、委任を受けて決めたこと", "決定記録（DEC）", "`delegation` に委任範囲を書く",
+                     "自律モードでも正式承認は依頼者が行い、受入確認は依頼者による確認が必要な条件に限って依頼者が行う",
+                     "依頼者の確認自体が不要な場合は結果の報告だけを行い、依頼者の返信を待たない",
+                     "AIは承認を捏造せず",
+                     "自律モードでも、要件に影響する問題、個人情報、認証情報、金銭、法規制、外部送信、公開、本番、不可逆操作では止まり"):
+            self.assertIn(term, entry)
+        interview = (SKILL / "references/interview.md").read_text()
+        for term in ("追加指定がないという回答だけで委任を推定しない", "依頼者の明示宣言を待つ",
+                     "委任を受けて決めたことは、判断した担当者、内容、理由を `decision` に残す"):
+            self.assertIn(term, interview)
+
+    def test_decision_preview_guidance(self):
+        interview = (SKILL / "references/interview.md").read_text()
+        preview = interview.split("## 途中で判断を求めることがある場面")[1].split("## 質問の出し方")[0]
+        self.assertIn("対象ID、判断材料、選択肢ごとの帰結、推奨と理由を一度に示す", preview)
+        for scene, material, proceed, alternative in (
+                ("影響候補の取捨", "含めると何が変わるか", "提示後は新しい変更単位に引き継ぐ", "見送るなら理由を記録"),
+                ("レビュー継続判断", "残る必須指摘", "修正・再レビューに進む", "保留するなら判断を待つ"),
+                ("取り下げ", "最新の依頼ID", "競合の待機を解除", "続けるなら現在の工程に戻る"),
+                ("意味的チェック例外の受入", "未達・未確認の範囲", "期限付きの例外を記録", "追加確認の後に再判定"),
+                ("回帰TEST除外", "変更範囲にも実装記録の `tests` にも含まれない、回帰の中核を担う下流TESTのID", "実行するなら回帰に加える", "除外するなら判断と理由"),
+                ("境界の見直し", "範囲外のファイル", "編集前に境界を記録し直す", "範囲内で実装案を見直す"),
+                ("束縛の移動", "移動元と移動先", "編集後に対応と判断を記録", "元の束縛を保つ"),
+                ("取り込み時の原典の食い違い", "文書とコードの該当箇所", "文書かコードを正とし", "項目化を止める"),
+                ("取り込み時の粒度確認", "全原典のREQ候補", "粒度確認を記録して項目化", "修正した候補を再提示")):
+            with self.subTest(scene=scene):
+                row = next(line for line in preview.splitlines() if line.startswith(f"| [{scene}]"))
+                _, _, evidence, first, second, _ = row.split("|")
+                self.assertIn(material, evidence)
+                self.assertIn(proceed, first)
+                self.assertIn(alternative, second)
+        authoring = (SKILL / "references/authoring.md").read_text()
+        self.assertIn("候補ごとにID、変更との関係、含めると何が変わるか、見送る場合の影響", authoring)
+        verification = (SKILL / "references/verification.md").read_text()
+        for line in ("変更範囲にも実装記録の `tests` にも含まれない下流のTESTは回帰として実行するか、影響を確認して除外理由を記録する。",
+                     "変更対象のTESTと実装で指定したTESTは除外できない。",
+                     "変更範囲にも実装記録の `tests` にも含まれない下流TESTのうち、回帰の中核を担うTESTを除外する場合は、"
+                     "除外する範囲と影響を依頼者または承認者に示して確認し、判断を `test_plan` の除外理由と変更記録の `decision` に残す。"):
+            self.assertIn(line, verification.splitlines())
+
+    def test_workflow_overview_guidance(self):
+        flow = ("聞き取り → 仕様作成 → 仕様レビュー → 正式承認 → 実装 → テスト（自動・手動） → "
+                "実装レビュー・意味的チェック → 完了")
+        entry = (SKILL / "SKILL.md").read_text().split("## 目的")[0]
+        self.assertIn(flow, entry)
+        self.assertIn("依頼者の主な出番は正式承認と実装後の受入確認", entry)
+        self.assertIn("作成過程を見ていない独立したサブエージェント", entry)
+        self.assertIn("依頼者を既定の担当にしない", entry)
+        self.assertIn("実装レビューと意味的チェックも、実装過程を見ていない独立したサブエージェントが既定の担当", entry)
+        self.assertIn("質問・選択肢提示ツールがあればそれを使い", entry)
+        self.assertIn("各案で何が変わるかと推奨を示して自由記述も受け付ける", entry)
+        self.assertIn("番号付き選択肢", entry)
+        interview = (SKILL / "references/interview.md").read_text().split("## プロジェクトの目的")[0]
+        for term in (flow, "聞き取りの最初に", "各段階で依頼者に必要な行動", "未決事項は依頼者に判断を求める",
+                     "依頼IDを指定して承認、修正点の指摘、保留、取り下げ", "受入確認の資料を示して", "検証結果と完了記録を依頼者に報告",
+                     "作成過程を見ていない独立したサブエージェント", "依頼者は既定の担当にしない",
+                     "自動化できない、または未実施の必須TESTは手動テストとして、担当、試す操作、期待する結果を事前に示し",
+                     "実装過程を見ていない独立したサブエージェントが実装レビューと意味的チェックを行い",
+                     "別のセッションやエージェントにレビューと意味的チェックを依頼",
+                     "質問・選択肢提示ツールがあればそれを使う", "各案で何が変わるかと推奨を示し",
+                     "自由記述も受け付ける", "本文で番号付き選択肢を示す"):
+            self.assertIn(term, interview)
+
+    def test_review_request_guidance(self):
+        review = (SKILL / "references/review.md").read_text()
+        for term in ("作成過程を見ていない独立したサブエージェントが生成物を確認", "必須指摘と判断根拠を記録",
+                     "正式承認は仕様レビューの後に", "承認は人間だけが行う",
+                     "仕様レビューの既定担当は作成過程を見ていない独立したサブエージェント",
+                     "実装レビューの既定担当は実装過程を見ていない独立したサブエージェント",
+                     "サブエージェントを使えない環境では、別のセッションやエージェントに依頼",
+                     "依頼者は既定の担当にしない",
+                     "レビューを依頼者に丸投げしない", "依頼者は既定の担当ではないが",
+                     "誰が担当できるか、読む資料、確認する観点、指摘の返し方、確認後の次の操作を一度に示す",
+                     "確認ダイジェストと対象・上流の詳細へのリンク", "想定する操作と結果",
+                     "指摘は項目IDと具体的な問題を添えて", "指摘がないときも、確認した資料と確認結果を返してもらう",
+                     "解消したら `request` で承認依頼を提示",
+                     "`reviewer` は独立してレビューを実施した担当者とする"):
+            self.assertIn(term, review)
+        approval = review.split("## 仕様リビジョンと承認")[1].split("## 提示済みの変更の取り下げ")[0]
+        for term in ("承認依頼の提示時に", "実装後は実装過程を見ていない独立したサブエージェント", "独立確認を行うと予告",
+                     "受入確認で見てもらう条件、必要な操作、想定される所要時間",
+                     "実際の依頼先に合わせて予告"):
+            self.assertIn(term, approval)
+
+        request = approval.split("次の定型")[1].split("依頼IDが欠けている場合")[0]
+        instructions, template = request.strip().rsplit("\n\n", 1)
+        self.assertNotIn(">", instructions)
+        self.assertIn("〈受入確認の案内〉には、依頼者に必要な確認に応じて次の3案から1つだけ選んで差し込む。", instructions)
+        for line in ("- 操作をお願いする場合は「受入確認では〈条件IDと確認内容〉について〈操作〉をお願いします（所要時間の目安は〈時間〉）。」"
+                     "資料で確認する条件もある場合は、同じ案内に「資料で確認する条件については、〈条件ID〉ごとに、"
+                     "〈確認資料〉の〈確認箇所〉で実際に確認した状態も返信してください。」を続け、所要時間には両方の確認にかかる時間を含める。",
+                     "- 資料の確認だけの場合は「受入確認では〈条件ID〉ごとに、〈確認資料〉の〈確認箇所〉で実際に確認した状態を返信してください（所要時間の目安は〈時間〉）。」",
+                     "- 依頼者の確認自体が不要で結果の報告だけの場合は「実装後は結果をご報告します。受入確認の操作や返信は不要です。」"):
+            self.assertIn(line, instructions.splitlines())
+        self.assertEqual([line for line in template.splitlines() if "受入確認" in line], ["> 〈受入確認の案内〉"])
+        self.assertNotIn("置き換え", template)
+        for line in ("> 依頼ID「〈最新の依頼ID〉」の差分（〈差分へのリンク〉）と詳細（〈詳細へのリンク〉）を確認してください。",
+                     "> 実装後は〈実際の担当〉が実装レビューと意味的チェックを行います。",
+                     "> 依頼が1件でも、返信には依頼IDを含めてください。",
+                     "> 複数の依頼がある場合は依頼ごとに回答してください。",
+                     "> - 承認「〈依頼ID〉の差分と詳細を確認し、承認します」 → 競合の待機がなければ承認を記録し、実装前の境界確認に進みます。競合の待機がある場合は、解消後に工程と依頼IDを再確認してから承認を記録します。",
+                     "> - 修正点「〈依頼ID〉の〈項目ID〉を〈修正内容〉に直してください」 → 対象内の修正は修正して再レビューし、新しい依頼IDで差分と詳細を再提示します。",
+                     "> 対象の追加・除外や区分の変更を希望された場合は、元の依頼を取り下げて対象を差し替えるか、当初の範囲で進めるかを依頼者に確認します。",
+                     "> 差し替える場合は、対象から除外する変更ごとに、正本に残すか編集前の状態に戻すかを依頼者に確認します。",
+                     "> 元の依頼を取り下げる判断と理由を記録し、確認した内容を正本に反映してから、新しい変更単位で差分と詳細を新しい依頼IDで提示します。",
+                     "> - 保留「〈依頼ID〉は保留します。〈確認したい点〉を教えてください」 → 承認は記録せず、AIが確認したい点に回答したうえで、依頼者に改めて判断を求めます。",
+                     "> - 取り下げ「〈依頼ID〉を取り下げます（理由は〈理由〉です）」 → 取り下げを記録して変更を閉じ、競合の待機を解除します。"):
+            self.assertIn(line, template.splitlines())
+        self.assertIn("`approve` と `withdraw` には確認した依頼IDを `--request-id` で渡す", approval)
+        for line in ("対象を差し替えるとき、`withdraw` は正本を元に戻さないため、取り下げ直後の正本を基準にすると引き継いだ変更が差分に出ない。",
+                     "変更を引き継ぐ場合は、元の編集前の全体版、または元の変更単位の基準版から、差し替え後の全対象について追加対象のIDがなく、更新・削除対象のIDがある保存済みの版を選び、新しい変更単位の `base_revision` に指定する。",
+                     "元の基準版が変更単位の版で、別の既存項目を更新・削除対象に加えるためにそのIDが基準版にない場合は、元の編集前の全体版で全対象の区分と引き継ぐ変更を確認する。",
+                     "全体版は、編集前の `build` が出力した `project_revision` の値で特定し、保存先は `specs/.tora/revisions/<版>.json` である。",
+                     "元の基準が `empty` で、差し替え後の対象がすべて追加対象の場合は、`empty` を新しい変更単位の `base_revision` に引き継ぐ。",
+                     "適合する保存済みの版がなく、`empty` も引き継げない場合は、提示を止め、対象を分けるか当初の範囲で進めるかを依頼者に相談する。",
+                     "提示前に、引き継ぐ変更が差分に含まれていることを確認する。"):
+            self.assertIn(line, approval.splitlines())
+
+    def test_acceptance_evidence_guidance(self):
+        verification = (SKILL / "references/verification.md").read_text()
+        overview = verification.split("## テストの対応付けと記録")[0]
+        for term in ("| 受入確認 | 依頼者 |", "| 受入判定 | テストの実行者 |", "`record-test --acceptance`",
+                     "| 意味的チェック | 判定者 |", "実装者とは別の担当者", "実装過程を見ていない独立したサブエージェント",
+                     "依頼者による確認が必要な範囲に絞る", "条件ID、実行手順、期待する結果、所要時間の目安",
+                     "2文字と表示されました」 → 判定者が確認できた範囲を証拠に加えて判定",
+                     "一致（資料だけで確認）「SPEC-COUNT-001/R2について、画面イメージの入力欄の下に"
+                     "『最大100文字』と表示されていることを確認しました」 → 判定者が確認できた範囲を証拠に加えて判定",
+                     "1文字と表示されました」 → 再現手順を記録し、修正後に再テストと再判定",
+                     "結果を確認できませんでした」 → 未確認の操作と理由を記録",
+                     "依頼者を実行者としてAIが報告に基づく実行結果と受入判定を記録"):
+            self.assertIn(term, overview)
+        for term in ("実装レビューと意味的チェックの既定担当は、実装過程を見ていない独立したサブエージェント",
+                     "サブエージェントを使えない環境では、別のセッションやエージェントに依頼",
+                     "依頼者を既定の担当にしない",
+                     "AIは受入確認の資料を準備", "受入条件ごとに仕様、実装箇所、テスト結果（自動・手動）、未確認範囲を対応付ける",
+                     "実行手順と期待する結果は原則として必ず添える",
+                     "操作を伴わず、提示済みの資料だけで確認できる条件に限り、実行手順を省略できる",
+                     "条件IDごとに試した操作と観察した結果",
+                     "自動テストの成功と人による個別確認を区別", "意味的チェックの判定根拠は条件ごとに `evidence` に残す",
+                     "実際に確認できた範囲だけを記録", "一括した肯定回答を全条件の合格証拠にしない",
+                     "対象の条件と未確認の操作に絞って確認し直す",
+                     "確認後は判定者が意味的チェックの結果を記録し、未確認の範囲があれば追加確認を求める",
+                     "変更IDと承認済みの提案本文を条件として示す", "TESTなしと明記",
+                     "自動化の対象外または未実施の必須TESTは、手動テストの担当、試す操作、期待する結果、実施結果を示し",
+                     "未実施のまま合格として記録しない"):
+            self.assertIn(term, verification)
 
     def test_unresolved_recorded_when_asked_guidance(self):
         root = Path(__file__).resolve().parents[1] / "skills/tora"
@@ -2311,8 +2484,8 @@ class WorkflowTest(ProjectTest):
         self.map_tests()
         for acceptance, label in (("pass", "合格"), ("fail", "不合格"), ("unknown", "不明")):
             with self.subTest(acceptance=acceptance):
-                output = self.outcome(state, TEST, acceptance=acceptance, human=True)
-                self.assertIn(f"判定対象 {TEST} 結果 pass 受入判定 {label} 判定者 判定者", output.splitlines())
+                output = self.outcome(state, TEST, acceptance=acceptance, actor="担当者", human=True)
+                self.assertIn(f"判定対象 {TEST} 結果 pass 受入判定 {label} 実行者 担当者", output.splitlines())
         output = self.outcome(state, R1, human=True)
         self.assertIn(f"判定対象 {R1} 結果 pass 判定者 判定者", output.splitlines())
 
@@ -2720,9 +2893,10 @@ class WorkflowTest(ProjectTest):
         definitions.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
         subprocess.run([sys.executable, "-B", skill / "scripts/generate.py"], check=True, capture_output=True)
         config = self.specs / "tora.yaml"
-        from tora_lib.definitions import load_definitions
+        from tora_lib.definitions import load_definitions, versioned_definitions
         from tora_lib.revision import digest
-        self.write(config, {**self.read(config), "definitions_version": digest(load_definitions(skill / "definitions"))})
+        self.write(config, {**self.read(config),
+                            "definitions_version": digest(versioned_definitions(load_definitions(skill / "definitions")))})
         state = self.run_cli("status", cli=skill / "scripts/tora.py")
         self.assertEqual(state["phase"], "実装")
         self.assertEqual(state["revision"], shown["revision"])

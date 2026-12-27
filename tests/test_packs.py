@@ -87,6 +87,42 @@ class PackTest(ProjectTest):
         self.assertIn("画面サンプルの提案", (SKILL / "references/screen.md").read_text())
         self.assertNotIn("画面サンプルの提案", (SKILL / "references/core.md").read_text())
 
+    def test_pack_list_descriptions(self):
+        self.run_cli("init")
+        available = self.run_cli("pack", "list")["available"]
+        self.assertEqual(set(available), {"core", "screen", "data", "design", "operations"})
+        for pack in available.values():
+            self.assertTrue(pack["description"])
+            self.assertEqual(set(pack["item_labels"]), set(pack["items"]))
+            self.assertEqual(set(pack["registry_labels"]), set(pack["registries"]))
+        self.assertEqual(available["core"]["item_labels"]["REQ"], "要件")
+        self.assertEqual(available["screen"]["registry_labels"]["design"], "デザイン登録簿")
+        self.assertIn("画面・フロー・状態遷移", available["screen"]["description"])
+        self.assertEqual(available["screen"]["depends_on"], ["data"])
+        human = self.run_cli("pack", "list", human=True)
+        for term in ("core　核　有効", "要件（REQ）", "用語集（glossary）",
+                     "画面・フロー・状態遷移とデザイン登録簿を書ける",
+                     "screen　画面　未有効　依存先 data", "デザイン登録簿（design）",
+                     "design　設計　未有効　依存先 なし", "登録簿 なし"):
+            self.assertIn(term, human)
+
+    def test_description_change_keeps_existing_project_valid(self):
+        self.run_cli("init", "--packs", "design")
+        config = self.specs / "tora.yaml"
+        original = config.read_bytes()
+        skill = self.root / "updated"
+        shutil.copytree(SKILL, skill)
+        packs = skill / "definitions/packs.yaml"
+        description = self.read(packs)["packs"]["design"]["description"]
+        updated = "設計・詳細設計・非機能要件を記録できます。"
+        packs.write_text(packs.read_text().replace(description, updated))
+
+        cli = skill / "scripts/tora.py"
+        self.run_cli("status", cli=cli)
+        self.assertEqual(config.read_bytes(), original)
+        available = self.run_cli("pack", "list", cli=cli)["available"]
+        self.assertEqual(available["design"]["description"], updated)
+
     def test_enable_with_dependencies(self):
         for name, deps in DEPENDENCIES.items():
             with self.subTest(pack=name):

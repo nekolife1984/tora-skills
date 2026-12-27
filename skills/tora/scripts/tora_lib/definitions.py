@@ -103,7 +103,7 @@ ITEMS = object_schema({
     "items": mapping(object_schema({"label": TEXT, "layer": {"enum": LAYERS}, "fields": FIELDS}), r"^[A-Z]+$"),
 })
 PACKS = object_schema({
-    "packs": mapping(object_schema({"label": TEXT, "items": NAMES, "registries": NAMES, "depends_on": NAMES})),
+    "packs": mapping(object_schema({"label": TEXT, "description": TEXT, "items": NAMES, "registries": NAMES, "depends_on": NAMES})),
 })
 REGISTRIES = object_schema({
     "registries": mapping(object_schema({"label": TEXT, "key": TEXT, "fields": FIELDS})),
@@ -219,6 +219,13 @@ def validate_packs(packs, items, registries):
                     targets = column.get("targets", [column.get("registry", kind)])
                     if not available.intersection(targets):
                         raise ValueError(f"{kind} の必須参照に必要なパック依存がありません。")
+
+
+def versioned_definitions(definitions):
+    """定義の版の計算対象を返す。パックの説明は表示専用のため除く。"""
+    return {**definitions, "packs": {
+        name: {key: value for key, value in pack.items() if key != "description"}
+        for name, pack in definitions["packs"].items()}}
 
 
 def load_definitions(directory):

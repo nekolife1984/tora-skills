@@ -9,7 +9,8 @@ import re
 from jsonschema import Draft202012Validator
 import yaml
 
-from .definitions import INITIAL_STATE, DefinitionLoader, available_kinds, enabled_packs, load_definitions
+from .definitions import (INITIAL_STATE, DefinitionLoader, available_kinds, enabled_packs,
+                          load_definitions, versioned_definitions)
 from .generate import SCAFFOLD, SCHEMAS, TEMPLATES, fields_schema, guidance_fields, template
 from .images import read_image
 from .revision import digest
@@ -127,7 +128,7 @@ class Project:
         self.unavailable = {}
         self.versions = {
             "format_version": FORMAT_VERSION,
-            "definitions_version": digest(self.definitions),
+            "definitions_version": digest(versioned_definitions(self.definitions)),
             "cli_version": CLI_VERSION,
         }
         self.errors = []
