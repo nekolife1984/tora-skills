@@ -1360,7 +1360,7 @@ class RenderTest(ProjectTest):
             project, "rev", [], scope={"REQ-BOOK-001"})
         single = files["specs/spec.md"]
         self.assertIn(
-            "[予約\\[確認\\]する（REQ-BOOK-001）](#REQ-BOOK-001)", single)
+            "[予約\\[確認\\]する（REQ-BOOK-001）](#予約確認する)", single)
         self.assertIn("\\[手順\\](guide.md)", single)
         self.assertNotIn("[手順](guide.md)", single)
         self.assertNotIn("[案内](#guide)", single)
@@ -1508,9 +1508,7 @@ class RenderTest(ProjectTest):
                       files["specs/markdown/_project/matrix.md"])
 
     def test_single_markdown_registry_anchor_collision(self):
-        # レビュー3回目必須1: 用語集とパラメータに同じキーがあると、
-        # 単一Markdownで明示アンカーが重複してリンクが別の登録簿へ
-        # 飛ぶ。用語が index や項目IDと同名の場合も衝突しないこと。
+        # 同名の行は登録簿ごとにIDを分け、リンクは各登録簿の先頭へ戻す。
         self.load_sample()
         glossary = self.read(self.sources / "glossary.yaml")
         glossary["terms"] += [
@@ -1542,13 +1540,14 @@ class RenderTest(ProjectTest):
         self.assertIn('<a id="registry-glossary/上限"></a>', single)
         self.assertIn('<a id="registry-params/上限"></a>', single)
         self.assertNotIn('<a id="上限"></a>', single)
-        self.assertIn("](#registry-glossary/上限)", single)
-        self.assertIn("](#registry-params/上限)", single)
         self.assertIn('<a id="registry-glossary/index"></a>', single)
-        self.assertIn("](#registry-glossary/index)", single)
-        self.assertIn('<a id="index"></a>', single)
         self.assertIn('<a id="registry-glossary/req-book-001"></a>', single)
-        self.assertIn('<a id="REQ-BOOK-001"></a>', single)
+        self.assertIn("[上限](#用語集)", single)
+        self.assertIn("[上限](#パラメータ)", single)
+        self.assertIn("[index](#用語集)", single)
+        self.assertNotIn("](#registry-", single)
+        self.assertNotIn('<a id="index"></a>', single)
+        self.assertNotIn('<a id="REQ-BOOK-001"></a>', single)
 
     def test_deleted_registry_row_is_not_linked(self):
         # レビュー3回目必須2: 削除された登録簿行への参照は、
@@ -1671,7 +1670,7 @@ class RenderTest(ProjectTest):
             # 項目ページの定義リンクがその行アンカーを指す
             item = files["specs/markdown/items/REQ-BOOK-001.md"]
             self.assertIn(f"#{row.group(1)})", item, path)
-        # 単一Markdown: idが重複せず、定義リンクは定義行を指す
+        # 単一Markdown: idが重複せず、定義リンクは登録簿の先頭を指す
         single = build_lib.render(project, "rev", [], scope={
             "REQ-BOOK-001", "glossary:用語集",
             "params:パラメータ"})["specs/spec.md"]
@@ -1683,11 +1682,10 @@ class RenderTest(ProjectTest):
             row = re.search(
                 rf'<a id="({key}/[^"]+)"></a>{heading} \|', single)
             self.assertIsNotNone(row, single)
-            self.assertIn(f"](#{row.group(1)})", single)
+            self.assertIn(f"[{heading}](#{heading})", single)
             self.assertNotEqual(row.group(1), f"{key}/{heading}")
 
-        # _single_markdown 自体も、明示アンカーと同名の見出しへ
-        # 衝突しないアンカーを付け、定義リンクは行へ届くこと
+        # 見出しと同名の行があっても、ページ内の見出し採番は行IDに影響されない。
         bundled = build_lib._single_markdown({
             "specs/markdown/_project/registry-glossary.md":
                 "# 用語集\n\n| 用語 | 定義 |\n|---|---|\n"
@@ -1695,13 +1693,14 @@ class RenderTest(ProjectTest):
                 "| <a id=\"用語集-1\"></a>用語集-1 | 別の定義。 |\n",
             "specs/markdown/items/REQ-X-001.md":
                 "# 要件\n\n[用語集]"
-                "(../_project/registry-glossary.md#用語集)\n",
+                "(../_project/registry-glossary.md#用語集-1)\n",
         })
         ids = re.findall(r'<a id="([^"]+)"></a>', bundled)
         self.assertEqual(len(ids), len(set(ids)), ids)
         self.assertIn('<a id="registry-glossary/用語集"></a>用語集',
                       bundled)
-        self.assertIn("](#registry-glossary/用語集)", bundled)
+        self.assertIn("[用語集](#用語集)", bundled)
+        self.assertNotIn("](#registry-glossary/", bundled)
 
     def test_toc_anchor_reserves_all_heading_levels(self):
         # レビュー5回目必須: 説明文中の ### 見出しが生成節と同名
@@ -1745,10 +1744,7 @@ class RenderTest(ProjectTest):
              "- [画面遷移](#画面遷移-1)",
              "- [デザイントークン](#デザイントークン)",
              "- [上流・下流](#上流下流-1)"])
-        # 承認依頼詳細（単一Markdown）でも同じ採番で、目次リンクが
-        # ## 見出しの明示アンカーへ解決すること。_single_markdown が
-        # #/## だけ採番すると、説明文中の ###/#####/###### 見出しの
-        # 分だけアンカー名が目次断片とずれてリンクが切れる。
+        # 単一Markdownでは先行する共通ページの「画面遷移図」も予約する。
         project = Project(self.root)
         project.configure()
         project.load()
@@ -1758,17 +1754,161 @@ class RenderTest(ProjectTest):
             "## ページ内目次\n", 1)[1].split("\n## ", 1)[0]
         single_lines = [line for line in single_toc.splitlines()
                         if line.startswith("- ")]
-        # 範囲内に関係先が無いため上流・下流節は出ないが、残りの目次
-        # 断片は個別ページと同じ採番になること。
+        # 範囲内に関係先が無いため上流・下流節は出ない。
         self.assertEqual(
             single_lines,
-            [line.replace("](#", "](#SCR-BOOK-001/", 1)
+            [line.replace("](#画面遷移図-1)", "](#画面遷移図-2)")
              for line in toc.splitlines()
              if line.startswith("- ") and "](#上流下流-1)" not in line])
-        ids = set(re.findall(r'<a id="([^"]+)"></a>', single))
-        for line in single_lines:
-            fragment = re.search(r"\]\(#([^)]+)\)", line).group(1)
-            self.assertIn(fragment, ids, line)
+        self.assertNotIn('<a id="SCR-BOOK-001/', single)
+
+    def test_single_markdown_document_heading_slugs(self):
+        # 前方リンクとページ内目次が、別ページの同名見出しを飛ばして
+        # 同じ実体に届くこと。フェンス内の例は採番にも含めない。
+        example = ('~~~md\n## 概要\n[例](#概要) <a id="例"></a>\n~~~')
+        inline = '`[例](#概要) <a id="例"></a>`'
+        single = build_lib._single_markdown({
+            "specs/spec.md":
+                "# 目次\n\n[次](markdown/items/B.md) "
+                "[詳細](markdown/items/B.md#概要-1) "
+                "[外部](https://example.com/#概要) [別紙](other.md)\n",
+            "specs/markdown/items/A.md":
+                "# 同名\n### 概要\n###### 概要-1\n" + example + "\n",
+            "specs/markdown/items/B.md":
+                "# 同名\n[先頭](#同名) [一](#概要) [二](#概要-1) "
+                "[戻る](../../spec.md)\n## 概要\n## 概要\n" + inline + "\n",
+        })
+        self.assertIn(example, single)
+        self.assertIn(inline, single)
+        self.assertIn("[外部](https://example.com/#概要) 別紙", single)
+        content = single.replace(example, "").replace(inline, "")
+        self.assertNotIn('<a id=', content)
+        headings = re.findall(r"(?m)^#{1,6} (.+)$", content)
+        self.assertEqual(headings, ["目次", "同名", "概要", "概要-1", "同名", "概要", "概要"])
+        # 実際の見出し順で採番し、各リンクが指す見出しの位置を確認する。
+        slugs = []
+        for heading in headings:
+            slug = heading
+            number = 0
+            while slug in slugs:
+                number += 1
+                slug = f"{heading}-{number}"
+            slugs.append(slug)
+        links = re.findall(r"\[([^\]]+)\]\(#([^)]+)\)", content)
+        self.assertEqual(links, [
+            ("次", slugs[4]), ("詳細", slugs[6]), ("先頭", slugs[4]),
+            ("一", slugs[5]), ("二", slugs[6]), ("戻る", slugs[0]),
+        ])
+
+    def test_single_markdown_toc_after_setext_heading(self):
+        self.load_sample()
+        path = self.sources / "items/SCR-BOOK-001.yaml"
+        screen = self.read(path)
+        screen["description"] = "手順\n----\n\n## 手順\n\n操作の説明"
+        self.write(path, screen)
+        self.run_cli("build")
+        page = (self.specs / "markdown/items/SCR-BOOK-001.md").read_text(
+            encoding="utf-8")
+        self.assertIn("- [手順](#手順)\n", page)
+        single = build_lib._single_markdown({"specs/markdown/items/SCR-BOOK-001.md": page})
+        self.assertIn("手順\n----\n\n## 手順\n", single)
+        self.assertIn("- [手順](#手順-1)\n", single)
+
+    def test_single_markdown_setext_links_and_block_boundaries(self):
+        single = build_lib._single_markdown({
+            "specs/spec.md": "# 目次\n[説明](a.md#手順) [次](a.md#次)\n",
+            "specs/a.md": (
+                "# 項目\n\n"
+                "~~~md\n手順\n----\n~~~\n\n"
+                "> 手順\n> ----\n\n> 手順\n----\n\n"
+                "| 見出し |\n| --- |\n| 手順 |\n----\n\n"
+                "項目 | 内容\n:--- | ---:\n手順\n----\n\n"
+                "手順\n====\n\n次\n----\n\n[本文](#手順)\n"
+                "## 手順\n[節](#手順-1) [目次](#手順)\n\n"
+                "手順\n----\n[末尾](#手順-3)\n"),
+        })
+        self.assertIn("[説明](#手順-2) [次](#次)", single)
+        self.assertIn("[本文](#手順-2)", single)
+        self.assertIn("[節](#手順-1) [目次](#手順-2)", single)
+        self.assertIn("[末尾](#手順-3)", single)
+
+    def test_single_markdown_list_setext_boundaries(self):
+        for underline in ("----", "  ----", "  ===="):
+            with self.subTest(underline=underline):
+                single = build_lib._single_markdown({
+                    "specs/a.md": (
+                        "# 図書選択\n\n- [操作](#操作)\n\n"
+                        f"- 予約する\n  操作\n{underline}\n\n"
+                        "## 操作\n\n[項目](#予約する操作)\n"),
+                })
+                self.assertIn("- [操作](#操作)\n", single)
+                target = "予約する操作" if underline.startswith("  ") else "図書選択"
+                self.assertIn(f"[項目](#{target})\n", single)
+
+    def test_single_markdown_quote_heading_boundaries(self):
+        single = build_lib._single_markdown({
+            "specs/a.md": (
+                "# 図書選択\n\n- [操作](#操作)\n\n"
+                "> 操作\n> ----\n\n> ## 操作\n\n"
+                "> 操作\n----\n\n>> 操作\n> ----\n\n"
+                "## 操作\n\n"
+                "> 予約する\n> 操作\n> ====\n\n[引用](#予約する操作)\n"),
+        })
+        self.assertIn("- [操作](#操作-2)\n", single)
+        self.assertIn("[引用](#予約する操作)\n", single)
+
+    def test_single_markdown_encoded_heading_fragments(self):
+        encoded = "%E6%93%8D%E4%BD%9C"
+        single = build_lib._single_markdown({
+            "specs/spec.md": (
+                f"# 目次\n## 操作\n[別ページ](a.md#{encoded}-1)\n"),
+            "specs/a.md": (
+                "# 図書選択\n## 操作\n## 操作\n"
+                f"[同一ページ](#{encoded}-1) [先頭の操作](#{encoded})\n"
+                "[不正](#%ZZ) [不完全](#%E6%93)\n"),
+        })
+        self.assertIn("[別ページ](#操作-2)\n", single)
+        self.assertIn("[同一ページ](#操作-2) [先頭の操作](#操作-1)\n", single)
+        self.assertIn("[不正](#図書選択) [不完全](#図書選択)\n", single)
+
+    def test_single_markdown_link_titles_and_external_urls(self):
+        preserved = ('[手順](guide.md "詳細") [外部](//example.org/guide "詳細") '
+                     '[外部](//example.org/guide)')
+        single = build_lib._single_markdown({
+            "specs/spec.md": (
+                "# 目次\n" + preserved + ' [別紙](guide.md) [詳細](a.md#手順 "詳細")\n'),
+            "specs/a.md": "# 項目\n## 手順\n",
+        })
+        self.assertIn(preserved + ' 別紙 [詳細](#手順 "詳細")\n', single)
+
+    def test_single_markdown_angle_bracket_links(self):
+        preserved = ('[外部](<//example.org/guide>) '
+                     '[外部](<https://example.org/guide> "題名") '
+                     '[別紙](<my file.md> "詳細")')
+        single = build_lib._single_markdown({
+            "specs/markdown/changes/A.md": (
+                "# 目次\n" + preserved + "\n"
+                "[項目](<../items/REQ-XXX-001.md>) "
+                '[詳細](<../items/my file.md#手順> "題名")\n'),
+            "specs/markdown/items/REQ-XXX-001.md": "# 要件\n",
+            "specs/markdown/items/my file.md": "# 設定\n## 手順\n",
+        })
+        self.assertIn(preserved + "\n", single)
+        self.assertIn('[項目](#要件) [詳細](#手順 "題名")\n', single)
+
+    def test_single_markdown_heading_display_text(self):
+        single = build_lib._single_markdown({
+            "specs/spec.md": "# 目次\n[項目](markdown/items/A.md)\n",
+            "specs/markdown/items/A.md":
+                r"# **API** \[v1\] `A_B` [設定](https://example.com/path) _補足_" "\n"
+                "## [詳細](guide.md)\n[目次](#詳細guidemd) [本文](#詳細)\n"
+                '## _[設定 [1]](guide.md "説明")_ _` A_B `_ \\_値\\_\n'
+                '[補足](#_設定-1guidemd-説明_-_-a_b-_-_値_)\n',
+        })
+        self.assertIn("[項目](#api-v1-a_b-設定-補足)", single)
+        self.assertIn("[目次](#詳細) [本文](#詳細)", single)
+        self.assertIn('## _[設定 [1]](guide.md "説明")_ _` A_B `_ \\_値\\_', single)
+        self.assertIn("[補足](#設定-1-a_b-_値_)", single)
 
     def test_html_payload_escapes_lt(self):
         # レビュー4回目必須2: 説明文の <!-- と <script> で
@@ -2011,8 +2151,11 @@ class RecommendedFixTest(RenderTest):
         single = build_lib.render(
             project, "rev", [], scope=ids)["specs/spec.md"]
         self.assertIn("プロジェクト概要", single)
-        self.assertIn('<a id="project"></a>', single)
-        self.assertIn('<a id="changes"></a>', single)
+        self.assertIn("[プロジェクト概要](#プロジェクト概要)", single)
+        self.assertIn("[変更提案](#変更提案)", single)
+        self.assertIn("[← 仕様目次へ戻る](#仕様目次)", single)
+        self.assertNotIn('<a id="project"></a>', single)
+        self.assertNotIn('<a id="changes"></a>', single)
         self.assertIn("変更提案", single)
         self.assertNotIn("](markdown/", single)
         self.assertNotIn("](_project/", single)

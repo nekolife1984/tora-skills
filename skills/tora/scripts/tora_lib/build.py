@@ -5,8 +5,10 @@
 対象・上流だけを単一のMarkdownとHTMLにまとめる。
 """
 
+from html import unescape
 from pathlib import Path, PurePosixPath
 import re
+from urllib.parse import unquote
 
 from . import legacy, render_html, render_md
 from .images import asset_name
@@ -32,18 +34,173 @@ _SINGLE_ORDER = (
 )
 
 
-def _page_key(path):
-    if path == "specs/spec.md":
-        return "index"
-    name = PurePosixPath(path).name[:-3]
-    if "/items/" in path:
-        return name
-    return name
+_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*))?$")
+_SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+_QUOTE = re.compile(r"^ {0,3}>[ \t]?")
+_LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]{1,4}|$)")
+_BLOCK_START = re.compile(
+    r"^(?: {4}|\t| {0,3}(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$)"
+)
+_TABLE_DIVIDER = re.compile(r"^\|?:?-+:?(?:\|:?-+:?)*\|?$")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+# エスケープ済みの角括弧とコード中のリンク・アンカー例を保護する。
+_INLINE = re.compile(
+    r"(?P<escape>\\.)|(?P<ticks>`+)(?P<code>.*?)(?<!`)(?P=ticks)(?!`)"
+    r'|<a id="(?P<id>[^"]+)"></a>'
+    r"|\[(?P<label>(?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]"
+    r"\((?:<(?P<angle_target>[^<>\r\n]*)>|(?P<target>(?:[^()\s]|\([^()\s]*\))+))"
+    r"""(?P<title>\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\)"""
+)
+_EMPHASIS = re.compile(r"(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)")
 
 
-def _anchor(text):
-    s = re.sub(r"[^\w\- ]", "", str(text).strip().lower(), flags=re.UNICODE)
-    return s.replace(" ", "-")
+def _page_lines(text):
+    """見出しの採番とリンクの書き換えで同じフェンス判定を使う。"""
+    if text.startswith(HEADER):
+        text = text[len(HEADER):].lstrip("\n")
+    if text.startswith("---\n"):
+        text = text.split("\n---\n", 1)[1].lstrip("\n")
+    fence = None
+    for line in text.rstrip("\n").splitlines():
+        match = _FENCE.match(line)
+        if fence is not None:
+            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) \
+                    and not match[2].strip():
+                fence = None
+            yield line, False
+        elif match and not (match[1][0] == "`" and "`" in match[2]):
+            fence = match[1]
+            yield line, False
+        else:
+            yield line, True
+
+
+def _heading_text(text):
+    """リンク先や装飾を除き、コードとエスケープのリテラルを残す。"""
+    # コードやリンクを囲む強調も処理するため、インライン要素を
+    # 一時的に1文字に置き換える。生成物の検査でNULは除外済み。
+    values = []
+
+    def protect(match):
+        if match["code"] is not None:
+            code = match["code"]
+            if code.startswith(" ") and code.endswith(" ") and code.strip(" "):
+                code = code[1:-1]
+            values.append(code)
+        elif match["escape"]:
+            values.append(match["escape"][1:])
+        elif match["label"] is not None:
+            values.append(_heading_text(match["label"]))
+        else:
+            return ""
+        return "\x00"
+
+    plain = _EMPHASIS.sub(r"\2", _INLINE.sub(protect, text))
+    parts = [unescape(part) for part in plain.split("\x00")]
+    return parts[0] + "".join(value + part for value, part in zip(values, parts[1:]))
+
+
+def _numbered_slug(base, used):
+    """既存の「概要-1」なども避け、全レベルの見出しを文書順に採番する。"""
+    slug = base
+    number = used.get(base, 0)
+    while slug in used:
+        number += 1
+        slug = f"{base}-{number}"
+    used[slug] = 0
+    used[base] = number
+    return slug
+
+
+def _heading_lines(lines):
+    """引用とリストの接頭辞を取り除き、段落を継続できる範囲を追跡する。"""
+    # 引用は 0、リスト項目は本文までの字下げ幅で表す。
+    containers = []
+    for line, active in lines:
+        depth = 0
+        while depth < len(containers):
+            indent = containers[depth]
+            if indent:
+                if not line.startswith(" " * indent):
+                    break
+                line = line[indent:]
+            else:
+                quote = _QUOTE.match(line)
+                if not quote:
+                    break
+                line = line[quote.end():]
+            depth += 1
+        same_block = depth == len(containers)
+        del containers[depth:]
+
+        while active:
+            quote = _QUOTE.match(line)
+            if quote:
+                same_block = False
+                containers.append(0)
+                line = line[quote.end():]
+                continue
+            # 水平線と下線を空のリスト項目として扱わない。
+            if _BLOCK_START.match(line) or _SETEXT.match(line):
+                break
+            item = _LIST_ITEM.match(line)
+            if not item:
+                break
+            same_block = False
+            containers.append(item.end())
+            line = line[item.end():]
+        yield line, active, not containers, same_block
+
+
+def _page_headings(lines):
+    """文書順に見出しの本文と、render_md の採番対象かどうかを返す。"""
+    paragraph = []
+    in_table = False
+    for line, active, top_level, same_block in _heading_lines(lines):
+        if not same_block:
+            paragraph.clear()
+            in_table = False
+        heading = _HEADING.match(line) if active else None
+        if heading:
+            # render_md は引用やリスト内の ATX 見出しを目次の採番に含めない。
+            yield re.sub(r"[ \t]+#+$", "", (heading[1] or "").strip()), top_level
+        elif active and _SETEXT.match(line):
+            if paragraph:
+                yield "\n".join(paragraph), False
+        elif active and line.strip() and not _BLOCK_START.match(line):
+            # 表の区切りとデータ行は下線式見出しの本文にならない。
+            if in_table:
+                continue
+            if len(paragraph) == 1 and "|" in paragraph[0] and \
+                    _TABLE_DIVIDER.match(line.replace(" ", "").replace("\t", "")):
+                paragraph.clear()
+                in_table = True
+            else:
+                paragraph.append(line.strip())
+            continue
+        paragraph.clear()
+        in_table = False
+
+
+def _page_anchors(lines, document_slugs):
+    # render_md の目次は ATX 見出しの元の記法で採番する。表示側では
+    # 下線式も含め、ページ内と文書全体の両方で表示テキストを採番する。
+    source_slugs = {}
+    display_slugs = {}
+    source_links = {}
+    display_links = {}
+    first = None
+    for text, is_atx in _page_headings(lines):
+        base = render_md._anchor(_heading_text(text))
+        display = _numbered_slug(base, display_slugs)
+        target = _numbered_slug(base, document_slugs)
+        if first is None:
+            first = target
+        if is_atx:
+            source = _numbered_slug(render_md._anchor(text), source_slugs)
+            source_links[source] = target
+        display_links[display] = target
+    return {**display_links, **source_links, "": first}
 
 
 def _single_markdown(files):
@@ -57,91 +214,31 @@ def _single_markdown(files):
                        if "/_project/registry-" in path)
     selected += sorted(path for path in files if "/items/" in path)
     selected += sorted(path for path in files if path not in selected)
-    keys = {path: _page_key(path) for path in selected}
-    # 登録簿の行などの明示アンカー（<a id="上限"></a>）もページ名で
-    # 修飾する。修飾しないと、別の登録簿に同じキーがある場合や、
-    # 用語が index・項目IDと同名の場合に id が重複して、リンクが
-    # 別の登録簿・ページへ飛んでしまう。
-    anchor_pattern = re.compile(r'<a id="([^"]+)"></a>')
-    # リンク文字列中のエスケープ済み角括弧（\]）で切れないよう、
-    # \. を1文字として読み進める。\[ で始まる文章はリンクではない。
-    link_pattern = re.compile(r"(?<!\\)\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)\)")
+    # 前方リンクも解決できるよう、先に全ページの見出しを採番する。
+    pages = {path: list(_page_lines(files[path])) for path in selected}
+    document_slugs = {}
+    anchors = {path: _page_anchors(lines, document_slugs)
+               for path, lines in pages.items()}
+
     out = [HEADER, ""]
-    for path in selected:
-        key = keys[path]
-        text = files[path]
-        if text.startswith(HEADER):
-            text = text[len(HEADER):].lstrip("\n")
-        if text.startswith("---\n"):
-            text = text.split("\n---\n", 1)[1].lstrip("\n")
-        lines = text.rstrip("\n").splitlines()
-        # 見出しアンカーは明示アンカーとも突き合わせる。用語
-        # 「用語集」のように定義行アンカーと見出しスラッグが
-        # 同じだと id が重複し、定義リンクが見出し（ページ先頭）
-        # へ飛んでしまう。明示アンカーは見出しより後に現れる
-        # ため、先に集めておく（フェンス内は対象外）。
-        used = set()
-        scan_fence = None
-        for line in lines:
-            fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-            if scan_fence is None and fence_match and not (
-                    fence_match.group(1)[0] == "`"
-                    and "`" in fence_match.group(2)):
-                scan_fence = (fence_match.group(1)[0],
-                              len(fence_match.group(1)))
-                continue
-            if scan_fence is not None:
-                if fence_match and fence_match.group(1)[0] == scan_fence[0] \
-                        and len(fence_match.group(1)) >= scan_fence[1] \
-                        and not fence_match.group(2).strip():
-                    scan_fence = None
-                continue
-            used.update(anchor_pattern.findall(line))
-        seen = {}
-        body = [f'<a id="{key}"></a>', ""]
-        fence = None
-        for line in lines:
-            fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-            if fence is None and fence_match and not (
-                    fence_match.group(1)[0] == "`" and "`" in fence_match.group(2)):
-                fence = (fence_match.group(1)[0], len(fence_match.group(1)))
-                body.append(line)
-                continue
-            if fence is not None:
-                if fence_match and fence_match.group(1)[0] == fence[0] \
-                        and len(fence_match.group(1)) >= fence[1] \
-                        and not fence_match.group(2).strip():
-                    fence = None
-                body.append(line)
-                continue
-            # 目次（render_md）と同じく、全見出しレベルを文書順に
-            # 予約して採番する。説明文中の ###/#####/###### 見出しが
-            # 生成節と同名だと、#/## だけ採番すると明示アンカー名が
-            # 目次断片とずれてリンクが切れる。明示アンカー自体は
-            # 従来どおり #/## 見出しにだけ付ける。
-            heading = re.match(r"^ {0,3}#{1,6}(?:[ \t]+(.*))?$", line)
-            if heading:
-                heading_text = re.sub(
-                    r"[ \t]+#+$", "", (heading.group(1) or "").strip())
-                base = _anchor(heading_text)
-                number = seen.get(base, 0)
-                slug = base if number == 0 else f"{base}-{number}"
-                while slug in used:
-                    number += 1
-                    slug = f"{base}-{number}"
-                seen[base] = number + 1
-                used.add(slug)
-                if re.match(r"^#{1,2} ", line):
-                    body.append(f'<a id="{key}/{slug}"></a>')
-                    body.append("")
-            def rewrite(match, _path=path, _key=key):
-                label, target = match.group(1), match.group(2)
-                if re.match(r"^[a-z][a-z0-9+.-]*:", target):
-                    return match.group(0)
-                target_path, _, fragment = target.partition("#")
-                if not target_path:
-                    return f"[{label}](#{_key}/{fragment})"
-                resolved = PurePosixPath(_path).parent.joinpath(target_path)
+    row_ids = {}
+    for path, lines in pages.items():
+        key = PurePosixPath(path).stem
+
+        def rewrite(match):
+            if match["id"]:
+                # 登録簿の行IDはページ名で修飾し、登録簿間の衝突を避ける。
+                row_id = _numbered_slug(f'{key}/{match["id"]}', row_ids)
+                return f'<a id="{row_id}"></a>'
+            target = match["target"] or match["angle_target"]
+            if not target or target.startswith("//") or \
+                    re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
+                return match[0]
+            label = match["label"]
+            target_path, _, fragment = target.partition("#")
+            dest = path
+            if target_path:
+                resolved = PurePosixPath(path).parent.joinpath(target_path)
                 parts = []
                 for part in resolved.parts:
                     if part == "..":
@@ -150,26 +247,19 @@ def _single_markdown(files):
                     elif part != ".":
                         parts.append(part)
                 dest = "/".join(parts)
-                if dest not in keys:
-                    return label
-                if fragment:
-                    return f"[{label}](#{keys[dest]}/{fragment})"
-                return f"[{label}](#{keys[dest]})"
-            # インラインコード中のリンク記法の例やアンカー例は
-            # 書き換えない。
-            parts = []
-            last = 0
-            for match in re.finditer(r"(`+)(?:(?!\1).)*?\1", line):
-                parts.append(line[last:match.start()])
-                parts.append(match.group(0))
-                last = match.end()
-            parts.append(line[last:])
-            body.append("".join(
-                part if i % 2 else link_pattern.sub(
-                    rewrite, anchor_pattern.sub(
-                        lambda m: f'<a id="{key}/{m.group(1)}"></a>', part))
-                for i, part in enumerate(parts)))
-        out += body + ["", "---", ""]
+            if dest not in anchors:
+                return match[0] if match["title"] else label
+            # 見出しアンカーだけを解決する表示では登録簿の行へ直接
+            # 飛べないため、行などの明示アンカーはページ先頭へ案内する。
+            if fragment not in anchors[dest]:
+                fragment = unquote(fragment)
+            slug = anchors[dest].get(fragment, anchors[dest][""])
+            title = match["title"] or ""
+            return f"[{label}](#{slug}{title})" if slug else label
+
+        out.extend(_INLINE.sub(rewrite, line) if active else line
+                   for line, active in lines)
+        out += ["", "---", ""]
     return "\n".join(out).rstrip("\n") + "\n"
 
 
