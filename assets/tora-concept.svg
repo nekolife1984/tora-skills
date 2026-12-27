@@ -1,116 +1,180 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="744" height="408" viewBox="0 0 744 408" xml:lang="ja" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="744" height="464" viewBox="0 0 744 464" xml:lang="ja" role="img" aria-labelledby="title description">
   <title id="title">TORAの仕様駆動開発</title>
-  <desc id="description">人とAIが対話し、AIが仕様の正本であるYAMLを更新します。人はYAMLから生成した仕様書を確認し、判断・承認します。ワークフローCLIは記録から工程を判定し、AIに次の作業を案内します。未決事項があれば承認・完了への進行を止めます。AIは承認済みの仕様に沿って実装します。</desc>
+  <desc id="description">人とAIが対話して仕様を固め、AIがYAML正本に書き込みます。正本からMarkdownとHTMLの仕様書を生成し、人が確認します。ワークフローはAIに次の作業を案内し、未決事項があると進行を止めます。</desc>
   <style>
+    text { font-family: "Noto Sans CJK JP", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif; font-weight: bold; text-anchor: middle; fill: #243957 }
     @media print, (prefers-reduced-motion: reduce) {
-      #flow { display: none; }
+      .motion { display: none }
     }
   </style>
-  <rect width="744" height="408" fill="#fff"/>
-  <g font-family="Noto Sans CJK JP, Hiragino Sans, Yu Gothic, Meiryo, sans-serif" text-anchor="middle" fill="#24374b" font-size="15">
-    <!-- 人とAIの対話 -->
-    <g fill="#edf5ff" stroke="#a9c6e7">
-      <rect x="20" y="18" width="236" height="88" rx="12"/>
-      <rect x="488" y="18" width="236" height="88" rx="12"/>
+  <rect width="744" height="464" fill="white"/>
+  <g stroke="#243957" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 対話の往復 -->
+    <g fill="none" stroke-width="3">
+      <path d="M276 52Q370 3 468 52" stroke="#ed9854" stroke-dasharray="5 8"/>
+      <path d="M457 53L469 52 463 41" stroke="#ed9854"/>
+      <path d="M468 72Q370 23 276 72" stroke="#429ebc" stroke-dasharray="5 8"/>
+      <path d="M287 73L275 72 281 61" stroke="#429ebc"/>
     </g>
-    <g fill="#174a80" font-size="21" font-weight="bold">
-      <text x="138" y="54">人</text>
-      <text x="606" y="54">AI</text>
-    </g>
-    <text x="138" y="82">判断・承認</text>
-    <text x="606" y="82">聞き取り・作成・実装</text>
-    <g fill="none" stroke="#55728d" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
-      <path d="M268 64H476 M275 58l-7 6 7 6 M469 58l7 6-7 6"/>
-      <path d="M138 288V118 M132 125l6-7 6 7"/>
-      <path d="M606 288V118 M600 125l6-7 6 7"/>
-    </g>
-    <text x="372" y="48">対話・合意</text>
-    <text x="90" y="205">内容を確認</text>
-    <text x="660" y="205">次の作業を</text>
-    <text x="660" y="226">案内</text>
-
-    <!-- 仕様の正本と更新 -->
-    <rect x="252" y="158" width="240" height="88" rx="12" fill="#10665d"/>
-    <g fill="#fff">
-      <text x="372" y="195" font-size="22" font-weight="bold">YAML正本</text>
-      <text x="372" y="222">仕様の正本</text>
-    </g>
-    <g fill="none" stroke="#10665d" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
-      <path d="M526 106V202H502 M509 196l-7 6 7 6"/>
-      <path d="M310 246V268H214V288 M208 281l6 7 6-7"/>
-      <path d="M434 246V268H530V288 M524 281l6 7 6-7"/>
-    </g>
-    <text x="470" y="138" fill="#10665d">仕様を更新</text>
-    <text x="168" y="273" fill="#10665d">生成</text>
-    <text x="482" y="260" font-size="14" fill="#10665d">工程判定の材料</text>
-
-    <!-- 閲覧用の仕様書と工程の制御 -->
-    <rect x="20" y="298" width="236" height="92" rx="12" fill="#f5f8fb" stroke="#bdcbd9"/>
-    <rect x="398" y="298" width="326" height="92" rx="12" fill="#f5f8fb" stroke="#bdcbd9"/>
-    <g font-size="18" font-weight="bold">
-      <text x="138" y="336">生成仕様書</text>
-      <text x="561" y="326">ワークフローCLI</text>
-    </g>
-    <text x="138" y="364">Markdown・HTML</text>
-    <text x="561" y="350">工程判定・次にやることの案内</text>
-    <text x="561" y="374" fill="#974619" font-weight="bold">未決事項があれば承認・完了の前で停止</text>
-  </g>
-
-  <!-- 14秒の流れ。点は矢印の中心線をたどり、到着先の枠を強調する。 -->
-  <g id="flow" pointer-events="none">
-    <g fill="#174a80" stroke="#fff" stroke-width="1.5">
-      <!-- 人とAIの対話 -->
-      <circle r="5" opacity="0">
-        <animate id="dialogue" attributeName="opacity" begin="0s;dialogue.end" dur="14s"
-                 values="0;1;1;0;0" keyTimes="0;0.015;0.24;0.26;1"/>
-        <animateMotion begin="dialogue.begin" dur="3.64s" path="M268 64H476"
-                       calcMode="linear" keyPoints="0;1;0;1" keyTimes="0;0.33;0.66;1"/>
+    <g class="motion" stroke="white" stroke-width="2">
+      <circle r="7" fill="#ed9854" opacity="0">
+        <animateMotion path="M276 52Q370 3 468 52" dur="14s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.13;1" calcMode="linear"/>
+        <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.01;0.12;0.13;1" dur="14s" repeatCount="indefinite"/>
       </circle>
-
-      <!-- 仕様書の確認とAIへの案内 -->
-      <g opacity="0">
-        <animate attributeName="opacity" begin="dialogue.begin+9s" dur="2.6s" values="0;1;1;0" keyTimes="0;0.1;0.9;1"/>
-        <circle r="5">
-          <animateMotion begin="dialogue.begin+9s" dur="2.6s" path="M138 288V118"/>
-        </circle>
-        <circle r="5">
-          <animateMotion begin="dialogue.begin+9s" dur="2.6s" path="M606 288V118"/>
-        </circle>
-      </g>
-    </g>
-
-    <g fill="#10665d" stroke="#fff" stroke-width="1.5">
-      <!-- AIによる更新 -->
-      <circle r="5" opacity="0">
-        <animate attributeName="opacity" begin="dialogue.begin+3.6s" dur="2s" values="0;1;1;0" keyTimes="0;0.1;0.9;1"/>
-        <animateMotion begin="dialogue.begin+3.6s" dur="2s" path="M526 106V202H502"/>
+      <circle r="7" fill="#429ebc" opacity="0">
+        <animateMotion path="M468 72Q370 23 276 72" dur="14s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.14;0.27;1" calcMode="linear"/>
+        <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.14;0.15;0.26;0.27;1" dur="14s" repeatCount="indefinite"/>
       </circle>
-
-      <!-- 正本から仕様書と工程判定へ -->
-      <g opacity="0">
-        <animate attributeName="opacity" begin="dialogue.begin+6s" dur="2.2s" values="0;1;1;0" keyTimes="0;0.1;0.9;1"/>
-        <circle r="5">
-          <animateMotion begin="dialogue.begin+6s" dur="2.2s" path="M310 246V268H214V288"/>
-        </circle>
-        <circle r="5">
-          <animateMotion begin="dialogue.begin+6s" dur="2.2s" path="M434 246V268H530V288"/>
-        </circle>
-      </g>
+    </g>
+    <g transform="translate(215 57)">
+      <animateTransform attributeName="transform" type="translate" values="215 57;222 49;215 57;215 57" keyTimes="0;0.05;0.13;1" dur="14s" repeatCount="indefinite"/>
+      <path fill="#ffdf99" d="M-31 19Q-48 10-44-8Q-40-30 0-30Q44-30 45-3Q46 24 4 26L-8 26Q-17 37-33 38Q-28 28-31 19Z"/>
+      <path d="M-17-2h1M0-2h1M17-2h1" stroke-width="7"/>
+    </g>
+    <g transform="translate(529 57)">
+      <animateTransform attributeName="transform" type="translate" values="529 57;529 57;522 49;529 57;529 57" keyTimes="0;0.14;0.19;0.27;1" dur="14s" repeatCount="indefinite"/>
+      <path fill="#b6efea" d="M31 19Q48 10 44-8Q40-30 0-30Q-44-30-45-3Q-46 24-4 26L8 26Q17 37 33 38Q28 28 31 19Z"/>
+      <path d="M-13-3l9 9 18-18" fill="none" stroke-width="5"/>
     </g>
 
-    <g fill="none" stroke="#10665d" stroke-width="2">
-      <rect x="248" y="154" width="248" height="96" rx="16" opacity="0">
-        <animate attributeName="opacity" begin="dialogue.begin+5.3s" dur="1.5s" values="0;0.8;0.8;0"/>
-      </rect>
-      <g opacity="0">
-        <animate attributeName="opacity" begin="dialogue.begin+7.9s" dur="1.8s" values="0;0.8;0.8;0"/>
-        <rect x="20" y="298" width="236" height="92" rx="12"/>
-        <rect x="398" y="298" width="326" height="92" rx="12"/>
+    <!-- 人 -->
+    <g transform="translate(119 174)">
+      <ellipse cy="92" rx="87" ry="10" fill="#edf1f6" stroke="none"/>
+      <path fill="#ffb65e" d="M-66 88Q-64 21-6 24Q46 20 60 66L60 88Z"/>
+      <path fill="#f28c48" d="M-48 44Q-69 36-53 19L29 21Q48 39 14 47Q-19 55-48 44Z"/>
+      <path fill="#ffcfad" d="M-17 17V35Q-7 49 10 36V17Z"/>
+      <path d="M-28 56l-3 19M10 56l2 19" stroke="white" stroke-width="4"/>
+      <circle cx="-48" cy="-67" r="25" fill="#33405b"/>
+      <path fill="#33405b" d="M-52 20Q-79 4-66-43Q-53-84-6-78Q53-76 56-23L52 17Q35 39-52 20Z"/>
+      <path fill="#ffe0bf" d="M-41-12Q-64-22-61-1Q-59 13-42 11Q-27 37 9 35Q53 33 54-5L51-32Q20-36 9-55Q-4-31-37-25L-38-10Z"/>
+      <path fill="#33405b" d="M-57-18Q-27-21-15-43Q-18-30-29-23Q-4-28 9-55Q21-33 53-28Q35-76-13-69Q-51-64-57-18Z"/>
+      <path d="M-43-48Q-35-59-22-61M-56-77l6-4" fill="none" stroke="#687692"/>
+      <path d="M-18-14q5-5 11-2M30-17q6-2 10 2" fill="none" stroke-width="2.5"/>
+      <g fill="#243957" stroke="none">
+        <ellipse cx="-10" cy="-4" rx="4" ry="6"/>
+        <ellipse cx="35" cy="-4" rx="4" ry="6"/>
       </g>
-      <!-- 未決事項がある場合の停止条件 -->
-      <path d="M426 380H696" stroke="#974619" stroke-linecap="round" opacity="0">
-        <animate attributeName="opacity" begin="dialogue.begin+11.6s" dur="2.2s" values="0;1;1;0"/>
+      <g fill="#ff9d89" stroke="none">
+        <ellipse cx="-21" cy="8" rx="9" ry="5"/>
+        <ellipse cx="43" cy="8" rx="7" ry="5"/>
+      </g>
+      <path d="M5 7Q14 20 23 7" fill="none"/>
+      <path fill="#ffe0bf" d="M69 46L81 31Q86 18 100 18L114 18Q122 19 118 26L105 34L115 33Q124 34 120 41L99 51L85 59Z"/>
+      <path fill="#ffb65e" d="M36 49L53 58 68 38 91 57Q66 104 27 79"/>
+      <path d="M62 47l22 17" stroke="#f28c48" stroke-width="5"/>
+    </g>
+
+    <!-- AI -->
+    <g transform="translate(627 174)">
+      <ellipse cy="92" rx="87" ry="10" fill="#edf1f6" stroke="none"/>
+      <path fill="#bed7ee" d="M-18 23H18V47H-18Z"/>
+      <path fill="#e7f4ff" d="M-57 51Q-58 35-40 35H40Q58 35 57 51L49 80Q47 89 36 89H-36Q-47 89-49 80Z"/>
+      <path d="M-38 80H38" stroke="#bdd7eb" stroke-width="6"/>
+      <path d="M-15 58q8-13 15 0t15 0" fill="none" stroke="#32acaa" stroke-width="5"/>
+      <path d="M8-51L17-81" fill="none"/>
+      <circle cx="18" cy="-84" r="10" fill="#58d9c7"/>
+      <rect x="-78" y="-26" width="156" height="39" rx="15" fill="#83b8ea"/>
+      <rect x="-66" y="-61" width="132" height="91" rx="35" fill="#e7f4ff"/>
+      <path d="M-43-48Q-35-54-21-53" fill="none" stroke="white" stroke-width="6"/>
+      <rect x="-54" y="-42" width="108" height="59" rx="24" fill="#243957"/>
+      <path d="M-33-13q10-16 20 0M13-13q10-16 20 0M-8-5q8 11 16 0" fill="none" stroke="#74ecda" stroke-width="5"/>
+      <path d="M-37 0h8M29 0h8" stroke="#ffac91" stroke-width="5"/>
+      <path d="M52 53q20 0 13 25M-53 53Q-79 65-91 39" fill="none" stroke-width="17"/>
+      <path d="M52 53q20 0 13 25M-53 53Q-79 65-91 39" fill="none" stroke="#83b8ea" stroke-width="10"/>
+      <circle cx="64" cy="78" r="14" fill="#e7f4ff"/>
+      <path fill="#e7f4ff" d="M-103 40Q-115 37-119 25Q-122 17-114 16L-105 23L-112 7Q-113-4-103 0L-92 18L-87 10Q-79 5-77 14L-79 32Q-87 46-103 40Z"/>
+    </g>
+
+    <!-- YAML正本 -->
+    <path fill="#b6d6fa" d="M300 87H421L470 136V262Q470 273 459 273H300Q289 273 289 262V98Q289 87 300 87Z"/>
+    <path fill="#f6fbff" d="M286 79H410L457 126V251Q457 262 446 262H286Q275 262 275 251V90Q275 79 286 79Z"/>
+    <path fill="#a8cff9" d="M410 79V116Q410 126 420 126H457Z"/>
+    <path d="M300 141H431" stroke="#cadff2"/>
+    <g fill="none" stroke-width="5">
+      <path d="M300 163l6 6 10-12M300 196l6 6 10-12M300 229l6 6 10-12" stroke="#119b84"/>
+      <path d="M332 163h91M332 196h66M332 229h54" stroke="#6c94bb"/>
+      <path class="motion" d="M332 229h54" stroke="#206ad2" stroke-dasharray="54" stroke-dashoffset="54">
+        <animate attributeName="stroke-dashoffset" values="54;54;0;0;54;54" keyTimes="0;0.31;0.44;0.48;0.55;1" dur="14s" repeatCount="indefinite" calcMode="linear"/>
+        <animate attributeName="opacity" values="1;1;0;0" keyTimes="0;0.48;0.55;1" dur="14s" repeatCount="indefinite"/>
       </path>
     </g>
+    <g transform="translate(389 230)">
+      <animateTransform attributeName="transform" type="translate" values="389 230;389 230;332 229;386 229;389 230;389 230" keyTimes="0;0.27;0.31;0.44;0.5;1" dur="14s" repeatCount="indefinite"/>
+      <g transform="rotate(30)">
+        <path fill="#ffbf49" d="M-10-23V-85H10V-23Z"/>
+        <path fill="#ff977d" d="M-10-85V-94Q-10-100-4-100H4Q10-100 10-94V-85Z"/>
+        <path fill="#fff0cc" d="M-10-23L0 0 10-23Z"/>
+        <path fill="#243957" d="M-4-9L0 0 4-9Z"/>
+        <path d="M-10-76H10M0-68V-33" stroke-width="3"/>
+      </g>
+    </g>
+
+    <!-- 正本から仕様書とワークフローへ -->
+    <g stroke="#5488bf" fill="none" stroke-width="4">
+      <path d="M372 274V287Q372 303 356 303H230Q214 303 214 319V335M204 325l10 10 10-10"/>
+      <path d="M372 287Q372 303 388 303H453Q469 303 469 319V332M459 322l10 10 10-10"/>
+    </g>
+    <g class="motion" fill="#2782e5" stroke="white" stroke-width="2">
+      <circle r="7" opacity="0">
+        <animateMotion path="M372 274V287Q372 303 356 303H230Q214 303 214 319V335" keyPoints="0;0;1;1" keyTimes="0;0.46;0.61;1" calcMode="linear" dur="14s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.46;0.47;0.6;0.62;1" dur="14s" repeatCount="indefinite"/>
+      </circle>
+      <circle r="7" opacity="0">
+        <animateMotion path="M372 274V287Q372 303 388 303H453Q469 303 469 319V332" keyPoints="0;0;1;1" keyTimes="0;0.46;0.61;1" calcMode="linear" dur="14s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.46;0.47;0.6;0.62;1" dur="14s" repeatCount="indefinite"/>
+      </circle>
+    </g>
+    <!-- 生成されたページ -->
+    <g transform="translate(168 380) rotate(-9)">
+      <animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;0 0;0 -7;0 0;0 0" keyTimes="0;0.6;0.64;0.69;1" dur="14s" repeatCount="indefinite"/>
+      <path fill="#f0f8ff" d="M-49-39H31L49-21V39H-49Z"/>
+      <path fill="#b7d9fc" d="M31-39V-21H49Z"/>
+      <text y="-9" font-size="15" stroke="none">Markdown</text>
+      <path d="M-36 5H30M-36 16H11M-36 27H25" stroke="#739ec7"/>
+    </g>
+    <g transform="translate(262 380) rotate(9)">
+      <animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;0 0;0 -7;0 0;0 0" keyTimes="0;0.62;0.66;0.71;1" dur="14s" repeatCount="indefinite"/>
+      <path fill="#edfbf7" d="M-45-39H27L45-21V39H-45Z"/>
+      <path fill="#91dfcc" d="M27-39V-21H45Z"/>
+      <text y="-9" font-size="17" stroke="none">HTML</text>
+      <rect x="-30" y="2" width="22" height="24" rx="3" fill="#91dfcc" stroke="none"/>
+      <path d="M2 5H29M2 15H21M2 25H29" stroke="#55a99e"/>
+    </g>
+
+    <!-- 次の作業の案内と未決での停止 -->
+    <g stroke="#289d91" fill="none" stroke-width="5">
+      <path d="M505 380H605Q627 380 627 358V306M616 317l11-11 11 11"/>
+    </g>
+    <g transform="translate(463 381)">
+      <g>
+        <animateTransform attributeName="transform" type="rotate" values="0;0;180;180" keyTimes="0;0.59;0.8;1" dur="14s" repeatCount="indefinite"/>
+        <path fill="#73d6c4" d="M-8-41H8L10-32 16-29 24-34 34-24 29-16 32-10 41-8V8L32 10 29 16 34 24 24 34 16 29 10 32 8 41H-8L-10 32-16 29-24 34-34 24-29 16-32 10-41 8V-8L-32-10-29-16-34-24-24-34-16-29-10-32Z"/>
+        <circle r="18" fill="white"/>
+        <path d="M0-16V16M-16 0H16" stroke="#73d6c4" stroke-width="5"/>
+      </g>
+    </g>
+    <g class="motion">
+      <circle r="7" fill="#15b6a0" stroke="white" stroke-width="2" opacity="0">
+        <animateMotion path="M510 380H586" keyPoints="0;0;1;1" keyTimes="0;0.67;0.8;1" calcMode="linear" dur="14s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.67;0.68;0.8;0.82;1" dur="14s" repeatCount="indefinite"/>
+      </circle>
+    </g>
+    <g transform="translate(627 380)">
+      <circle class="motion" r="37" fill="none" stroke="#ff8581" opacity="0">
+        <animate attributeName="r" values="37;37;51;51;37;51;51" keyTimes="0;0.79;0.86;0.88;0.89;0.96;1" dur="14s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0;0;0.8;0;0;0.8;0;0" keyTimes="0;0.79;0.8;0.86;0.89;0.9;0.96;1" dur="14s" repeatCount="indefinite"/>
+      </circle>
+      <path fill="#ed5655" stroke="#bc3e45" d="M-15-36H15L36-15V15L15 36H-15L-36 15V-15Z"/>
+      <path fill="none" stroke="white" stroke-width="2.5" d="M-13-30H13L30-13V13L13 30H-13L-30 13V-13Z"/>
+      <path d="M-8-12V12M8-12V12" stroke="white" stroke-width="9"/>
+    </g>
+  </g>
+  <g font-size="17">
+    <text x="119" y="294">人</text>
+    <text x="627" y="294">AI</text>
+    <text x="348" y="122" font-size="22">YAML正本</text>
+    <text x="214" y="448">仕様書</text>
+    <text x="463" y="448">ワークフロー</text>
+    <text x="627" y="448" style="fill:#bc3e45">未決で停止</text>
   </g>
 </svg>
