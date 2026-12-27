@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="744" height="408" viewBox="0 0 744 408" xml:lang="ja" role="img" aria-labelledby="title description">
+  <title id="title">TORAの仕様駆動開発</title>
+  <desc id="description">人とAIが対話し、AIが仕様の正本であるYAMLを更新します。人はYAMLから生成した仕様書を確認し、判断・承認します。ワークフローCLIは記録から工程を判定し、AIに次の作業を案内します。未決事項があれば承認・完了への進行を止めます。AIは承認済みの仕様に沿って実装します。</desc>
+  <rect width="744" height="408" fill="#fff"/>
+  <g font-family="Noto Sans CJK JP, Hiragino Sans, Yu Gothic, Meiryo, sans-serif" text-anchor="middle" fill="#24374b" font-size="15">
+    <!-- 人とAIの対話 -->
+    <g fill="#edf5ff" stroke="#a9c6e7">
+      <rect x="20" y="18" width="236" height="88" rx="12"/>
+      <rect x="488" y="18" width="236" height="88" rx="12"/>
+    </g>
+    <g fill="#174a80" font-size="21" font-weight="bold">
+      <text x="138" y="54">人</text>
+      <text x="606" y="54">AI</text>
+    </g>
+    <text x="138" y="82">判断・承認</text>
+    <text x="606" y="82">聞き取り・作成・実装</text>
+    <g fill="none" stroke="#55728d" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M268 64H476 M275 58l-7 6 7 6 M469 58l7 6-7 6"/>
+      <path d="M138 288V118 M132 125l6-7 6 7"/>
+      <path d="M606 288V118 M600 125l6-7 6 7"/>
+    </g>
+    <text x="372" y="48">対話・合意</text>
+    <text x="90" y="205">内容を確認</text>
+    <text x="660" y="205">次の作業を</text>
+    <text x="660" y="226">案内</text>
+
+    <!-- 仕様の正本と更新 -->
+    <rect x="252" y="158" width="240" height="88" rx="12" fill="#10665d"/>
+    <g fill="#fff">
+      <text x="372" y="195" font-size="22" font-weight="bold">YAML正本</text>
+      <text x="372" y="222">仕様の正本</text>
+    </g>
+    <g fill="none" stroke="#10665d" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M526 106V202H502 M509 196l-7 6 7 6"/>
+      <path d="M310 246V268H214V288 M208 281l6 7 6-7"/>
+      <path d="M434 246V268H530V288 M524 281l6 7 6-7"/>
+    </g>
+    <text x="470" y="138" fill="#10665d">仕様を更新</text>
+    <text x="168" y="273" fill="#10665d">生成</text>
+    <text x="482" y="260" font-size="14" fill="#10665d">工程判定の材料</text>
+
+    <!-- 閲覧用の仕様書と工程の制御 -->
+    <rect x="20" y="298" width="236" height="92" rx="12" fill="#f5f8fb" stroke="#bdcbd9"/>
+    <rect x="398" y="298" width="326" height="92" rx="12" fill="#f5f8fb" stroke="#bdcbd9"/>
+    <g font-size="18" font-weight="bold">
+      <text x="138" y="336">生成仕様書</text>
+      <text x="561" y="326">ワークフローCLI</text>
+    </g>
+    <text x="138" y="364">Markdown・HTML</text>
+    <text x="561" y="350">工程判定・次にやることの案内</text>
+    <text x="561" y="374" fill="#974619" font-weight="bold">未決事項があれば承認・完了の前で停止</text>
+  </g>
+</svg>
