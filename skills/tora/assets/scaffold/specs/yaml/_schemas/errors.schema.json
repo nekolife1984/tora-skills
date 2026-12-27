@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "エラー登録簿",
+  "type": "object",
+  "properties": {
+    "errors": {
+      "title": "エラー",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "コード",
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "title": "メッセージ",
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "title": "重大度",
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error",
+              "critical"
+            ]
+          },
+          "remedy": {
+            "title": "対処",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "severity",
+          "remedy"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "errors"
+  ],
+  "additionalProperties": false
+}

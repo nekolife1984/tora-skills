@@ -1,0 +1,13 @@
+id: SPEC-COUNT-001
+title: 送信時の文字数
+description: 入力の文字数をUnicodeコードポイントで数える。
+rationale: 空文字を含む入力の長さを同じ単位で示すため。
+upstream:
+  - {relation: satisfies, id: REQ-COUNT-001}
+rules:
+  - id: R1
+    pattern: event-driven
+    text: 送信時に入力のUnicodeコードポイント数を表示する。
+  - id: R2
+    pattern: event-driven
+    text: 空文字の送信時は0を表示する。

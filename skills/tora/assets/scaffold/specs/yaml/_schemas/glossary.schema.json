@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "用語集",
+  "type": "object",
+  "properties": {
+    "terms": {
+      "title": "用語",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "title": "用語",
+            "type": "string",
+            "minLength": 1
+          },
+          "aliases": {
+            "title": "別名",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "definition": {
+            "title": "定義",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "term",
+          "definition"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "terms"
+  ],
+  "additionalProperties": false
+}

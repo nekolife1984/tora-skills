@@ -1,0 +1,11 @@
+id: DES-BOOK-001
+title: 予約サービス
+description: 予約の受付と保存を分ける。
+rationale: 予約規則の変更を保存処理から独立させる。
+upstream:
+  - {relation: realizes, id: SPEC-BOOK-001}
+  - {relation: uses, id: DATA-BOOK-001}
+  - {relation: based_on, id: NFR-BOOK-001}
+components:
+  - {name: 受付, responsibility: 予約の重複を検査する, technology: Python}
+  - {name: 保存, responsibility: 予約を保存する, technology: SQLite}

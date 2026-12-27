@@ -1,0 +1,6 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 外部システム（必須）
+systems:
+- name: <名前>
+  purpose: <用途>
+  contact: <連絡先>

@@ -1,0 +1,6 @@
+id: POL-COUNT-001
+title: 入力の扱い
+description: 入力をそのまま数える。
+rationale: 空白も入力の一部だから。
+scope: 文字数の表示
+policy: 入力の前後の空白を取り除かない。

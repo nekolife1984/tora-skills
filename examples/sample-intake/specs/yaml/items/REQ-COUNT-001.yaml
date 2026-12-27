@@ -1,0 +1,6 @@
+id: REQ-COUNT-001
+title: 入力の長さを確認できる
+description: 送信時に入力の文字数を表示する。
+rationale: 利用者が送信した入力の長さを確認するため。
+priority: must
+source: docs/legacy-count.md

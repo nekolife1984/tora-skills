@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img">
+  <title>予約確認画面</title>
+  <rect width="960" height="540" fill="#f4f1ea"/>
+  <rect width="960" height="72" fill="#173f35"/>
+  <text x="48" y="47" font-family="sans-serif" font-size="28" font-weight="bold" fill="#ffffff">図書予約</text>
+  <rect x="48" y="104" width="864" height="388" rx="16" fill="#ffffff"/>
+  <text x="88" y="168" font-family="sans-serif" font-size="34" font-weight="bold" fill="#1f2937">予約確認</text>
+  <text x="88" y="248" font-family="sans-serif" font-size="20" fill="#6b7280">受付番号</text>
+  <text x="88" y="304" font-family="sans-serif" font-size="44" font-weight="bold" fill="#1f2937">R-0001</text>
+  <rect x="88" y="356" width="300" height="64" rx="10" fill="#ffffff" stroke="#147a5a" stroke-width="3"/>
+  <text x="238" y="398" text-anchor="middle" font-family="sans-serif" font-size="26" font-weight="bold" fill="#147a5a">戻る</text>
+</svg>

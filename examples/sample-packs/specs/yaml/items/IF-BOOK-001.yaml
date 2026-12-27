@@ -1,0 +1,19 @@
+id: IF-BOOK-001
+title: 通知の送信
+description: 配信サービスに受取通知を依頼する。
+rationale: 開館時刻に通知を届ける。
+upstream:
+  - {relation: satisfies, id: REQ-BOOK-001}
+kind: api
+participants:
+  - {system: 配信サービス, role: 送信先}
+protocol: HTTPS
+endpoint: /messages
+method: POST
+inputs:
+  - {name: 受付番号, type: 文字列, required: true}
+outputs:
+  - {name: 配信ID, type: 文字列}
+auth: サービス用トークン
+idempotency: 同じ受付番号の通知は一度だけ送信する。
+uses_errors: [DUPLICATE]

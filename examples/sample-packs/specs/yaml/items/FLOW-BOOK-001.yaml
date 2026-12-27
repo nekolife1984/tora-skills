@@ -1,0 +1,11 @@
+id: FLOW-BOOK-001
+title: 予約手続き
+description: 予約して受付番号を確認する。
+rationale: 利用者の操作順を確認する。
+upstream:
+  - {relation: satisfies, id: REQ-BOOK-001}
+steps:
+  - {id: select, actor: 利用者, action: 予約する, screen: SCR-BOOK-001, spec: SPEC-BOOK-001, next: confirm, condition: 受付成功}
+  - {id: confirm, actor: 利用者, action: 番号を確認する, screen: SCR-BOOK-002}
+branches:
+  - {from: select, condition: 受付失敗}

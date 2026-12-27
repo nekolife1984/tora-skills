@@ -1,0 +1,44 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 項目ID（必須）
+id: STATE-COMMON-001
+# タイトル（必須）
+title: <タイトル>
+# 概要（必須）
+description: <概要>
+# 理由（必須）
+rationale: <理由>
+# 構成要素（任意）
+# component: <構成要素>
+# 担当（任意）
+# owner: <担当>
+# タグ（任意）
+# tags: []
+# 未決事項（任意）
+# open_questions: []
+# 確認待ち（任意）
+# pending_confirmations:
+# - what: <確認内容>
+#   owner: <担当>
+#   evidence: <必要な証拠>
+#   blocks: <停止する工程>
+#   due: <期限>
+# 用語（任意）
+# uses_terms: []
+# パラメータ（任意）
+# uses_params: []
+# 上流（必須、1件以上）
+upstream:
+- relation: entity
+  id: DATA-COMMON-001
+# 状態（必須、1件以上）
+states:
+- name: <名前>
+  initial: true
+  final: true
+# 遷移（必須）
+transitions:
+- from: <名前>
+  to: <名前>
+  trigger: <契機>
+  condition: <条件>
+  action: <動作>

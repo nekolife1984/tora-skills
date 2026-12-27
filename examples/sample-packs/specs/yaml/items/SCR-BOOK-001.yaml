@@ -1,0 +1,13 @@
+id: SCR-BOOK-001
+title: 図書選択
+description: 選んだ図書を予約する。
+rationale: 誤った図書の予約を防ぐ。
+upstream:
+  - {relation: realizes, id: SPEC-BOOK-001}
+screen_image: screens/selection.svg
+elements:
+  - {name: 書名, kind: 見出し, description: 選択中の書名を表示する。}
+  - {name: 予約, kind: ボタン, description: 選択した図書を予約する。}
+actions:
+  - {action: 予約, calls: SPEC-BOOK-001, destination: SCR-BOOK-002, condition: 受付成功}
+uses_design: [操作色]

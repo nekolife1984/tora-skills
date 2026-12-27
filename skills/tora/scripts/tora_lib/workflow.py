@@ -1,0 +1,789 @@
+"""変更単位の履歴と正本から工程を導出する。"""
+
+from datetime import date, datetime
+
+from jsonschema import Draft202012Validator
+import yaml
+
+from .approval import load_snapshot
+from .bindings import binding_changes, binding_problems
+from .generate import supplemental_guides
+from .intake import load_maps, summarize
+from .project import CHANGES, read_yaml
+from .testing import latest_test_results, plan_problem, test_requirements
+from .records import CHANGE, PHASES, recorded_at, validate_change, validate_record
+from .revision import digest, implementation_files, implementation_version, specification
+
+
+INTERVIEW_ACTION = ("利用者範囲を聞いて specs/tora.yaml の review_policy を設定する。"
+                    "プロジェクトの目的を聞いて specs/tora.yaml の purpose に記入する。"
+                    "材料を確認して必要なパックを提案し、合意してから有効化する。"
+                    "プロジェクト題名、ドメイン名、変更単位の対象範囲を確認する。"
+                    "決まったことと未決事項を記録する")
+POLICY_GUIDANCE = {
+    "personal": "個人（personal）は通常利用を中心に考える",
+    "limited": "限定（limited）は通常利用に加え、権限とデータの取り違えを確認する",
+    "public": "公開（public）は悪用への対策、権限、入力検証、認証情報の扱いを最初から考える",
+}
+GUIDANCE = {
+    "聞き取り": (INTERVIEW_ACTION, ["interview"]),
+    "作成": ("正本を整え、影響候補への対応を記録する", ["authoring"]),
+    "レビュー": ("生成物を確認し、独立した仕様レビューを記録する", ["review"]),
+    "承認": ("提示された版の差分と詳細を人が確認する", ["review"]),
+    "実装": ("承認済みの仕様に対応する実装と検証対象を記録する", ["implementation"]),
+    "検証": ("テスト、受入判定、意味的チェック、実装レビューを確認する", ["verification"]),
+    "完了": ("完了した変更と記録を確認する。追加依頼や未決が出たら新しい変更単位を作り、未決を質問した時点で記録する", ["interview"]),
+    "取り下げ": ("取り下げの判断と履歴を確認する。続きは新しい変更単位で扱う", ["review"]),
+}
+
+
+def load_changes(project):
+    for ident, item in project.nodes.items():
+        for confirmation in item.get("pending_confirmations", []):
+            if "due" in confirmation:
+                try:
+                    date.fromisoformat(confirmation["due"])
+                except ValueError:
+                    project.issue("structure", ident, "確認待ちの due は YYYY-MM-DD で指定してください。")
+            if confirmation["blocks"] not in PHASES:
+                project.issue("structure", ident, f"確認待ち（{confirmation['what']}）の blocks が不正です。"
+                              f"工程名を指定してください（{'、'.join(PHASES)}）。")
+    for path in sorted((project.root / CHANGES).glob("*.yaml")):
+        try:
+            change = read_yaml(path)
+            error = next(Draft202012Validator(CHANGE).iter_errors(change), None)
+            if error:
+                raise ValueError(error.message)
+            ident = change["id"]
+            if ident in project.changes:
+                raise ValueError(f"変更ID {ident} が重複しています。")
+            project.changes[ident] = change
+            project.change_paths[ident] = path
+            load_maps(project, change)
+        except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
+            project.issue("structure", path.name, f"{path.name} {error}")
+
+
+def stage(phase, reasons=(), decisions=(), back=None, *, action=None):
+    default_action, docs = GUIDANCE[phase]
+    return {
+        "phase": phase, "stop_reasons": list(reasons), "human_decisions": list(decisions),
+        "next_actions": [action or default_action], "return_to": back or phase,
+        "references": [f"references/{doc}.md" for doc in docs],
+    }
+
+
+def latest(records, kind):
+    return next((r for r in reversed(records) if r["type"] == kind), None)
+
+
+def recorded_after(records, first, second):
+    """同じ内容の追記があっても最後の出現位置で比較する。"""
+    return next((r is second for r in reversed(records) if r is first or r is second), False)
+
+
+def pending(records, revision, on_date):
+    questions = set()
+    topics = {}
+    waived = {}
+    for record in records:
+        kind = record["type"]
+        if kind == "interview":
+            questions.update(record["unresolved"])
+        elif kind == "question":
+            questions.add(record["topic"])
+        elif kind in ("confirmation", "recheck"):
+            topics[record["topic"]] = record
+            waived.pop(record["topic"], None)
+        elif kind == "decision":
+            questions.discard(record["topic"])
+            topics.pop(record["topic"], None)
+        elif kind == "exception":
+            valid = record["revision"] == revision and date.fromisoformat(record["expires"]) >= on_date
+            waived[record["topic"]] = record if valid else None
+    return sorted(questions), topics, waived
+
+
+def required_findings(review, policy):
+    required = {"normal", "privacy", "credentials", "money", "legal"}
+    if policy in ("limited", "public"):
+        required.add("access")
+    if policy == "public":
+        required.add("abuse")
+    return review["findings"] + [entry["finding"] for entry in review["assessment"]
+                                 if entry["category"] in required]
+
+
+def review_problem(review, policy):
+    if review["author"].strip() == review["reviewer"].strip():
+        return "作成者と別のレビュー担当者が必要です。"
+    if findings := required_findings(review, policy):
+        return "必須指摘が残っています。 " + "、".join(findings)
+    return None
+
+
+def apply_review_limit(unit, records, config):
+    """修正で版が変わっても、変更単位内で種別ごとに連続回数を数える。"""
+    counts = {"review": 0, "implementation_review": 0}
+    for record in records:
+        kind = record["type"]
+        if kind == "review_continue":
+            counts[record["review"]] = 0
+        elif kind in counts:
+            counts[kind] = counts[kind] + 1 if required_findings(record, config["review_policy"]) else 0
+    limit = config["review_limit"]
+    actions = []
+    for kind, label in (("review", "仕様レビュー"), ("implementation_review", "実装レビュー")):
+        if counts[kind] <= limit:
+            continue
+        reason = (f"{label}で必須指摘が {counts[kind]} 回連続で残り、上限 {limit} 回を超えました。"
+                  "継続するか人の判断が必要です。")
+        unit["stop_reasons"].append(reason)
+        unit["human_decisions"].append(reason)
+        actions.append(f"人が継続を決めたら records に review_continue（review: {kind}、actor、reason）を"
+                       "追記し、指摘を解消して再レビューする")
+    if actions:
+        unit["next_actions"] = actions
+        for key in ("can_request", "can_approve", "can_implement", "completion_template"):
+            unit.pop(key, None)
+
+
+def verification_problems(records, version, required, targets, waived, inputs, author, policy):
+    current = [r for r in records if r.get("implementation") == version]
+    reasons = []
+    tests = latest_test_results(current, inputs)
+    for key in sorted(required):
+        test = tests.get(key)
+        if not test:
+            reasons.append(f"{key} のテスト実行記録がありません。")
+        elif test["result"] == "error":
+            reasons.append(f"{key} のテスト実行エラーです。")
+        elif test["result"] != "pass":
+            reasons.append(f"{key} のテストが未合格です。")
+        elif test["acceptance"] != "pass":
+            reasons.append(f"{key} の受入判定が未合格です。")
+    review = latest(current, "implementation_review")
+    semantic = {r["target"]: r for r in current if r["type"] == "semantic"}
+    for key in targets:
+        record = semantic.get(key)
+        if not record:
+            reasons.append(f"{key} の意味的チェックの記録がありません。")
+        elif record["actor"].strip() == author.strip() or (review and record["actor"].strip() == review["author"].strip()):
+            reasons.append(f"{key} の意味的チェックには実装者と別の判定者が必要です。")
+        elif record["result"] == "error":
+            reasons.append(f"{key} の意味的チェックでエラーが発生しました。")
+        elif record["result"] != "pass" and (waived.get(key) or {}).get("implementation") != version:
+            reason = f"{key} の意味的チェックが未充足です（{record['result']}）。"
+            if key in waived and not waived[key]:
+                reason += " 例外の期限切れまたは仕様の版の変更により再判定が必要です。"
+            reasons.append(reason)
+    if not review:
+        reasons.append("実装レビューの記録がありません。")
+    elif review["author"] != author:
+        reasons.append("実装レビューの作成者と着手時の実装者が一致しません。")
+    elif problem := review_problem(review, policy):
+        reasons.append(problem)
+    return reasons
+
+
+def used_exceptions(records, version, targets, topics, confirmations, waived):
+    used = set(topics) | {item["what"] for item in confirmations}
+    semantic = {r["target"]: r for r in records
+                if r["type"] == "semantic" and r["implementation"] == version}
+    used.update(key for key in targets if semantic[key]["result"] != "pass")
+    return [{key: waived[topic][key] for key in ("topic", "revision", "implementation", "expires")
+             if key in waived[topic]} for topic in sorted(used)]
+
+
+def recorded_confirmations(topics):
+    return [{"what": topic, "owner": record["owner"], "evidence": record["evidence"], "blocks": "作成"}
+            for topic, record in topics.items() if record["type"] == "confirmation"]
+
+
+def completion_digest(ident, records, completion):
+    # 雛形には含めず、complete が確認した履歴と完了記録を一緒に固定する。
+    evidence = {key: value for key, value in completion.items() if key != "completion_digest"}
+    return digest({"id": ident, "records": records, "completion": evidence})
+
+
+def frozen_completion(change, records):
+    """最初に成立した完了記録までの証拠だけを照合する。"""
+    for index, record in enumerate(records):
+        if record["type"] != "completion":
+            continue
+        prefix = records[:index]
+        if (record["completion_digest"] == completion_digest(change["id"], prefix, record)
+                and not completion_problem(prefix, record, change)):
+            return record
+
+
+def make_completion(change, template, actor, at, evidence):
+    record = {**template, "actor": actor, "at": at, "evidence": evidence}
+    records = change["records"]
+    record["completion_digest"] = completion_digest(change["id"], records, record)
+    validate_record(record, {})
+    return record
+
+
+def completion_problem(records, completion, change):
+    revision = completion["revision"]
+    version = completion["implementation"]
+    current = [r for r in records if r.get("revision") == revision]
+    at = recorded_at(completion)
+    policy = completion["review_policy"]
+    if problem := sequence_problem(records, revision, at, policy):
+        return problem["stop_reasons"][0]
+    impl = latest(records, "implementation")
+    files = completion["implementation_files"]
+    if ([item["path"] for item in files] != impl["files"] or implementation_version(files) != version
+            or not set(impl["tests"]) <= set(completion["tests"])
+            or impl["semantic_targets"] != completion["semantic_targets"]):
+        return "実装記録と完了時の証拠が一致しません。"
+    questions, topics, waived = pending(records, revision, at.date())
+    confirmations = completion["pending_confirmations"]
+    if completion["unresolved"] or questions or not latest(records, "interview"):
+        return "聞き取り記録と未決事項を確認してください。"
+    if any(item not in confirmations for item in recorded_confirmations(topics)):
+        return "確認待ちの記録が不足しています。"
+    if any(not waived.get(topic) for topic in topics) or any(not waived.get(item["what"]) for item in confirmations):
+        return "完了日時点の確認待ちと例外の期限を確認してください。"
+    plan = latest(current, "test_plan")
+    boundary = latest(current, "boundary")
+    if (not plan or plan_problem(change["id"], plan, impl["tests"])
+            or plan["version"] != completion["test_plan_version"]
+            or sorted(plan["targets"] + plan["regression"]) != completion["tests"]):
+        return "テストの対応付けと完了記録が一致しません。"
+    if (not boundary or set(impl["files"]) != set(boundary["files"])
+            or not recorded_after(current, latest(current, "approval"), boundary)
+            or not recorded_after(current, boundary, impl)):
+        return "実装の境界が一致しません。"
+    if problems := binding_changes(records, revision, completion["implementation_bindings"],
+                                   set(change["targets"]["delete"]), implementation=impl):
+        return problems[0]
+    if reasons := verification_problems(current, version, completion["tests"], completion["semantic_targets"],
+                                        waived, plan["inputs"], boundary["author"], policy):
+        return reasons[0]
+    if completion["exceptions"] != used_exceptions(
+            current, version, completion["semantic_targets"], topics, confirmations, waived):
+        return "使用した例外が完了記録と一致しません。"
+    decisions = impact_decisions(records)
+    if (completion["impact_decisions"] != decisions
+            or set(completion["impact_candidates"]) != completion["impact_basis"].keys()
+            or impact_waiting(completion, latest(current, "review"), change, completing=True)):
+        return "影響候補と判断記録が一致しません。"
+
+
+def impact_decisions(records):
+    return {r["target"]: r for r in records if r["type"] == "impact"}
+
+
+def show_impact(project, change, result):
+    result["impact_decisions"] = impact_decisions(change["records"])
+    current = [r for r in change["records"] if r.get("revision") == result["revision"]]
+    review = latest(current, "review")
+    candidates = set(result["impact_candidates"])
+    reviewed = set(review["impact_candidates"]) if review else set()
+    decided = impact_decisions(current).keys()
+    targets = {key for ids in change["targets"].values() for key in ids}
+    result["impact_candidates"] = sorted((candidates | reviewed | decided) - targets)
+    removed = {}
+    for key in result["impact_candidates"]:
+        data = {
+            "revision": result["revision"], "proposal": change["proposal"],
+            "kind": change["kind"], "base_revision": change["base_revision"],
+            "candidate": project.nodes.get(key),
+        }
+        if key in project.image_hashes:
+            data["image_hash"] = project.image_hashes[key]
+        if key not in candidates:
+            removed[key] = "リンク解除" if key in project.nodes else "削除"
+            data["state"] = removed[key]
+        result["impact_basis"][key] = digest(data)
+    if removed:
+        result["impact_removed"] = removed
+
+
+def impact_waiting(result, review, change, *, changes=None, completing=False):
+    decisions = result["impact_decisions"]
+    reviewed_basis = review["impact_basis"] if review else None
+    bases = result["impact_basis"]
+    if reviewed_basis and not reviewed_basis.keys() <= bases.keys():
+        return ["レビュー済みの影響候補の判断根拠が不足しています。"]
+    presented = completing or latest(change["records"], "presentation")
+    waiting = []
+    for key, basis in bases.items():
+        state = result.get("impact_removed", {}).get(key)
+        label = f"{key}（{state}）" if state else key
+        # レビュー後に増えた子の未判断だけを完了時まで待つ。
+        if key not in decisions:
+            if completing or reviewed_basis is None or key in reviewed_basis:
+                waiting.append(f"{label} の対応範囲を判断してください。")
+        elif decisions[key]["basis"] != basis:
+            waiting.append(f"{label} の影響判断は要再確認です。現在の根拠で判断を記録してください。")
+        elif decisions[key]["action"] != "include":
+            continue
+        elif not presented:
+            waiting.append(f"{key} を変更対象に加えてください。")
+        else:
+            successor = decisions[key].get("successor")
+            if not successor:
+                waiting.append(f"{key} の引き継ぎ先の変更IDを impact.successor に記録してください。")
+            elif successor == change["id"]:
+                waiting.append(f"{key} の引き継ぎ先には {successor} 以外の変更IDを指定してください。")
+            elif changes is not None:
+                # 完了後の照合には、完了時に固定した判断だけを使う。
+                if successor not in changes:
+                    waiting.append(f"{key} の引き継ぎ先の変更 {successor} がありません。")
+                elif not any(key in ids for ids in changes[successor]["targets"].values()):
+                    waiting.append(f"{successor} の変更対象に {key} を加えてください。")
+    return waiting
+
+
+def pending_stage(records, questions, topics, waived, waiting, *, needs_targets=False):
+    if not latest(records, "interview"):
+        if needs_targets:
+            return stage("聞き取り", ["聞き取り記録がありません。", "変更対象のIDが未定です。"], questions,
+                         action=f"{INTERVIEW_ACTION}。変更対象を確認する")
+        return stage("聞き取り", ["聞き取り記録がありません。"], questions)
+    if questions:
+        return stage("聞き取り", ["未決事項が残っています。"], questions, action="未決事項を確認し、判断を追記する")
+    if needs_targets:
+        return stage("聞き取り", ["変更対象のIDが未定です。"], ["変更対象の選定"],
+                     action="変更対象を確認し、targets の追加・更新・削除に対象IDを記録する")
+    for topic, record in topics.items():
+        if not waived.get(topic):
+            label = "要再確認" if record["type"] == "recheck" else "確認待ち"
+            reason = f"{label}（{topic}）"
+            if topic in waived:
+                reason += " 例外の期限切れまたは版の変更"
+            waiting.append(reason)
+    if waiting:
+        return stage("作成", waiting, waiting, action="停止理由にある確認・判断を済ませ、正本と変更記録に反映する")
+
+
+def sequence_problem(records, revision, at, policy):
+    """進行中と完了時で同じ記録順と承認日時を確認する。"""
+    positions = {r["type"]: i for i, r in enumerate(records)
+                 if r["type"] != "review" or r["revision"] == revision}
+    review = records[positions["review"]] if "review" in positions else None
+    if not review or review != latest(records, "review"):
+        if latest(records, "review"):
+            reason = "レビュー後に仕様が変わりました。現在の版を再レビューしてください。"
+            if latest(records, "approval"):
+                reason += " 以前の承認は失効しました。"
+            return stage("作成", [reason], action="現在の仕様を再レビューし、結果を記録する")
+        return stage("レビュー", ["仕様レビューの記録がありません。"], back="作成")
+    if problem := review_problem(review, policy):
+        return stage("作成", [problem], action="仕様レビューの指摘を解消し、独立したレビューを記録する")
+    presentation = latest(records, "presentation")
+    approval = latest(records, "approval")
+    if not presentation or presentation["revision"] != revision:
+        action = "再提示" if presentation else "提示"
+        return {**stage("承認", ["現在の版の差分と詳細の提示記録がありません。"], ["提示内容の確認と承認"], "作成",
+                        action=f"現在の版の差分と詳細を{action}し、人の承認を求める"), "can_request": True}
+    if positions["presentation"] < positions["review"]:
+        return {**stage("承認", ["仕様レビューの後に差分と詳細を再提示してください。"], ["再提示と承認"],
+                        action="現在の版の差分と詳細を再提示し、人の承認を求める"), "can_request": True}
+    if not approval or approval["request_id"] != presentation["request_id"]:
+        return {**stage("承認", ["現在の依頼に対する承認がありません。"], ["承認または保留"], "作成"),
+                "can_request": True, "can_approve": True, "presentation": presentation}
+    if positions["approval"] < positions["presentation"]:
+        return stage("承認", ["提示の後に承認を記録してください。"], action="提示後の承認を記録する")
+    if recorded_at(approval) > at:
+        return stage("承認", ["完了日時は承認日時以降にしてください。"], action="承認日時以降の完了日時を指定する")
+    impl = latest(records, "implementation")
+    if not impl or impl["revision"] != revision:
+        return stage("実装", ["現在の仕様に対する実装記録がありません。"])
+    if positions["implementation"] < positions["approval"]:
+        return stage("実装", ["承認の後に実装を記録してください。"], action="承認後の実装と検証対象を記録する")
+
+
+def derive(project, change, result, questions, topics, waived, at, active_changes):
+    records = change["records"]
+    revision = result["revision"]
+    scope = project.scope(change)
+    current = [r for r in records if r.get("revision") == revision]
+    review = latest(current, "review")
+    waiting = impact_waiting(result, review, change, changes=active_changes)
+    waiting.extend(reason for summary in result["intake"] for reason in summary["stop_reasons"])
+    for key in sorted(scope):
+        questions.extend(project.nodes.get(key, {}).get("open_questions", []))
+    for key in change["targets"]["delete"]:
+        if key in project.nodes:
+            waiting.append(f"削除対象 {key} が残っています。")
+    if blocked := pending_stage(records, questions, topics, waived, waiting):
+        return blocked
+    blocked = sequence_problem(records, revision, at, project.config["review_policy"])
+    if blocked and blocked["phase"] != "実装":
+        return blocked
+    result["can_implement"] = True
+    if blocked:
+        return blocked
+    return verify(project, current, change, result, waived)
+
+
+def verify(project, current, change, result, waived):
+    impl = latest(change["records"], "implementation")
+    try:
+        files = implementation_files(project.root, impl["files"])
+    except (OSError, ValueError) as error:
+        return stage("実装", [f"実装の版を確認できません。{error}"], action="実装ファイルと記録したパスを確認する")
+    result["implementation_files"] = files
+    version = result["implementation_version"] = implementation_version(files)
+    boundary = latest(current, "boundary")
+    if (not boundary or not recorded_after(current, boundary, impl)
+            or not recorded_after(current, latest(current, "approval"), boundary)):
+        return stage("実装", ["編集前の境界を記録してから実装を記録してください。"])
+    if set(impl["files"]) != set(boundary["files"]):
+        return stage("実装", ["実装ファイルと編集前の境界が一致しません。"])
+    result["boundary"] = boundary
+    plan = latest(current, "test_plan")
+    targets, inputs, required, problem = test_requirements(project, change, impl["tests"], plan)
+    result.update(test_targets=targets, test_inputs=inputs)
+    reasons = []
+    if problem:
+        reasons.append(problem)
+    else:
+        result["test_plan_version"] = plan["version"]
+    result["tests"] = sorted(required)
+    bindings, problems = binding_problems(project, change, boundary, impl["files"], required, implementation=impl)
+    result["bindings"] = bindings
+    reasons.extend(problems)
+    targets = result["semantic_targets"]
+    reasons.extend(verification_problems(current, version, required, targets, waived, inputs,
+                                         boundary["author"], project.config["review_policy"]))
+    if impl["semantic_targets"] != targets:
+        reasons.append("実装記録に現在の意味的チェック対象を記録してください。")
+    if reasons:
+        return stage("検証", reasons, back="実装")
+
+
+def completion_guidance(change, result, topics, waived, confirmations):
+    records = change["records"]
+    current = [r for r in records if r.get("revision") == result["revision"]]
+    if waiting := impact_waiting(result, latest(current, "review"), change, completing=True):
+        return stage("検証", waiting, waiting, action="影響候補の対応範囲を判断し、変更記録に追記する")
+    version = result["implementation_version"]
+    targets = result["semantic_targets"]
+    reason = "完了記録（completion）がありません。"
+    if latest(records, "completion"):
+        reason = "完了記録（completion）と証拠が一致しません。"
+    state = stage("検証", [reason])
+    state["next_actions"] = [f"tora complete {change['id']} --actor <完了者> --evidence <証拠> で completion を記録する"]
+    pending_items = confirmations + recorded_confirmations(topics)
+    state["completion_template"] = {
+        "type": "completion", "revision": result["revision"], "implementation": version,
+        "implementation_files": result["implementation_files"], "test_plan_version": result["test_plan_version"],
+        "implementation_bindings": result["bindings"],
+        "review_policy": result["review_policy"],
+        "actor": "<完了者>", "at": "<タイムゾーン付き完了日時>", "evidence": "<完了の証拠>",
+        "tests": result["tests"], "semantic_targets": targets,
+        "exceptions": used_exceptions(current, version, targets, topics, confirmations, waived),
+        "pending_confirmations": [item for index, item in enumerate(pending_items) if item not in pending_items[:index]],
+        "unresolved": [],
+        "impact_candidates": result["impact_candidates"], "impact_basis": result["impact_basis"],
+        "impact_decisions": result["impact_decisions"],
+    }
+    return state
+
+
+def apply_confirmations(items, state, waived, on_date):
+    # 到達済みの工程のうち、最初に止まる工程の確認事項をまとめる。
+    confirmations = {}
+    for item in items:
+        if not waived.get(item["what"]):
+            reason = f"確認待ち（{item['what']}） 担当者 {item['owner']} 必要な証拠 {item['evidence']}"
+            phase = item["blocks"]
+            if (item.get("due") and date.fromisoformat(item["due"]) < on_date) or item["what"] in waived:
+                reason += " 期限切れまたは例外の失効"
+                if phase in ("実装", "検証", "完了"):
+                    phase = "承認"
+            confirmations.setdefault(phase, []).append(reason)
+    for phase in PHASES:
+        if phase in confirmations:
+            # 完了の確認が済むまで検証工程に留まり、重なる変更の承認を待たせる。
+            blocked = stage("検証" if phase == "完了" else phase, confirmations[phase], confirmations[phase])
+            if state and phase == state["phase"]:
+                blocked["stop_reasons"].extend(state["stop_reasons"])
+                blocked["human_decisions"].extend(state["human_decisions"])
+                blocked["return_to"] = state["return_to"]
+            blocked["next_actions"] = ["確認事項の証拠を集め、担当者の判断を正本に反映する"]
+            return {**blocked, "confirmation_block": True}
+        if state and phase == state["phase"]:
+            break
+    return state
+
+
+def evaluate(project, change, records, deleted, at, active_changes):
+    ident = change["id"]
+    completion = frozen_completion(change, records)
+    withdrawal = latest(records, "withdrawal")
+    if completion and withdrawal:
+        project.issue("structure", ident, "完了済みの変更は取り下げられません。")
+    # 記録追記コマンドは警告を戻して再判定するため、対応表の問題は消費せず保持する。
+    # 消費すると、完了済み対応表の参照切れなどの警告が最終出力から消える。
+    for issue in project.intake_issues.get(ident, []):
+        if completion or withdrawal:
+            warning = {**issue, "category": "judgment"}
+            if warning not in project.warnings:
+                project.warnings.append(warning)
+        elif issue not in project.errors:
+            project.errors.append(issue)
+    if completion:
+        result = {
+            "intake": summarize(project, change, records, frozen=True),
+            "id": ident, "revision": completion["revision"], "implementation_version": completion["implementation"],
+            "implementation_files": completion["implementation_files"],
+            "bindings": completion["implementation_bindings"],
+            "tests": completion["tests"], "semantic_targets": completion["semantic_targets"],
+            "test_plan_version": completion["test_plan_version"], "review_policy": completion["review_policy"],
+            "impact_candidates": completion["impact_candidates"],
+            "impact_basis": completion["impact_basis"], "impact_decisions": completion["impact_decisions"],
+            **stage("完了"),
+        }
+        if completion["semantic_targets"] == [ident]:
+            data = load_snapshot(project, completion["revision"])
+            if "proposal" not in data:
+                raise ValueError(f"{ident} の保存済み仕様リビジョンに受入条件の proposal がありません。")
+            result["proposal"] = data["proposal"]
+        return result
+
+    if withdrawal:
+        return {
+            **stage("取り下げ"), "return_to": None, "id": ident, "withdrawal": withdrawal,
+            "revision": withdrawal["revision"], "implementation_version": None,
+            "intake": summarize(project, change, records, frozen=True),
+            "impact_candidates": [], "impact_basis": {}, "impact_decisions": {},
+        }
+
+    targets = change["targets"]
+    missing = [key for key in targets["add"] + targets["update"] if key not in project.nodes]
+    for key in missing:
+        if key not in deleted and key not in project.unavailable:
+            project.issue("reference", ident, f"変更対象 {key} がありません。")
+    for key in targets["delete"]:
+        if key in project.nodes:
+            project.issue("judgment", ident, f"削除対象 {key} が残っています。")
+    scope = project.scope(change)
+    result = {"id": ident, "revision": None, "implementation_version": None,
+              "intake": summarize(project, change, records),
+              "review_policy": project.config["review_policy"],
+              "impact_candidates": project.candidates(change), "impact_decisions": {},
+              "impact_basis": {}, "semantic_targets": list(project.spec_rules(scope))}
+    if scope and not result["semantic_targets"]:
+        result["semantic_targets"] = [ident]
+        result["proposal"] = change["proposal"]
+    invalid = bool(scope & project.unavailable.keys()) or any(
+        e["target"] in scope or e["target"] == ident for e in project.errors)
+    if scope and not missing and not invalid:
+        result["revision"] = specification(project, change)
+    # 削除済みの TEST を許すのは過去版の実装記録だけ。
+    tests = set()
+    for record in records:
+        if record["type"] != "implementation":
+            continue
+        for key in record["tests"]:
+            if record["revision"] != result["revision"] and key in deleted and key not in project.nodes:
+                continue
+            tests.add(key)
+    for key in sorted(tests):
+        if project.kinds.get(key) != "TEST":
+            project.issue("reference", ident, f"implementation.tests の参照先 TEST {key} がありません。")
+            invalid = True
+            result["revision"] = None
+    questions, topics, waived = pending(records, result["revision"], at.date())
+    for topic in sorted(set(questions) | {key for key in topics if not waived.get(key)}):
+        project.issue("judgment", ident, f"判断事項（{topic}）")
+    if invalid:
+        return {**result, **stage("作成", ["検証エラーを修正してください。"], action="検証エラーを修正して再検証する")}
+    if any(not summary["confirmed"] for summary in result["intake"]):
+        reasons = [f"{summary['path']} {reason}" for summary in result["intake"]
+                   for reason in summary["stop_reasons"]]
+        return {**result, **stage("聞き取り", reasons, questions + reasons,
+                                  action="import でREQ候補一覧を提示し、粒度確認を得てから項目化する")}
+    if not scope:
+        if any(summary["stop_reasons"] for summary in result["intake"]):
+            reasons = [reason for summary in result["intake"] for reason in summary["stop_reasons"]]
+            return {**result, **stage("作成", reasons, reasons)}
+        state = pending_stage(records, questions, topics, waived, [], needs_targets=True)
+        return {**result, **state}
+    if missing:
+        return {**result, **stage("作成", [f"変更対象が削除され、完了記録がそろっていません（{'、'.join(missing)}）。"],
+                                  action="削除された変更対象と完了記録を確認する")}
+    show_impact(project, change, result)
+    confirmations = [item for key in sorted(scope)
+                     for item in project.nodes.get(key, {}).get("pending_confirmations", [])]
+    for item in confirmations:
+        if not waived.get(item["what"]):
+            project.issue("judgment", ident, f"確認待ち（{item['what']}）")
+    state = derive(project, change, result, questions, topics, waived, at, active_changes)
+    state = apply_confirmations(confirmations, state, waived, at.date())
+    if state and state.get("confirmation_block") and state["phase"] != "検証":
+        result.pop("can_implement", None)
+    if not state:
+        state = completion_guidance(change, result, topics, waived, confirmations)
+    if result.get("can_implement") and any("が消失しました。" in reason for reason in state["stop_reasons"]):
+        state["next_actions"].append("意図した移動なら人の判断を確認し、check --after --move で対応を記録する")
+        if "references/implementation.md" not in state["references"]:
+            state["references"].append("references/implementation.md")
+    return {**result, **state}
+
+
+def priority(records, unit):
+    current = [r for r in records if r.get("revision") == unit["revision"]]
+    # 承認後に作成や聞き取りへ戻った単位も、完了まで重なる範囲を確保する。
+    if approval := next((r for r in records if r["type"] == "approval"), None):
+        return (0, recorded_at(approval), unit["id"])
+    return (1 if latest(current, "presentation") else 2, unit["id"])
+
+
+def workflow(project, completion_id=None, completed_at=None):
+    now = datetime.now().astimezone()
+    records = {ident: validate_change(project, change) for ident, change in project.changes.items()}
+    active_changes = {ident: change for ident, change in project.changes.items()
+                      if not latest(records[ident], "withdrawal")}
+    # 取り下げで競合は解消するが、正本から消えたIDの削除履歴は残る。
+    deleted = {key for change in project.changes.values() for key in change["targets"]["delete"]}
+    units = [evaluate(project, change, records[ident], deleted, completed_at if ident == completion_id else now,
+                      active_changes)
+             for ident, change in project.changes.items()]
+    serialize(project, units, records)
+    focus = POLICY_GUIDANCE[project.config["review_policy"]]
+    guidance = (f"specs/tora.yaml の review_policy を確認する。{focus}。"
+                "個人情報・認証情報・金銭・法規制の確認は全範囲で必須")
+    for unit in units:
+        if unit["phase"] not in ("完了", "取り下げ"):
+            apply_review_limit(unit, records[unit["id"]], project.config)
+            if not project.errors and (shown := latest(records[unit["id"]], "presentation")):
+                unit["can_withdraw"] = True
+                unit["next_actions"].append(
+                    f"人が中止を決めた場合は tora withdraw {unit['id']} --request-id {shown['request_id']} "
+                    "--actor <判断者> --reason <理由> で取り下げを記録する")
+                if "references/review.md" not in unit["references"]:
+                    unit["references"].append("references/review.md")
+        if unit["phase"] == "作成" or (unit["phase"] == "実装" and not project.errors):
+            unit["next_actions"].append(guidance)
+        if unit["intake"]:
+            unit["references"].append("references/intake.md")
+            for summary in unit["intake"]:
+                for message in summary["warnings"] + summary["stop_reasons"]:
+                    if message not in unit["human_decisions"]:
+                        unit["human_decisions"].append(message)
+    covered = {key for change in active_changes.values() for key in project.scope(change)}
+    for key in sorted(project.nodes.keys() - covered):
+        for item in project.nodes[key].get("pending_confirmations", []):
+            project.issue("judgment", key, f"確認待ち（{item['what']}）")
+    if project.errors:
+        for unit in units:
+            for key in ("can_request", "can_approve", "can_implement", "completion_template"):
+                unit.pop(key, None)
+            if unit["phase"] in ("承認", "実装", "検証"):
+                unit["next_actions"] = ["検証エラーを修正して再検証する"]
+        summary = stage("作成", ["検証エラーを修正してください。"], action="検証エラーを修正して再検証する")
+        if any(unit["phase"] == "作成" for unit in units):
+            summary["next_actions"].append(guidance)
+    elif not units:
+        summary = stage("聞き取り", ["変更提案がありません。"],
+                        action=f"変更提案を specs/changes/ に記録する。{INTERVIEW_ACTION}")
+    elif len(units) == 1:
+        summary = {key: value for key, value in units[0].items() if key != "id"}
+    else:
+        summary = {"phase": "変更単位別", "return_to": None}
+        for key in ("stop_reasons", "human_decisions", "next_actions", "references"):
+            summary[key] = list(dict.fromkeys(value for unit in units for value in unit[key]))
+    if any(unit["intake"] for unit in units) and "references/intake.md" not in summary["references"]:
+        summary["references"].append("references/intake.md")
+    guides = [f"references/{name}.md" for name in project.enabled]
+    guides.extend(path.as_posix() for path, _ in supplemental_guides(project.definitions, project.enabled))
+    for unit in [summary, *units]:
+        unit["references"] = [*unit["references"], *guides]
+    return {"intake": [], **summary, "changes": units}
+
+
+def serialize(project, units, records):
+    unfinished = {unit["id"]: unit for unit in units if unit["phase"] not in ("完了", "取り下げ")}
+    scopes = {ident: project.scope(project.changes[ident]) for ident in unfinished}
+    # 根拠の再確認中も、候補ごとの最新の判断で引き継ぎ順序を維持する。
+    handoffs = {ident: set() for ident in unfinished}
+    for ident in unfinished:
+        for decision in impact_decisions(records[ident]).values():
+            successor = decision.get("successor")
+            if decision["action"] == "include" and successor in unfinished and successor != ident:
+                handoffs[successor].add(ident)
+    invalid = {error["target"] for error in project.errors}
+    invalid_units = {ident for ident, scope in scopes.items() if ident in invalid or scope & invalid}
+    approved = {ident for ident in unfinished if latest(records[ident], "approval")}
+    phases = ("承認", "実装", "検証")
+    creating_with_errors = {ident for ident in invalid_units if unfinished[ident]["phase"] == "作成"}
+    active = [unit for ident, unit in unfinished.items()
+              if unit["phase"] in phases or ident in approved or ident in creating_with_errors]
+    # 子の追加では、承認前でも上流を変更中の親の判断を待つ。
+    # 検証エラーのある親は別に扱い、承認済みの範囲だけを先行予約する。
+    parents = {}
+    for ident, unit in unfinished.items():
+        if ident in approved or ident in invalid_units:
+            continue
+        candidates = set(project.candidates(project.changes[ident]))
+        if unit["phase"] in ("聞き取り", "作成"):
+            parents[ident] = candidates
+        elif unit["phase"] == "承認":
+            # レビュー後に増えた未判断の子は、変更IDの順序にかかわらず親の提示を優先する。
+            parents[ident] = candidates - unit["impact_decisions"].keys()
+    occupied = {}
+    for unit in sorted(active, key=lambda unit: priority(records[unit["id"]], unit)):
+        ident = unit["id"]
+        scope = scopes[ident]
+        added = project.changes[ident]["targets"]["add"]
+        waiting_for = handoffs[ident]
+        overlaps = {occupied[key] for key in scope if key in occupied} - waiting_for
+        if ident not in approved and ident not in creating_with_errors and not (overlaps or waiting_for):
+            overlaps.update(parent for parent, candidates in parents.items() if candidates.intersection(added))
+        errors = {other for other in invalid_units - {ident} if scopes[other] & scope}
+        if ident in approved or (ident not in creating_with_errors and not (waiting_for or overlaps or errors)):
+            for key in scope:
+                occupied.setdefault(key, ident)
+        if ident in creating_with_errors:
+            overlaps &= approved
+            waiting_for = waiting_for & approved
+            errors = set()
+        elif unit["phase"] not in phases:
+            continue
+        if not (waiting_for or overlaps or errors):
+            continue
+        for key in ("can_request", "can_approve", "can_implement", "completion_template"):
+            unit.pop(key, None)
+        reasons = []
+        actions = []
+        if errors:
+            names = "、".join(sorted(errors))
+            reasons.append(f"対象または依存先が重なる変更の検証エラー（{names}）")
+            actions.append(f"{names} の検証エラーを修正して再検証する")
+        if waiting_for:
+            names = "、".join(sorted(waiting_for))
+            reasons.append(f"引き継ぎ元の変更の完了待ち（{names}）")
+            actions.append(f"{names} の完了を待ち、工程を再確認して再開する")
+        presenting = {key for key in overlaps if unfinished[key]["phase"] == "承認"
+                      and parents.get(key, set()).intersection(added)}
+        if presenting:
+            names = "、".join(sorted(presenting))
+            reasons.append(f"親の提示を優先します（{names}）")
+            actions.append(f"{names} の影響判断後に工程を再確認する")
+            overlaps -= presenting
+        if overlaps:
+            conflicts = "、".join(sorted(overlaps))
+            if all(unfinished[key]["phase"] == "作成" and key not in approved for key in overlaps):
+                reasons.append(f"親の対応範囲の判断待ち（{conflicts}）")
+                actions.append(f"{conflicts} の影響候補の判断を確認し、工程を再確認する")
+            else:
+                reasons.append(f"対象または依存先が重なる変更の完了待ち（{conflicts}）")
+                actions.append(f"{conflicts} の完了を待ち、対象と依存先の競合が解消したら工程を再確認して再開する")
+        if ident in creating_with_errors:
+            unit["stop_reasons"].extend(reasons)
+            unit["next_actions"].extend(actions)
+            continue
+        decisions = []
+        if unit["phase"] == "検証" and unit["human_decisions"]:
+            reasons.extend(unit["stop_reasons"])
+            decisions = unit["human_decisions"]
+        unit.update(stage("承認" if waiting_for or overlaps or presenting else "作成", reasons, decisions))
+        unit["next_actions"] = actions

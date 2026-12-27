@@ -1,0 +1,11 @@
+id: SPEC-BOOK-001
+title: 予約受付
+description: 蔵書番号を指定して予約を受け付ける。
+rationale: 取り置き対象を特定する。
+upstream:
+  - {relation: satisfies, id: REQ-BOOK-001}
+  - {relation: based_on, id: DATA-BOOK-001}
+rules:
+  - {id: R1, pattern: event-driven, text: 予約を受け付けたら受付番号を表示する。}
+  - {id: R2, pattern: unwanted, text: 予約済みの図書は重複登録を拒否する。}
+uses_errors: [DUPLICATE]

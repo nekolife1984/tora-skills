@@ -1,0 +1,46 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 項目ID（必須）
+id: DEC-COMMON-001
+# タイトル（必須）
+title: <タイトル>
+# 概要（必須）
+description: <概要>
+# 理由（必須）
+rationale: <理由>
+# 構成要素（任意）
+# component: <構成要素>
+# 担当（任意）
+# owner: <担当>
+# タグ（任意）
+# tags: []
+# 未決事項（任意）
+# open_questions: []
+# 確認待ち（任意）
+# pending_confirmations:
+# - what: <確認内容>
+#   owner: <担当>
+#   evidence: <必要な証拠>
+#   blocks: <停止する工程>
+#   due: <期限>
+# 用語（任意）
+# uses_terms: []
+# パラメータ（任意）
+# uses_params: []
+# 上流（任意）
+# upstream:
+# - relation: based_on
+#   id: REQ-COMMON-001
+# 背景（必須）
+context: <背景>
+# 決定の区分（必須）
+basis: agreed
+# 委任された範囲（決定の区分が「おまかせで決めたこと」のとき必須）
+# delegation: <委任された範囲>
+# 決定内容（必須）
+decision: <決定内容>
+# 見送り案（任意）
+# alternatives:
+# - option: <案>
+#   rejected_reason: <見送り理由>
+# 影響（必須）
+consequences: <影響>

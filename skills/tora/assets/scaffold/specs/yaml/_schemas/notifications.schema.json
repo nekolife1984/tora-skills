@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "通知登録簿",
+  "type": "object",
+  "properties": {
+    "notifications": {
+      "title": "通知",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "title": "イベント名",
+            "type": "string",
+            "minLength": 1
+          },
+          "trigger": {
+            "title": "契機",
+            "type": "string",
+            "minLength": 1
+          },
+          "channel": {
+            "title": "通知手段",
+            "type": "string",
+            "minLength": 1
+          },
+          "recipient": {
+            "title": "宛先",
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "title": "通知内容",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "event",
+          "trigger",
+          "channel",
+          "recipient",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "notifications"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="330" viewBox="0 0 900 330" role="img">
+<title>プロジェクト概要図</title>
+<desc>生成元の仕様リビジョン 682d656dd1579403dbe910d78c1eae41af2a24ef860a76434d899983e3e376e7</desc>
+<rect width="900" height="330" fill="#f4faf7"/>
+<path d="M0 0 H900 V120 Q650 149 450 124 T0 129 Z" fill="#e0f1eb"/>
+<g text-anchor="middle" font-family="sans-serif">
+<text x="450" y="52" font-size="32" font-weight="bold" fill="#183b50">文字数表示</text>
+<text x="450" y="94" font-size="18" font-weight="normal" fill="#315867">利用者が入力した文章の長さを文字数で確認できるようにする。</text>
+<g transform="translate(150 205)" stroke="#21475c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"><circle cy="-12" r="31" fill="#ffe7b1" stroke="none"/><circle cy="-23" r="13" fill="#fffaf0"/><path d="M-26 27 Q-26 -5 0 -5 T26 27 Z" fill="#f2af55"/><path d="M18 -37 H46 V-13 H32 L23 -6 V-13 H18 Z" fill="#fff"/><path d="M26 -25 H38"/></g>
+<text x="150" y="271" font-size="15" font-weight="normal" fill="#31695f">要件</text>
+<text x="150" y="301" font-size="19" font-weight="bold" fill="#183b50">文字数の表示</text>
+<g transform="translate(450 205)" stroke="#21475c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M-33 -36 H16 L33 -19 V36 H-33 Z" fill="#fff"/><path d="M16 -36 V-19 H33 M-20 -12 H5 M-20 0 H20 M-20 12 H12"/><path d="M4 26 L15 37 L37 11" stroke="#00816c" stroke-width="6"/></g>
+<text x="450" y="271" font-size="15" font-weight="normal" fill="#31695f">仕様</text>
+<text x="450" y="301" font-size="19" font-weight="bold" fill="#183b50">文字数の計算</text>
+<text x="300" y="184" font-size="14" font-weight="normal" fill="#795018">仕様化</text>
+<path d="M253 205 h94 l-12 -8 m12 8 l-12 8" stroke="#c47c24" stroke-width="3" fill="none"/>
+<g transform="translate(750 205)" stroke="#21475c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"><circle r="35" fill="#bce5da"/><path d="M-17 0 L-4 14 L20 -14"/></g>
+<text x="750" y="271" font-size="15" font-weight="normal" fill="#31695f">テスト</text>
+<text x="750" y="301" font-size="19" font-weight="bold" fill="#183b50">空文字と絵文字の確認</text>
+<text x="600" y="184" font-size="14" font-weight="normal" fill="#795018">検証</text>
+<path d="M553 205 h94 l-12 -8 m12 8 l-12 8" stroke="#c47c24" stroke-width="3" fill="none"/>
+</g>
+</svg>

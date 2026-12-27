@@ -1,0 +1,4072 @@
+{
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "id": {
+    "domain": "[A-Z]+",
+    "serial": "[0-9]{3}",
+    "example": "COMMON-001"
+  },
+  "validation": {
+    "errors": {
+      "structure": "構造破損",
+      "reference": "壊れた参照",
+      "pack": "未有効パックの項目・登録簿・参照",
+      "approval": "承認記録の不備"
+    },
+    "warnings": {
+      "judgment": "内容の妥当性に関する判断"
+    },
+    "rules": {
+      "rule:resolve-references": {
+        "category": "reference"
+      },
+      "rule:approval-record": {
+        "category": "approval"
+      },
+      "rule:review-consistency": {
+        "category": "judgment"
+      },
+      "rule:initial-state": {
+        "category": "judgment",
+        "message": "初期状態がありません。開始時の状態を確認してください。"
+      }
+    }
+  },
+  "items": {
+    "REQ": {
+      "label": "要件",
+      "layer": "center",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": false,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "governed_by": {
+              "label": "適用方針",
+              "targets": [
+                "POL"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "REQ"
+              ]
+            }
+          }
+        },
+        "source": {
+          "label": "発生源",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "priority": {
+          "label": "優先度",
+          "type": "choice",
+          "required": true,
+          "display": "inline",
+          "choices": {
+            "must": "必須",
+            "should": "推奨",
+            "could": "任意"
+          }
+        },
+        "category": {
+          "label": "分類",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "constraints": {
+          "label": "制約",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "examples": {
+          "label": "具体例",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "given": {
+              "label": "前提",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "when": {
+              "label": "契機",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "then": {
+              "label": "結果",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "verification_method": {
+          "label": "確認方法",
+          "type": "choice",
+          "required": false,
+          "display": "inline",
+          "choices": {
+            "test": "テスト",
+            "inspection": "点検",
+            "analysis": "分析",
+            "demonstration": "実演"
+          }
+        }
+      }
+    },
+    "SPEC": {
+      "label": "仕様",
+      "layer": "contract",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "SPEC",
+                "IF",
+                "DATA",
+                "PERM",
+                "NFR"
+              ]
+            },
+            "governed_by": {
+              "label": "適用方針",
+              "targets": [
+                "POL"
+              ]
+            }
+          }
+        },
+        "preconditions": {
+          "label": "前提条件",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "postconditions": {
+          "label": "事後条件",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "inputs": {
+          "label": "入力",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "type": {
+              "label": "型",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "required": {
+              "label": "必須",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            },
+            "rule": {
+              "label": "制約",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "outputs": {
+          "label": "出力",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "type": {
+              "label": "型",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "rules": {
+          "label": "振る舞い",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "id": {
+              "label": "規則ID",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "pattern": {
+              "label": "定型",
+              "type": "choice",
+              "required": true,
+              "display": "inline",
+              "choices": {
+                "ubiquitous": "常時",
+                "event-driven": "契機",
+                "state-driven": "状態",
+                "optional": "任意",
+                "unwanted": "異常",
+                "plain": "その他"
+              }
+            },
+            "text": {
+              "label": "規則",
+              "type": "string",
+              "required": true,
+              "display": "paragraph"
+            }
+          }
+        },
+        "exceptions": {
+          "label": "例外",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "code": {
+              "label": "コード",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "condition": {
+              "label": "条件",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "message": {
+              "label": "メッセージ",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_errors": {
+          "label": "エラー",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "errors"
+        },
+        "verification_method": {
+          "label": "確認方法",
+          "type": "choice",
+          "required": false,
+          "display": "inline",
+          "choices": {
+            "test": "テスト",
+            "inspection": "点検",
+            "analysis": "分析",
+            "demonstration": "実演"
+          }
+        }
+      }
+    },
+    "TEST": {
+      "label": "テスト",
+      "layer": "test",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "verifies": {
+              "label": "検証対象",
+              "targets": [
+                "SPEC",
+                "REQ",
+                "SCR",
+                "FLOW",
+                "STATE",
+                "IF",
+                "DATA",
+                "PDATA",
+                "PERM",
+                "DES",
+                "DDES",
+                "NFR",
+                "JOB",
+                "DEP",
+                "OPS"
+              ]
+            }
+          }
+        },
+        "kind": {
+          "label": "テストの種類",
+          "type": "choice",
+          "required": true,
+          "display": "inline",
+          "choices": {
+            "acceptance": "受入",
+            "regression": "回帰",
+            "unit": "単体",
+            "integration": "結合"
+          }
+        },
+        "preconditions": {
+          "label": "前提条件",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "steps": {
+          "label": "手順",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "action": {
+              "label": "操作",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "expected": {
+              "label": "期待結果",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "automation": {
+          "label": "自動化",
+          "type": "choice",
+          "required": true,
+          "display": "inline",
+          "choices": {
+            "not_yet": "未実施",
+            "automated": "自動化済み",
+            "not_applicable": "対象外"
+          }
+        },
+        "code_ref": {
+          "label": "テストコードの参照",
+          "type": "string",
+          "required": false,
+          "display": "inline",
+          "required_if": {
+            "field": "automation",
+            "equals": "automated"
+          }
+        }
+      }
+    },
+    "DEC": {
+      "label": "決定記録",
+      "layer": "center",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": false,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "REQ",
+                "POL",
+                "DEC"
+              ]
+            },
+            "supersedes": {
+              "label": "置き換える決定",
+              "targets": [
+                "DEC"
+              ]
+            }
+          }
+        },
+        "context": {
+          "label": "背景",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "basis": {
+          "label": "決定の区分",
+          "type": "choice",
+          "required": true,
+          "display": "inline",
+          "choices": {
+            "agreed": "決まったこと",
+            "delegated": "おまかせで決めたこと"
+          }
+        },
+        "delegation": {
+          "label": "委任された範囲",
+          "type": "string",
+          "required": false,
+          "display": "paragraph",
+          "required_if": {
+            "field": "basis",
+            "equals": "delegated"
+          }
+        },
+        "decision": {
+          "label": "決定内容",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "alternatives": {
+          "label": "見送り案",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "option": {
+              "label": "案",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "rejected_reason": {
+              "label": "見送り理由",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "consequences": {
+          "label": "影響",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        }
+      }
+    },
+    "POL": {
+      "label": "方針",
+      "layer": "center",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": false,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "POL"
+              ]
+            }
+          }
+        },
+        "scope": {
+          "label": "適用範囲",
+          "type": "string",
+          "required": true,
+          "display": "inline"
+        },
+        "policy": {
+          "label": "方針の本文",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "exceptions": {
+          "label": "例外",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "reference": {
+          "label": "外部文書",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        }
+      }
+    },
+    "SCR": {
+      "label": "画面",
+      "layer": "presentation",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "realizes": {
+              "label": "実現する仕様",
+              "targets": [
+                "SPEC"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "POL",
+                "NFR"
+              ]
+            }
+          }
+        },
+        "screen_image": {
+          "label": "画面イメージ",
+          "type": "image",
+          "required": false,
+          "display": "image"
+        },
+        "screen_image_reason": {
+          "label": "画面イメージを省略する理由",
+          "type": "string",
+          "required": false,
+          "display": "paragraph"
+        },
+        "elements": {
+          "label": "画面要素",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "kind": {
+              "label": "種類",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "description": {
+              "label": "説明",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "actions": {
+          "label": "操作",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "action": {
+              "label": "操作",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "calls": {
+              "label": "呼び出し先",
+              "type": "item_ref",
+              "targets": [
+                "SPEC",
+                "IF"
+              ],
+              "required": false,
+              "display": "inline"
+            },
+            "destination": {
+              "label": "遷移先",
+              "type": "item_ref",
+              "targets": [
+                "SCR"
+              ],
+              "required": false,
+              "display": "inline"
+            },
+            "condition": {
+              "label": "条件",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_design": {
+          "label": "デザイントークン",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "design"
+        }
+      }
+    },
+    "FLOW": {
+      "label": "フロー",
+      "layer": "presentation",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "POL"
+              ]
+            }
+          }
+        },
+        "steps": {
+          "label": "手順",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "key": "id",
+          "display": "table",
+          "columns": {
+            "id": {
+              "label": "手順ID",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "actor": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "action": {
+              "label": "操作",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "screen": {
+              "label": "画面",
+              "type": "item_ref",
+              "targets": [
+                "SCR"
+              ],
+              "required": false,
+              "display": "inline"
+            },
+            "spec": {
+              "label": "仕様",
+              "type": "item_ref",
+              "targets": [
+                "SPEC"
+              ],
+              "required": false,
+              "display": "inline"
+            },
+            "next": {
+              "label": "次手順",
+              "type": "local_ref",
+              "records": "steps",
+              "required": false,
+              "display": "inline"
+            },
+            "condition": {
+              "label": "条件",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "branches": {
+          "label": "分岐",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "from": {
+              "label": "分岐元",
+              "type": "local_ref",
+              "records": "steps",
+              "required": true,
+              "display": "inline"
+            },
+            "condition": {
+              "label": "条件",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "to": {
+              "label": "分岐先",
+              "type": "local_ref",
+              "records": "steps",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        }
+      }
+    },
+    "STATE": {
+      "label": "状態遷移",
+      "layer": "presentation",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "required_relation": "entity",
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "entity": {
+              "label": "対象エンティティ",
+              "targets": [
+                "DATA"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "SPEC"
+              ]
+            }
+          }
+        },
+        "states": {
+          "label": "状態",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "key": "name",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "initial": {
+              "label": "初期状態",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            },
+            "final": {
+              "label": "終了状態",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "transitions": {
+          "label": "遷移",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "from": {
+              "label": "遷移元",
+              "type": "local_ref",
+              "records": "states",
+              "required": true,
+              "display": "inline"
+            },
+            "to": {
+              "label": "遷移先",
+              "type": "local_ref",
+              "records": "states",
+              "required": true,
+              "display": "inline"
+            },
+            "trigger": {
+              "label": "契機",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "condition": {
+              "label": "条件",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "action": {
+              "label": "動作",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        }
+      }
+    },
+    "IF": {
+      "label": "インターフェース",
+      "layer": "contract",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "SPEC"
+              ]
+            }
+          }
+        },
+        "kind": {
+          "label": "種類",
+          "type": "choice",
+          "required": true,
+          "display": "inline",
+          "choices": {
+            "api": "API",
+            "file": "ファイル",
+            "message": "メッセージ",
+            "other": "その他"
+          }
+        },
+        "participants": {
+          "label": "参加者",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "system": {
+              "label": "外部システム",
+              "type": "registry_ref",
+              "registry": "external_systems",
+              "required": true,
+              "display": "inline"
+            },
+            "role": {
+              "label": "役割",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "protocol": {
+          "label": "通信方式",
+          "type": "string",
+          "required": true,
+          "display": "inline"
+        },
+        "endpoint": {
+          "label": "接続先",
+          "type": "string",
+          "required": true,
+          "display": "inline"
+        },
+        "method": {
+          "label": "メソッド",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "inputs": {
+          "label": "入力",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "type": {
+              "label": "型",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "required": {
+              "label": "必須",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "outputs": {
+          "label": "出力",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "type": {
+              "label": "型",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_errors": {
+          "label": "エラー",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "errors"
+        },
+        "idempotency": {
+          "label": "冪等性",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "auth": {
+          "label": "認証方式",
+          "type": "string",
+          "required": true,
+          "display": "inline"
+        }
+      }
+    },
+    "DATA": {
+      "label": "論理データ",
+      "layer": "contract",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "SPEC",
+                "DATA"
+              ]
+            }
+          }
+        },
+        "attributes": {
+          "label": "属性",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "key": "name",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "type": {
+              "label": "型",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "required": {
+              "label": "必須",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            },
+            "key": {
+              "label": "キー",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            },
+            "description": {
+              "label": "説明",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "reference": {
+              "label": "参照先",
+              "type": "item_ref",
+              "targets": [
+                "DATA"
+              ],
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "relationships": {
+          "label": "関係",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "target": {
+              "label": "相手",
+              "type": "item_ref",
+              "targets": [
+                "DATA"
+              ],
+              "required": true,
+              "display": "inline"
+            },
+            "kind": {
+              "label": "種類",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "cardinality": {
+              "label": "多重度",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "description": {
+              "label": "説明",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        }
+      }
+    },
+    "PDATA": {
+      "label": "物理データ",
+      "layer": "detail",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "required_relation": "realizes",
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "realizes": {
+              "label": "実現する論理データ",
+              "targets": [
+                "DATA"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "DES",
+                "NFR"
+              ]
+            }
+          }
+        },
+        "table": {
+          "label": "表名",
+          "type": "string",
+          "required": true,
+          "display": "inline"
+        },
+        "columns": {
+          "label": "列",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "key": "name",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "type": {
+              "label": "型",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "nullable": {
+              "label": "NULL可",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            },
+            "key": {
+              "label": "キー",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            },
+            "default": {
+              "label": "既定値",
+              "type": "value",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "indexes": {
+          "label": "索引",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "columns": {
+              "label": "対象列",
+              "type": "local_refs",
+              "records": "columns",
+              "required": true,
+              "min_items": 1,
+              "display": "list"
+            },
+            "unique": {
+              "label": "一意",
+              "type": "boolean",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        }
+      }
+    },
+    "PERM": {
+      "label": "権限",
+      "layer": "contract",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "governed_by": {
+              "label": "適用方針",
+              "targets": [
+                "POL"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "SPEC",
+                "DATA",
+                "IF"
+              ]
+            }
+          }
+        },
+        "roles": {
+          "label": "役割",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "key": "name",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "description": {
+              "label": "説明",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "matrix": {
+          "label": "権限表",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "role": {
+              "label": "役割",
+              "type": "local_ref",
+              "records": "roles",
+              "required": true,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象",
+              "type": "item_ref",
+              "targets": [
+                "SPEC",
+                "DATA",
+                "IF"
+              ],
+              "required": true,
+              "display": "inline"
+            },
+            "action": {
+              "label": "操作",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "effect": {
+              "label": "判定",
+              "type": "choice",
+              "choices": {
+                "allow": "許可",
+                "deny": "拒否"
+              },
+              "required": true,
+              "display": "inline"
+            },
+            "condition": {
+              "label": "条件",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        }
+      }
+    },
+    "DES": {
+      "label": "設計",
+      "layer": "detail",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "realizes": {
+              "label": "実現する仕様",
+              "targets": [
+                "SPEC"
+              ]
+            },
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "DES",
+                "NFR"
+              ]
+            },
+            "uses": {
+              "label": "利用",
+              "targets": [
+                "IF",
+                "DATA"
+              ]
+            }
+          }
+        },
+        "components": {
+          "label": "構成要素",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "responsibility": {
+              "label": "責務",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "technology": {
+              "label": "技術",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        }
+      }
+    },
+    "DDES": {
+      "label": "詳細設計",
+      "layer": "detail",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "required_relation": "details",
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "details": {
+              "label": "詳細化する設計",
+              "targets": [
+                "DES"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "SPEC",
+                "NFR"
+              ]
+            },
+            "uses": {
+              "label": "利用",
+              "targets": [
+                "PDATA",
+                "DATA",
+                "IF"
+              ]
+            }
+          }
+        },
+        "modules": {
+          "label": "モジュール",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "path": {
+              "label": "パス",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "responsibility": {
+              "label": "責務",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "processing": {
+          "label": "処理の詳細",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        }
+      }
+    },
+    "NFR": {
+      "label": "非機能要件",
+      "layer": "contract",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "governed_by": {
+              "label": "適用方針",
+              "targets": [
+                "POL"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "SPEC",
+                "DATA",
+                "IF"
+              ]
+            }
+          }
+        },
+        "category": {
+          "label": "分類",
+          "type": "choice",
+          "required": true,
+          "display": "inline",
+          "choices": {
+            "performance": "性能",
+            "availability": "可用性",
+            "security": "セキュリティ",
+            "maintainability": "保守性",
+            "other": "その他"
+          }
+        },
+        "measures": {
+          "label": "測定",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "indicator": {
+              "label": "指標",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "goal": {
+              "label": "目標値",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "method": {
+              "label": "測定方法",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_metrics": {
+          "label": "計測指標",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "metrics"
+        },
+        "verification_method": {
+          "label": "確認方法",
+          "type": "choice",
+          "required": false,
+          "display": "inline",
+          "choices": {
+            "test": "テスト",
+            "inspection": "点検",
+            "analysis": "分析",
+            "demonstration": "実演"
+          }
+        }
+      }
+    },
+    "JOB": {
+      "label": "ジョブ",
+      "layer": "presentation",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "satisfies": {
+              "label": "満たす要件",
+              "targets": [
+                "REQ"
+              ]
+            },
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "SPEC"
+              ]
+            }
+          }
+        },
+        "dependencies": {
+          "label": "依存ジョブ",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "job": {
+              "label": "先行ジョブ",
+              "type": "item_ref",
+              "targets": [
+                "JOB"
+              ],
+              "required": true,
+              "display": "inline"
+            },
+            "condition": {
+              "label": "条件",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "trigger": {
+          "label": "契機",
+          "type": "string",
+          "required": true,
+          "display": "inline"
+        },
+        "schedule": {
+          "label": "スケジュール",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "uses_calendars": {
+          "label": "カレンダー",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "calendars"
+        },
+        "uses_notifications": {
+          "label": "通知",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "notifications"
+        },
+        "uses_logs": {
+          "label": "ログ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "logs"
+        },
+        "uses_errors": {
+          "label": "エラー",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "errors"
+        },
+        "steps": {
+          "label": "手順",
+          "type": "strings",
+          "required": true,
+          "min_items": 1,
+          "display": "list"
+        },
+        "retry": {
+          "label": "再試行",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        }
+      }
+    },
+    "DEP": {
+      "label": "配備",
+      "layer": "detail",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "JOB",
+                "DES",
+                "DDES"
+              ]
+            }
+          }
+        },
+        "environments": {
+          "label": "環境",
+          "type": "strings",
+          "required": true,
+          "min_items": 1,
+          "display": "list"
+        },
+        "components": {
+          "label": "構成要素",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "artifact": {
+              "label": "成果物",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "environment": {
+              "label": "環境",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "steps": {
+          "label": "手順",
+          "type": "strings",
+          "required": true,
+          "min_items": 1,
+          "display": "list"
+        },
+        "rollback": {
+          "label": "切り戻し",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        }
+      }
+    },
+    "OPS": {
+      "label": "運用",
+      "layer": "detail",
+      "fields": {
+        "id": {
+          "label": "項目ID",
+          "type": "id",
+          "required": true,
+          "display": "inline"
+        },
+        "title": {
+          "label": "タイトル",
+          "type": "string",
+          "required": true,
+          "display": "heading"
+        },
+        "description": {
+          "label": "概要",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "rationale": {
+          "label": "理由",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        },
+        "component": {
+          "label": "構成要素",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "owner": {
+          "label": "担当",
+          "type": "string",
+          "required": false,
+          "display": "inline"
+        },
+        "tags": {
+          "label": "タグ",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "open_questions": {
+          "label": "未決事項",
+          "type": "strings",
+          "required": false,
+          "display": "list"
+        },
+        "pending_confirmations": {
+          "label": "確認待ち",
+          "type": "records",
+          "required": false,
+          "display": "table",
+          "columns": {
+            "what": {
+              "label": "確認内容",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "owner": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "evidence": {
+              "label": "必要な証拠",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "blocks": {
+              "label": "停止する工程",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "due": {
+              "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_terms": {
+          "label": "用語",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "glossary"
+        },
+        "uses_params": {
+          "label": "パラメータ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "params"
+        },
+        "upstream": {
+          "label": "上流",
+          "type": "links",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "direction": "upstream",
+          "relations": {
+            "based_on": {
+              "label": "根拠",
+              "targets": [
+                "DEC",
+                "DEP",
+                "JOB"
+              ]
+            }
+          }
+        },
+        "trigger": {
+          "label": "契機",
+          "type": "string",
+          "required": true,
+          "display": "inline"
+        },
+        "steps": {
+          "label": "手順",
+          "type": "records",
+          "required": true,
+          "min_items": 1,
+          "display": "table",
+          "columns": {
+            "actor": {
+              "label": "担当",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "action": {
+              "label": "操作",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "expected": {
+              "label": "完了条件",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        },
+        "uses_logs": {
+          "label": "ログ",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "logs"
+        },
+        "uses_metrics": {
+          "label": "計測指標",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "metrics"
+        },
+        "uses_notifications": {
+          "label": "通知",
+          "type": "references",
+          "required": false,
+          "display": "list",
+          "registry": "notifications"
+        },
+        "escalation": {
+          "label": "エスカレーション",
+          "type": "string",
+          "required": true,
+          "display": "paragraph"
+        }
+      }
+    }
+  },
+  "registries": {
+    "glossary": {
+      "label": "用語集",
+      "key": "term",
+      "fields": {
+        "terms": {
+          "label": "用語",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "term": {
+              "label": "用語",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "aliases": {
+              "label": "別名",
+              "type": "strings",
+              "required": false,
+              "display": "list"
+            },
+            "definition": {
+              "label": "定義",
+              "type": "string",
+              "required": true,
+              "display": "paragraph"
+            }
+          }
+        }
+      }
+    },
+    "params": {
+      "label": "パラメータ",
+      "key": "name",
+      "fields": {
+        "parameters": {
+          "label": "パラメータ",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "value": {
+              "label": "値",
+              "type": "value",
+              "required": true,
+              "display": "inline"
+            },
+            "unit": {
+              "label": "単位",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "description": {
+              "label": "説明",
+              "type": "string",
+              "required": false,
+              "display": "paragraph"
+            }
+          }
+        }
+      }
+    },
+    "design": {
+      "label": "デザイン登録簿",
+      "key": "name",
+      "fields": {
+        "tokens": {
+          "label": "デザイントークン",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "category": {
+              "label": "分類",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "value": {
+              "label": "値",
+              "type": "value",
+              "required": true,
+              "display": "inline"
+            },
+            "usage": {
+              "label": "使い方",
+              "type": "string",
+              "required": true,
+              "display": "paragraph"
+            }
+          }
+        }
+      }
+    },
+    "errors": {
+      "label": "エラー登録簿",
+      "key": "code",
+      "fields": {
+        "errors": {
+          "label": "エラー",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "code": {
+              "label": "コード",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "message": {
+              "label": "メッセージ",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "severity": {
+              "label": "重大度",
+              "type": "choice",
+              "required": true,
+              "display": "inline",
+              "choices": {
+                "info": "情報",
+                "warning": "警告",
+                "error": "エラー",
+                "critical": "重大"
+              }
+            },
+            "remedy": {
+              "label": "対処",
+              "type": "string",
+              "required": true,
+              "display": "paragraph"
+            }
+          }
+        }
+      }
+    },
+    "external_systems": {
+      "label": "外部システム登録簿",
+      "key": "name",
+      "fields": {
+        "systems": {
+          "label": "外部システム",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "purpose": {
+              "label": "用途",
+              "type": "string",
+              "required": true,
+              "display": "paragraph"
+            },
+            "contact": {
+              "label": "連絡先",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        }
+      }
+    },
+    "logs": {
+      "label": "ログ登録簿",
+      "key": "event",
+      "fields": {
+        "events": {
+          "label": "ログイベント",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "event": {
+              "label": "イベント名",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "severity": {
+              "label": "重大度",
+              "type": "choice",
+              "required": true,
+              "display": "inline",
+              "choices": {
+                "info": "情報",
+                "warning": "警告",
+                "error": "エラー",
+                "critical": "重大"
+              }
+            },
+            "trigger": {
+              "label": "契機",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "fields": {
+              "label": "記録項目",
+              "type": "strings",
+              "required": true,
+              "display": "list"
+            }
+          }
+        }
+      }
+    },
+    "metrics": {
+      "label": "指標登録簿",
+      "key": "name",
+      "fields": {
+        "metrics": {
+          "label": "指標",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "unit": {
+              "label": "単位",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "aggregation": {
+              "label": "集計方法",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "source": {
+              "label": "計測元",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            }
+          }
+        }
+      }
+    },
+    "calendars": {
+      "label": "カレンダー登録簿",
+      "key": "name",
+      "fields": {
+        "calendars": {
+          "label": "カレンダー",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "name": {
+              "label": "名前",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "timezone": {
+              "label": "タイムゾーン",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "business_days": {
+              "label": "営業日の規則",
+              "type": "string",
+              "required": true,
+              "display": "paragraph"
+            },
+            "exceptions": {
+              "label": "例外日",
+              "type": "strings",
+              "required": false,
+              "display": "list"
+            }
+          }
+        }
+      }
+    },
+    "notifications": {
+      "label": "通知登録簿",
+      "key": "event",
+      "fields": {
+        "notifications": {
+          "label": "通知",
+          "type": "records",
+          "required": true,
+          "display": "table",
+          "columns": {
+            "event": {
+              "label": "イベント名",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "trigger": {
+              "label": "契機",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "channel": {
+              "label": "通知手段",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "recipient": {
+              "label": "宛先",
+              "type": "string",
+              "required": true,
+              "display": "inline"
+            },
+            "message": {
+              "label": "通知内容",
+              "type": "string",
+              "required": true,
+              "display": "paragraph"
+            }
+          }
+        }
+      }
+    }
+  },
+  "packs": {
+    "core": {
+      "label": "核",
+      "items": [
+        "REQ",
+        "SPEC",
+        "TEST",
+        "DEC",
+        "POL"
+      ],
+      "registries": [
+        "glossary",
+        "params"
+      ],
+      "depends_on": []
+    },
+    "screen": {
+      "label": "画面",
+      "items": [
+        "SCR",
+        "FLOW",
+        "STATE"
+      ],
+      "registries": [
+        "design"
+      ],
+      "depends_on": [
+        "data"
+      ]
+    },
+    "data": {
+      "label": "データ",
+      "items": [
+        "IF",
+        "DATA",
+        "PDATA",
+        "PERM"
+      ],
+      "registries": [
+        "errors"
+      ],
+      "depends_on": [
+        "operations"
+      ]
+    },
+    "design": {
+      "label": "設計",
+      "items": [
+        "DES",
+        "DDES",
+        "NFR"
+      ],
+      "registries": [],
+      "depends_on": []
+    },
+    "operations": {
+      "label": "運用",
+      "items": [
+        "JOB",
+        "DEP",
+        "OPS"
+      ],
+      "registries": [
+        "external_systems",
+        "logs",
+        "metrics",
+        "calendars",
+        "notifications"
+      ],
+      "depends_on": []
+    }
+  }
+}

@@ -1,0 +1,7 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# エラー（必須）
+errors:
+- code: <コード>
+  message: <メッセージ>
+  severity: info
+  remedy: <対処>

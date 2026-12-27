@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "指標登録簿",
+  "type": "object",
+  "properties": {
+    "metrics": {
+      "title": "指標",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "title": "名前",
+            "type": "string",
+            "minLength": 1
+          },
+          "unit": {
+            "title": "単位",
+            "type": "string",
+            "minLength": 1
+          },
+          "aggregation": {
+            "title": "集計方法",
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "title": "計測元",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "unit",
+          "aggregation",
+          "source"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "metrics"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "カレンダー登録簿",
+  "type": "object",
+  "properties": {
+    "calendars": {
+      "title": "カレンダー",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "title": "名前",
+            "type": "string",
+            "minLength": 1
+          },
+          "timezone": {
+            "title": "タイムゾーン",
+            "type": "string",
+            "minLength": 1
+          },
+          "business_days": {
+            "title": "営業日の規則",
+            "type": "string",
+            "minLength": 1
+          },
+          "exceptions": {
+            "title": "例外日",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "name",
+          "timezone",
+          "business_days"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "calendars"
+  ],
+  "additionalProperties": false
+}

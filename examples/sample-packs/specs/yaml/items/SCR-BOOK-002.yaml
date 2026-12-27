@@ -1,0 +1,11 @@
+id: SCR-BOOK-002
+title: 予約確認
+description: 受付番号を表示する。
+rationale: 来館時の照会に使う。
+upstream:
+  - {relation: satisfies, id: REQ-BOOK-001}
+screen_image: screens/confirmation.svg
+elements:
+  - {name: 受付番号, kind: ラベル, description: 予約を識別する番号を表示する。}
+actions:
+  - {action: 戻る, destination: SCR-BOOK-001}

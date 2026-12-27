@@ -1,0 +1,2 @@
+tokens:
+  - {name: 操作色, category: 色, value: "#125C43", usage: 予約ボタンの背景に使う。}

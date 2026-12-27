@@ -1,0 +1,6 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 用語（必須）
+terms:
+- term: <用語>
+  aliases: []
+  definition: <定義>

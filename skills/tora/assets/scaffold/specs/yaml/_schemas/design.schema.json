@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "デザイン登録簿",
+  "type": "object",
+  "properties": {
+    "tokens": {
+      "title": "デザイントークン",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "title": "名前",
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "title": "分類",
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "title": "値"
+          },
+          "usage": {
+            "title": "使い方",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "value",
+          "usage"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "tokens"
+  ],
+  "additionalProperties": false
+}

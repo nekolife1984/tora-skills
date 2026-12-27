@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img">
+  <title>図書選択画面</title>
+  <rect width="960" height="540" fill="#f4f1ea"/>
+  <rect width="960" height="72" fill="#173f35"/>
+  <text x="48" y="47" font-family="sans-serif" font-size="28" font-weight="bold" fill="#ffffff">図書予約</text>
+  <rect x="48" y="104" width="864" height="388" rx="16" fill="#ffffff"/>
+  <text x="88" y="168" font-family="sans-serif" font-size="34" font-weight="bold" fill="#1f2937">図書選択</text>
+  <rect x="88" y="208" width="180" height="240" rx="8" fill="#1d3557"/>
+  <circle cx="178" cy="300" r="42" fill="#f4d35e"/>
+  <circle cx="196" cy="288" r="38" fill="#1d3557"/>
+  <text x="178" y="408" text-anchor="middle" font-family="sans-serif" font-size="24" fill="#ffffff">星を読む</text>
+  <text x="312" y="252" font-family="sans-serif" font-size="20" fill="#6b7280">書名</text>
+  <text x="312" y="300" font-family="sans-serif" font-size="40" font-weight="bold" fill="#1f2937">星を読む</text>
+  <rect x="312" y="356" width="520" height="64" rx="10" fill="#147a5a"/>
+  <text x="572" y="398" text-anchor="middle" font-family="sans-serif" font-size="26" font-weight="bold" fill="#ffffff">予約</text>
+</svg>

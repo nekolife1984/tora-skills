@@ -1,0 +1,630 @@
+#!/usr/bin/env python3
+"""TORAのワークフローCLI。"""
+
+import argparse
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+
+import yaml
+
+from tora_lib.actions import action, intake_records, semantic_material
+from tora_lib.approval import save_snapshot
+from tora_lib.build import build
+from tora_lib.project import CLI_VERSION, Project
+from tora_lib.revision import specification
+from tora_lib.workflow import completion_problem, load_changes, make_completion, workflow
+from tora_lib.records import COMPLETION_GUIDANCE, append_record, recorded_at, validate_record
+
+
+RECORD_COMMANDS = ("import", "complete", "withdraw", "request", "approve", "check", "record-test", "semantic")
+COMMANDS = {
+    "init": "specs/tora.yaml に版と有効パックを記録し、プロジェクトの目的を設定できます。specs/yaml にスキーマ、雛形、空の登録簿を配置します。既定は核のみです。",
+    "pack": "pack list で一覧を表示し、pack enable <名前> で依存先も含めて追加します。パックは追加のみで外せません。追加後は validate で再検証してください。",
+    "import": "import <変更ID> で原典対応表とREQ候補を表示します。変更IDが必要です。\n"
+              "取り込みはパックではなく常時有効です。kind: import の source_maps に specs/intake/*.source-map.yaml を指定します。\n"
+              "import <変更ID> --present --actor <提示者> --evidence <根拠> で全対応表の候補提示を記録します。\n"
+              "import <変更ID> --confirm --actor <確認者> --evidence <根拠> [--at <日時>] で粒度確認を記録します。\n"
+              "確認日時はタイムゾーン付きで現在以前にします。最新の提示と現在の digest が一致する場合だけ確認できます。\n"
+              "粒度確認は承認ではありません。判断事項の解決は、表示される判断事項digestを decision の judgment に記して記録します。\n"
+              "対応付け先には項目のほか登録簿の行（glossary:用語 など）も指定でき、変更対象にも同じ形で指定します。\n"
+              "原典ディレクトリの digest では、進行で変わるTORAの正本・生成物・管理ファイル（対応表、変更記録、設定、specs/yaml/ 以下、specs/spec.md・spec.html・specs/markdown/ 以下、specs/.tora/ 以下）と、add やコミットで変わるバージョン管理の管理領域（.git・.svn・.hg、入れ子リポジトリのものを含む）を除きます。\n"
+              "原典の digest は独立した有効な束縛コメント行を除いて計算します。実装の版には含めます。\n"
+              "specs 自体やプロジェクトルートも原典にできます。外部の原典は source.revision に版を記します。\n"
+              "確認後に項目化し、通常の仕様レビュー、request での提示、approve での承認を受けてください。",
+    "request": "仕様レビュー後に差分と詳細を生成し、依頼IDを発行して presentation を追記し、通常の生成物を更新します。",
+    "approve": "人が確認した依頼IDと現在の版、提示内容を照合し、approval を追記します。",
+    "withdraw": "提示済みの変更を中止する人の判断を withdrawal に追記し、競合の待機を解除します。",
+    "check": "編集前に項目と決定を表示し、編集後に束縛、アンカー、境界を検査します。",
+    "record-test": "テストの対応付けを確認して test_plan を記録し、実行結果と受入判定を test に追記します。",
+    "semantic": "受入条件と証拠を表示し、実装者と別の判定者の結果を semantic に追記します。",
+    "status": "変更単位ごとの工程、停止理由、戻り先、人の判断、参照文書を表示します。",
+    "next": "変更単位ごとに次にできることと、そのために必要な判断、参照文書を表示します。",
+    "validate": "構造、参照、承認記録を検証します。判断事項は警告です。工程の停止理由は検証結果と別に表示します。",
+    "complete": "正本、実装、記録を再検証し、完了条件がそろった変更にだけ完了記録を追記します。",
+    "build": "検証に通った正本から生成目次 specs/spec.md、項目別Markdown specs/markdown/ 以下、閲覧HTML specs/spec.html を生成します。files は生成先です。",
+    "impact": "IDから上流と下流をたどります。直接は1辺、間接は2辺以上です。path は起点からの最短経路です。",
+    "context": "IDと上下流の経路、関連する正本、関係、変更提案と判断記録を表示します。",
+    "help": "全体の使い方を表示します。tora help <コマンド> と tora <コマンド> --help は同じ個別ヘルプを表示します。",
+}
+OUTPUT = """--json で output_version、command、ok を含むJSONを出力します。
+終了コードは成功が0、検証エラー・工程の停止が1、引数・版・入出力のエラーが2です。"""
+PACKS = """core（核）は常に有効です。画面があれば screen、データベースや外部連携があれば data、設計の記録が要れば design、ジョブや運用があれば operations を提案し、合意してから有効化します。
+どれもなければ核のみで足り、必要になった時点で後から追加できます。screen は data を、data は operations を追加します。
+design と operations は単独で追加できます。任意の参照からの自動追加はありません。
+packs は有効なパック名の一覧です。"""
+VALIDATION = f"""errors は構造・参照・パック・承認記録のエラー、warnings は判断事項です。
+参照先が無ければ reference、未有効の項目・登録簿の作成や参照は pack です。
+検証エラーがある間は request と approve が停止します。
+SCR の screen_image は原則必須です。省略する場合は理由を screen_image_reason に書きます。両方、またはどちらもない場合はエラーです。
+SCR の screen_image は specs/yaml/assets/ からの相対パスです（例 screens/selection.svg、PNGも可）。
+画像は8 MiB以下です。PNGは縦横各8192px以下、合計1600万画素以下、SVGはviewBoxかwidth・heightの縦横各8192以下です。欠落、不正なパス、シンボリックリンク、形式の不備はエラーです。
+SVGのルート要素には xmlns="http://www.w3.org/2000/svg" が必要です。SVGではscript、foreignObject、image、a、animate、イベント属性、外部参照、DOCTYPE、ENTITY、コメント、処理命令は使えません。参照は同一文書内の #id だけです。
+PNGで使えるチャンクは IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB です。
+Exifやテキストなどの許可されていないチャンクを除去したPNGを再登録してください。
+実装履歴の各記録で、削除対象以外の束縛の消失と moves を照合します。移動記録の欠落は検証エラーです。
+TORA は未リリースのため、旧形式の記録との互換性はありません。現行形式で書き直してください。
+{COMPLETION_GUIDANCE}。"""
+IMAGE_IMPACT = "画面が下流の影響候補にある場合は、画像だけの差し替えでも現在の impact_basis で影響を判断し直します。"
+STATE = f"""changes の各要素に phase（工程）、return_to（戻り先）、next_actions（次の行動）、
+stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）を示します。
+review_policy は利用者範囲に応じたレビュー方針です。作成・実装の確認点は next_actions に示します。
+references はスキルルート（SKILL.md のあるディレクトリ）からの相対パスです。
+工程が止まっていても検証に通れば成功します。追記後の出力は追記後の工程と操作許可を示します。
+聞き取りで対象IDが未定なら targets の add、update、delete をすべて [] にします。
+revision は対象と上流の仕様リビジョンです。対象IDが未定の間は null です。
+対象と上流の SCR の画面イメージは内容の SHA-256 を含めます。同じパスで差し替えても再レビュー、再提示、再承認が必要です。
+{IMAGE_IMPACT}
+対象と上流に SPEC がない場合は受入条件の proposal も revision に含めます。
+提案を変更したら再レビュー、再提示、再承認、再判定が必要です。
+implementation_version はコード、テスト、設定等の実装の版です。
+test_inputs は個別の TEST の入力版、semantic_targets は意味的チェックの受入条件です。
+人向け表示は受入条件の件数を示し、検証工程で対象IDを表示します。全工程の一覧は --json で確認できます。
+intake は原典対応表ごとの配列です。取り込み以外では [] です。詳細は help import を参照してください。
+検証がそろうと completion_template に完了記録の雛形が出ます。完了には complete を使います。
+提示済みで未完了の変更は can_withdraw が true なら withdraw で取り下げられます。
+取り下げた変更は工程が「取り下げ」になり、withdrawal に判断者、理由、日時と依頼IDを示します。
+重なる変更の先行順位は最初の承認日時で決まり、再承認後も維持されます。
+確認待ちの blocks は聞き取り、作成、レビュー、承認、実装、検証、完了のいずれかです。"""
+REVIEW_LIMIT = """specs/tora.yaml の review_limit は人の確認なしで続けられる回数です（0 以上の整数、既定 2）。
+変更単位ごとに仕様と実装のレビューで必須指摘が残った連続回数を別々に数えます。
+上限を超えたら人の判断を待ちます。継続を決めたら records に次の記録を追記します。
+- {type: review_continue, review: review, actor: 依頼者, reason: 修正方針を確認した}
+実装レビューでは review に implementation_review を指定します。
+対象の回数をリセットし、必須指摘を解消して再レビューします。"""
+INTAKE_EXCLUDE = """specs/tora.yaml の intake_exclude は原典から除くプロジェクト相対パスの一覧です（既定 []）。
+例では生成物のディレクトリとキャッシュファイルを除きます。
+intake_exclude: [dist, cache/index.json]
+除外後の原典の digest が変わったら対応表を更新し、候補の提示と粒度確認をやり直します。"""
+REVIEW = """仕様レビュー review には impact_candidates と impact_basis をそのまま記録します。
+候補がない場合は [] と {} を記録します。レビュー時点の候補には一致する判断が必要です。
+impact 記録には revision と候補の basis を転記します。後から追加した子の判断は完了までに記録します。
+親のレビュー後に追加した子の影響が未判断なら、親の提示を優先します。
+仕様・実装レビューには author、reviewer、evidence、必須の findings と assessment を記録します。
+author は仕様の作成者または boundary.author と同じ実装者、reviewer は別のレビュー担当者です。
+findings は必須指摘の文字列の一覧です。記録例は references/review.md と references/verification.md にあります。
+assessment は category、finding、reason を持つ指摘の一覧です。指摘がなければ両方 [] です。
+normal（通常利用）、privacy（個人情報）、credentials（認証情報）、money（金銭）、legal（法規制）
+は常に必須、access（権限・データの取り違え）は限定以上、abuse（悪用）は公開で必須です。"""
+PRESENTATION = """request は差分と詳細を specs/.tora/requests/ に保存します。
+presentation と approval に request_id、revision、digest、detail（パスとハッシュ）を残します。
+提案が受入条件の場合は digest.json の proposal と Markdown・HTML に本文を表示します。
+詳細の確認ダイジェストには承認対象と影響範囲、差分（変更した欄は日本語ラベル）、未決事項、
+承認するとどうなるかを示し、対象と上流の項目別ページを単一ファイルにまとめます。
+対象と上流に限った概要図と画面イメージを Markdown と HTML に埋め込みます。
+対象と上流の画面イメージの内容が変わると提示と承認は失効します。差分の changes[].image_change に変更前後の SHA-256 を示します。
+同じパスで差し替えても再レビュー、再提示、再承認が必要です。"""
+RESULT = """記録には --target、--actor、--result、--evidence、--revision、--implementation が必要です。
+仕様リビジョンと実装の版は status または next の revision と implementation_version で確認します。"""
+HELP = {
+    "init": PACKS + """
+review_policy は personal（個人）、limited（限定）、public（公開、既定）です。
+--purpose で specs/tora.yaml の purpose を設定・変更できます。省略時は現在の設定を保ち、--purpose "" で解除します。
+--title でプロジェクト題名、--domain コード=題名 でドメイン名を設定できます（複数指定可、依頼者に確認してから）。
+目的・題名・ドメイン名が提示・承認時の値と異なる間は仕様リビジョンが変わり、提示と承認は失効します。元の値に戻すと同じ版です。
+未設定の既存プロジェクトの承認を保つため、未設定の間は目的を計算に含めません。
+specs/tora.yaml の review_limit はレビューの連続回数の上限です（既定 2、詳細は help status）。
+intake_exclude は原典の除外パスの一覧です（既定 []、詳細は help import）。この2項目は仕様リビジョンに含めません。""",
+    "pack": PACKS + "\navailable は各パックの構成と依存先を示します。",
+    "validate": VALIDATION,
+    "status": STATE + "\n" + REVIEW + "\n" + REVIEW_LIMIT,
+    "next": STATE + "\n" + REVIEW_LIMIT,
+    "import": """intake の各要素に path、原典 source と現在の source_digest、候補の版 digest、
+提示 presented、粒度確認 confirmed、候補 candidates、節 entries、状態別件数 counts、
+判断事項 judgments（各 digest と解決 resolved）、停止理由 stop_reasons と警告 warnings を示します。"""
+              + "\n" + INTAKE_EXCLUDE,
+    "build": """project_revision は正本全体の版です。全体と各変更の revision の正本を保存します。
+base_revision は保存した版、新規は empty です。完了後も承認時の受入条件の proposal を表示します。
+取り下げた変更の受入条件は、最新の提示の digest.json に保存した proposal を表示します。
+生成目次は specs/spec.md、項目は specs/markdown/items/、プロジェクト共通（概要、確認ダイジェスト、
+変更提案、トレーサビリティ対応表、繋がり図、全体図、登録簿、未決事項）は specs/markdown/_project/、
+変更提案ごとのページは specs/markdown/changes/ に出します。生成物は手で編集しません。
+目次とプロジェクト概要、HTML のトップとプロジェクト概要に正本から生成した概要図を表示します。
+SCR の screen_image は画面ページに表示します。Markdown 用の概要図と画面イメージは specs/markdown/_project/assets/ に出します。
+閲覧HTML specs/spec.html は単一ファイルで、カード／リスト切替、検索（節名と抜粋の強調）、
+状態での絞り込み、図の拡大を持ちます。項目ページには前後の仕様書へのリンク、ページ内目次、
+登録簿参照の内容展開、図と読み方を持ち、スマホ幅では説明中心の表を縦並びにします。
+テスト到達は承認済みあり、接続あり・承認未確認、未承認のみ、削除済みのみ、TEST未接続の5区分です。
+変更対象外の既存TESTへの接続は「接続あり・承認未確認」に数えます。""",
+    "impact": IMAGE_IMPACT + """\n初回提示後に候補を含める場合は impact の action を include にし、successor に引き継ぎ先の
+変更IDを記録します。引き継ぎ先の targets に候補IDが必要です。
+根拠の再確認中も最新の include にある引き継ぎ先は元の変更の完了または取り下げを待ちます。
+見送りや引き継ぎ先の変更を記録すると待機先が更新されます。""",
+    "request": PRESENTATION + """
+提示記録の追記後に通常の Markdown と HTML を更新し、確認ダイジェストに承認待ちを反映します。
+人向け表示は依頼ID、仕様リビジョン、差分件数、差分と詳細の保存先を示し、--json には差分の全文を含めます。
+--reuse は追記前の生成物を画像も含めて照合します。
+初回の提示で targets の区分とIDが固定されます。対象を変える場合は新しい変更単位で扱います。
+仕様レビューと影響判断の記録は help status を参照してください。""",
+    "approve": PRESENTATION + """
+最新の提示の request_id を --request-id に、承認者を --actor に指定します。
+承認日時は現在以前にします。人向け表示は承認の要約を示し、--json には差分の全文を含めます。""",
+    "withdraw": """withdraw <変更ID> --request-id <最新の依頼ID> --actor <判断者> --reason <理由> [--at <日時>]
+提示済みで未完了の変更を、承認前でも承認後でも取り下げられます。日時は承認以降、現在以前にします。
+withdrawal は最新の提示の版と依頼ID、判断者、理由、日時、履歴の照合値 withdrawal_digest を保存します。
+対象と依存先の競合予約と引き継ぎ待ちを解除します。対象、提示・承認の履歴、正本、実装はそのまま残ります。
+正本から消えたIDの削除履歴は維持します。そのIDを更新する変更は対象の復旧まで作成工程で待ちます。
+追記後の再判定で検証エラーが出た場合は終了コード1です。記録は追記済みです。修正後に validate を実行してください。
+取り下げた変更は閉じ、続きは新しい変更単位で扱います。生成物の更新には build を使います。""",
+    "check": """check --before --file <パス> は項目と決定を表示します。--author を付けると boundary を記録します。
+check --after は境界内のファイル、Implements: SPEC-ID、Verifies: TEST-ID と任意の @定義名を検査し、
+implementation の files、bindings、tests、semantic_targets を記録します。--file と --test は繰り返せます。
+同じ承認後に各パスを初めて記録した境界の束縛と、現在の仕様の版で成立した最新の実装記録の束縛を保護します。
+境界を再記録しても、編集途中で誤って追加した束縛は実装記録が成立する前に取り消せます。
+初回の境界から同じパス、種類、ID、アンカーの対象外の束縛は維持できます。
+追加する Implements は対象と上流、Verifies は検証対象の TEST に限ります。
+有効な test_plan の回帰 TEST も含めます。--test での再指定は不要です。
+承認済みの targets.delete の束縛は取り除き、他の束縛は維持してください。
+関数名やファイルを変える場合は、編集前に両方のパスを境界に含めます。編集後に次の形で移動を記録します。
+check <変更ID> --after --move Implements SPEC-COUNT-001 code.py count util.py count_text --actor <判断者> --reason <理由>
+--move は種類、ID、旧パス、旧アンカー、新パス、新アンカーの順です。アンカー名の @ は省きます。
+旧アンカーが無い場合は - を指定します。新アンカーの定義が移動先に必要です。
+追記時と進行中の検証で、文字列やコメントを除いたコードの定義を照合します。
+同じ種類とIDの消失した束縛と新しい束縛を一対一で対応させます。--move は繰り返せます。
+判断者と理由は各対応とともに implementation の moves に残します。
+検証では現物と最新の実装記録の束縛を集合として照合します。束縛を追加したら再記録してください。""",
+    "record-test": """--plan --actor <確認者> --evidence <根拠> に回帰 --regression <TEST-ID> と
+除外 --exclude <TEST-ID=理由> を必要な数だけ追加し、全候補の対応付けを確認します。
+test_plan の version は完了記録の test_plan_version と照合します。
+""" + RESULT + """
+test は --acceptance と --input も必要です。実行時に確認した対象TESTの test_inputs の値を指定します。
+仕様と実装の版、TEST ID、個別の入力版がすべて一致する最新の結果を使います。
+入力を元に戻した場合も一致する結果を再利用できます。該当する結果がなければ再実行してください。""",
+    "semantic": RESULT + """
+対象と上流の各 SPEC-ID/規則ID を --target に1件ずつ指定します。SPEC がない場合は変更IDで proposal を判定します。
+判定者は実装レビューの author と別の人にします。pass は充足、partial は部分的、fail は未充足、unknown は不明です。
+例外の topic に受入条件、reason に未達内容、impact に影響、actor に受入者を記録してください。
+exception には revision、implementation、expires（YYYY-MM-DD）も必要です。""",
+    "complete": f"""status または next の completion_template は確認用です。--actor と --evidence が必要です。
+仕様レビュー、提示、承認、境界、実装の順に記録し、完了日時は承認日時以降にします。
+revision と implementation は完了時の仕様と実装の版です。
+implementation_files は実装ファイルの path と内容の SHA-256 hash の一覧です。
+implementation_bindings は完了時の束縛の一覧です。最新の実装記録の bindings と照合します。
+実装履歴の各記録で、削除対象以外の束縛の消失と moves を照合します。移動記録が欠けていると完了できません。
+tests は必須テスト、semantic_targets は意味的チェック対象、unresolved は未決事項（空）です。
+review_policy と test_plan_version は完了時のレビュー方針とテストの対応付けの版です。
+exceptions は使用した例外、pending_confirmations は確認待ちです。
+impact_candidates、impact_basis、impact_decisions は影響候補、判断根拠、判断記録です。
+{IMAGE_IMPACT}
+impact_decisions の各判断にも revision と basis が必要です。引き継ぐ場合は successor も記録します。
+履歴と完了記録の照合値 completion_digest を付けます。例外の期限は --at の現地日付で判定します。
+完了後の変更は新しい変更単位で扱います。{COMPLETION_GUIDANCE}。""",
+}
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(f"引数を確認してください。{message}")
+
+
+def parsers():
+    common = {"add_help": False, "formatter_class": argparse.RawDescriptionHelpFormatter}
+    root = Parser(prog="tora", description=f"TORA {CLI_VERSION}　プロジェクトのルートで実行します。\n"
+                  "Python 3.10 以降と PyYAML、jsonschema が必要です。\n"
+                  "項目は specs/yaml/items/ に、登録簿は specs/yaml/ に、変更提案と記録は specs/changes/ に置きます。", epilog=OUTPUT, **common)
+    sub = root.add_subparsers(dest="command", metavar="コマンド")
+    choices = {"": root}
+    for name, description in COMMANDS.items():
+        epilog = "\n\n".join(filter(None, (HELP.get(name), OUTPUT)))
+        parser = sub.add_parser(name, description=description, help=description.splitlines()[0],
+                                epilog=epilog, **common)
+        choices[name] = parser
+        if name in ("impact", "context"):
+            parser.add_argument("id", nargs="?", metavar="ID", help="項目IDまたは登録簿名:キー")
+        if name == "pack":
+            parser.add_argument("operation", nargs="?", choices=["list", "enable", "disable"], help="一覧、追加、無効化の拒否")
+            parser.add_argument("name", nargs="?", metavar="名前", help="追加するパック名")
+        if name == "init":
+            parser.add_argument("--packs", metavar="名前,名前", help="追加するパックをカンマ区切りで指定（例 --packs screen,design）")
+            parser.add_argument("--review-policy", choices=["personal", "limited", "public"], help="利用者範囲を設定")
+            parser.add_argument("--purpose", metavar="目的", help="プロジェクトの目的を設定（空文字で解除）")
+            parser.add_argument("--title", metavar="題名", help="プロジェクト題名を設定（空文字で解除）")
+            parser.add_argument("--domain", action="append", metavar="コード=題名", help="ドメイン名を設定（複数指定可）")
+        if name in RECORD_COMMANDS:
+            parser.add_argument("id", nargs="?", metavar="変更ID")
+        if name == "import":
+            mode = parser.add_mutually_exclusive_group()
+            mode.add_argument("--present", action="store_true", help="候補一覧を提示した記録を追記")
+            mode.add_argument("--confirm", action="store_true", help="人による粒度確認を追記")
+            parser.add_argument("--actor", help="提示者または確認者")
+            parser.add_argument("--evidence", help="提示または確認の根拠")
+            parser.add_argument("--at", help="タイムゾーン付き確認日時。省略時は実行日時")
+        if name == "request":
+            parser.add_argument("--reuse", action="store_true", help="既存の build 生成物が現行版と一致することを確認")
+        if name in ("approve", "withdraw"):
+            parser.add_argument("--request-id", help="人が確認した依頼ID")
+        if name == "withdraw":
+            parser.add_argument("--actor", help="取り下げを決めた人")
+            parser.add_argument("--reason", help="取り下げの理由")
+            parser.add_argument("--at", help="タイムゾーン付き取り下げ日時。省略時は実行日時")
+        if name == "check":
+            mode = parser.add_mutually_exclusive_group()
+            mode.add_argument("--before", action="store_true", help="編集前の項目と決定を確認")
+            mode.add_argument("--after", action="store_true", help="編集後の検査と実装記録（既定）")
+            parser.add_argument("--file", action="append", help="実装ファイルの相対パス。複数指定可")
+            parser.add_argument("--author", help="編集前に実装者と境界を記録")
+            parser.add_argument("--test", action="append", help="検証対象の追加 TEST ID")
+            parser.add_argument("--move", nargs=6, action="append",
+                                metavar=("種類", "ID", "旧パス", "旧アンカー", "新パス", "新アンカー"),
+                                help="編集後に記録する束縛の移動。複数指定可")
+            parser.add_argument("--actor", help="束縛の移動を認めた人")
+            parser.add_argument("--reason", help="束縛の移動を認めた理由")
+        if name in ("record-test", "semantic"):
+            parser.add_argument("--target", help="TEST ID または受入条件")
+            parser.add_argument("--revision", help="確認した仕様リビジョン")
+            parser.add_argument("--implementation", help="確認した実装の版")
+            results = ["pass", "fail", "unknown", "partial"] if name == "semantic" else ["pass", "fail", "error"]
+            parser.add_argument("--result", choices=results, help="実行結果または充足判定")
+        if name == "record-test":
+            parser.add_argument("--plan", action="store_true", help="対応付けの網羅性と除外理由を確認して記録")
+            parser.add_argument("--regression", action="append", help="回帰 TEST ID")
+            parser.add_argument("--exclude", action="append", help="TEST-ID=除外理由")
+            parser.add_argument("--input", help="実行時に確認した対象TESTの入力版")
+            parser.add_argument("--acceptance", choices=["pass", "fail", "unknown"], help="受入判定")
+        if name in ("approve", "record-test", "semantic"):
+            parser.add_argument("--actor", help="承認者、実行者または判定者")
+        if name in ("record-test", "semantic"):
+            parser.add_argument("--evidence", help="確認の根拠")
+        if name == "approve":
+            parser.add_argument("--at", help="タイムゾーン付き承認日時。省略時は実行日時")
+        if name == "complete":
+            parser.add_argument("--actor", metavar="完了者", help="完了を確認した人")
+            parser.add_argument("--evidence", metavar="証拠", help="完了確認の証拠")
+            parser.add_argument("--at", metavar="日時", help="タイムゾーン付きISO 8601日時。省略時は実行日時")
+        if name == "help":
+            parser.add_argument("topic", nargs="?", choices=list(COMMANDS), metavar="コマンド", help="個別のヘルプを読むコマンド名")
+    for parser in choices.values():
+        parser.add_argument("-h", "--help", action="store_true", help="使い方と出力の読み方を表示")
+        parser.add_argument("--json", action="store_true", help="機械可読なJSONで表示")
+    return choices
+
+
+def related(project, ident, context):
+    if ident not in project.nodes:
+        raise ValueError(f"ID {ident} が見つかりません。")
+    result = {"id": ident, "upstream": project.paths(ident, "upstream"),
+              "downstream": project.paths(ident, "downstream")}
+    if context:
+        ids = {ident} | {row["id"] for direction in ("upstream", "downstream") for row in result[direction]}
+        result["items"] = {key: project.nodes[key] for key in sorted(ids)}
+        result["relations"] = [e for e in project.edges if e["source"] in ids and e["target"] in ids]
+        result["proposals"] = [c for c in project.changes.values() if ident in project.scope(c)
+                               or ident in project.candidates(c)]
+    return result
+
+
+def completion_record(args, change, unit, result):
+    if not args.actor or not args.evidence:
+        raise ValueError("変更ID、--actor、--evidence を指定してください。")
+    if "completion_template" not in unit:
+        reasons = unit["stop_reasons"] or ["この変更は完了しています。"]
+        result.update(stop_reasons=reasons, message=" ".join(reasons))
+        return
+    record = make_completion(change, unit["completion_template"], args.actor, args.at, args.evidence)
+    if problem := completion_problem(change["records"], record, change):
+        result.update(stop_reasons=[problem], message=problem)
+        return
+    return record
+
+
+def write_records(project, args, result, base, source_warnings):
+    if args.id not in project.changes:
+        raise ValueError(f"変更ID {args.id} が見つかりません。")
+    change = project.changes[args.id]
+    unit = next(row for row in result["changes"] if row["id"] == args.id)
+    if unit["phase"] == "取り下げ" or (unit["phase"] == "完了" and args.command == "withdraw"):
+        message = f"{args.id} は{unit['phase']}済みです。続きは新しい変更単位で扱ってください。"
+        result.update(stop_reasons=[message], message=message)
+        return 1
+    details = {}
+    if args.command == "semantic" and unit["phase"] == "検証" and unit.get("can_implement"):
+        # 判定の検査や追記に失敗しても、検証時点の材料を出力に残す。
+        result["material"] = semantic_material(project, change, unit)
+    if args.command == "import":
+        result.update(unit, changes=[unit])
+        records = intake_records(args, unit, result)
+        if not records:
+            return 1 if result.get("action_failed") else 0
+        details["records"] = records
+    elif args.command == "complete":
+        record = completion_record(args, change, unit, result)
+        if not record:
+            return 1
+        records = [record]
+        details["completion"] = record
+    else:
+        record = action(project, args, unit, result["changes"], details)
+        if not record:
+            result.update(details)
+            return 0 if result.get("message") and not result.get("action_failed") else 1
+        presentations = {r["request_id"]: r for r in change["records"] if r["type"] == "presentation"}
+        validate_record(record, presentations)
+        records = [record]
+        details["record"] = record
+
+    append_record(project.change_paths[args.id], change, *records)
+    change["records"].extend(records)
+    # 追記後に消えた操作許可や証拠を残さないよう、出力を新しい工程判定から組み直す。
+    project.warnings[:] = source_warnings
+    state = workflow(project)
+    if args.command in ("import", "semantic"):
+        unit = next(row for row in state["changes"] if row["id"] == args.id)
+        if args.command == "import":
+            state = {**unit, "changes": [unit]}
+        else:
+            details["material"] = semantic_material(project, change, unit)
+    label = {"complete": "完了記録", "withdraw": "取り下げ記録"}.get(args.command, records[0]["type"])
+    result.clear()
+    result.update(base, errors=project.errors, warnings=project.warnings,
+                  message=f"{args.id} の {label} を追記しました。")
+    result.update(state)
+    result.update(details)
+    if args.command == "withdraw" and project.errors:
+        result["message"] = (f"{args.id} の取り下げ記録は追記済みです。"
+                             "検証エラーを修正し、validate で再検証してください。")
+        return 1
+    if args.command == "request":
+        # 提示時のファイルは保存済み。通常の生成物には追記後の工程を反映する。
+        try:
+            result["files"] = build(project, result["project_revision"], state["changes"])
+        except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
+            raise ValueError(f"依頼ID {record['request_id']} の提示記録は追記済みです。"
+                             f"生成物の更新に失敗しました。{error} 原因を解消して build を実行してください。") from error
+    return 0
+
+
+def pack_command(project, args, result):
+    if args.operation == "disable":
+        raise ValueError("パックは追加のみで外せません。")
+    if args.operation == "list" and not args.name:
+        project.configure()
+    elif args.operation == "enable" and args.name:
+        project.configure(enable=[args.name])
+        result["message"] = "パックを有効化しました。validate で再検証してください。"
+    else:
+        raise ValueError("pack list または pack enable <名前> を指定してください。")
+    result.update(packs=project.enabled, available=project.packs)
+    return 0
+
+
+def execute(args, result):
+    project = Project(Path.cwd())
+    result["versions"] = project.versions
+    if args.command == "pack":
+        return pack_command(project, args, result)
+    packs = getattr(args, "packs", None)
+    project.configure(init=args.command == "init", review_policy=getattr(args, "review_policy", None),
+                      purpose=getattr(args, "purpose", None), title=getattr(args, "title", None),
+                      domains=getattr(args, "domain", None),
+                      enable=[name.strip() for name in packs.split(",")] if packs is not None else [])
+    result["packs"] = project.enabled
+    project.load()
+    load_changes(project)
+    source_warnings = project.warnings.copy()
+    if args.command == "complete":
+        if args.at is None:
+            args.at = datetime.now().astimezone().isoformat()
+        completed_at = recorded_at({"type": "completion", "at": args.at})
+        state = workflow(project, completion_id=args.id, completed_at=completed_at)
+    else:
+        state = workflow(project)
+    base = result.copy()
+    result.update(errors=project.errors, warnings=project.warnings, **state)
+    if project.errors:
+        if args.command == "approve" and not any(error["category"] == "pack" for error in project.errors):
+            result["message"] = "提示内容と検証エラーを確認し、request で新しい差分を提示してください。"
+        return 1
+    result["project_revision"] = specification(project)
+    if args.command in RECORD_COMMANDS:
+        base["project_revision"] = result["project_revision"]
+        return write_records(project, args, result, base, source_warnings)
+    if args.command == "build":
+        save_snapshot(project)
+        for unit in result["changes"]:
+            if unit["revision"] and unit["phase"] not in ("完了", "取り下げ"):
+                save_snapshot(project, project.changes[unit["id"]])
+        result["files"] = build(project, result["project_revision"], result["changes"])
+    elif args.command in ("impact", "context"):
+        result.update(related(project, args.id, args.command == "context"))
+    elif args.command == "init":
+        result["message"] = "有効パックを配置しました。版と設定は specs/tora.yaml にあります。"
+    return 0
+
+
+def show_intake(summary):
+    print("原典対応表", summary["path"], "候補の digest", summary["digest"] or "確認できません")
+    source = summary.get("source")
+    if source:
+        version = source.get("path") or source.get("revision") or "版の記載なし"
+        print("原典", source["locator"], "版", version,
+              "現在の digest", summary.get("source_digest") or source.get("digest") or "なし")
+    if summary.get("target"):
+        print("対象範囲", summary["target"])
+    print("候補提示", "提示済み" if summary["presented"] else "未提示",
+          "粒度確認", "確認済み" if summary["confirmed"] else "未確認")
+    labels = {"pending": "未対応", "mapped": "対応済み", "out_of_scope": "対象外", "unconfirmed": "未確認"}
+    print("　".join(f"{label} {summary['counts'][key]}件" for key, label in labels.items()))
+    locators = {entry["id"]: entry["locator"] for entry in summary["entries"]}
+    for candidate in summary["candidates"]:
+        print("REQ候補", candidate["id"], candidate["title"], candidate.get("item", ""))
+        print("　粒度の理由", candidate["rationale"])
+        print("　根拠", "、".join(f"{key}（{locators.get(key, '参照先なし')}）" for key in candidate["entries"]))
+    for entry in summary["entries"]:
+        print(labels[entry["status"]], entry["id"], entry["locator"], "、".join(entry.get("items", [])),
+              entry.get("reason", ""))
+        if "divergence" in entry:
+            print("　原典との差異", entry["divergence"], entry["decision"])
+    for judgment in summary["judgments"]:
+        print("判断事項", judgment["topic"], judgment["kind"], judgment["reason"],
+              "自動検出" if judgment.get("detected") else "手書き",
+              "解決済み" if judgment["resolved"] else "判断待ち")
+        print("　判断事項digest（decision の judgment に転記）", judgment["digest"])
+        if judgment.get("entries") or judgment.get("items"):
+            print("　関係する節", "、".join(judgment.get("entries", [])) or "なし",
+                  "関係する項目", "、".join(judgment.get("items", [])) or "なし")
+
+
+def human(result):
+    if "help" in result:
+        print(result["help"], end="")
+        return
+    if "message" in result:
+        print(result["message"])
+    if "available" in result:
+        for name, pack in result["available"].items():
+            status = "有効" if name in result["packs"] else "未有効"
+            dependencies = "、".join(pack["depends_on"]) or "なし"
+            print(f"{name}　{pack['label']}　{status}　依存先 {dependencies}")
+            print("　" + "、".join(pack["items"] + pack["registries"]))
+    for key, label in (("errors", "エラー"), ("warnings", "警告")):
+        for issue in result[key]:
+            print(f"{label}　{issue['target']}　{issue['message']}")
+    if result["project_revision"]:
+        print("正本全体の仕様リビジョン", result["project_revision"])
+    record = result.get("record", {})
+    for unit in result["changes"] or [result]:
+        if not unit["phase"]:
+            continue
+        print(f"工程　{unit.get('id', '')}　{unit['phase']}")
+        if withdrawal := unit.get("withdrawal"):
+            print("取り下げ", withdrawal["request_id"], "判断者", withdrawal["actor"],
+                  "日時", withdrawal["at"], "理由", withdrawal["reason"])
+        if result["command"] == "import":
+            for summary in unit["intake"]:
+                show_intake(summary)
+        for key, label in (("revision", "仕様リビジョン"), ("implementation_version", "実装の版"),
+                           ("return_to", "戻り先")):
+            if unit.get(key):
+                print(label, unit[key])
+        for target in unit.get("impact_candidates", []):
+            state = unit.get("impact_removed", {}).get(target)
+            print("影響候補", f"{target}（{state}）" if state else target)
+            if target in unit["impact_basis"]:
+                print("影響判断の根拠", target, unit["impact_basis"][target])
+        if unit.get("review_policy"):
+            print("レビュー方針", unit["review_policy"])
+        if unit.get("test_plan_version"):
+            print("テストの対応付けの版", unit["test_plan_version"])
+        if unit.get("presentation") and unit["presentation"]["request_id"] != record.get("request_id"):
+            print("依頼ID", unit["presentation"]["request_id"])
+            for ref in [unit["presentation"]["digest"], *unit["presentation"]["detail"]]:
+                print("提示", ref["path"])
+        for target, version in unit.get("test_inputs", {}).items():
+            print("テスト候補", target, "入力版", version)
+        targets = unit.get("semantic_targets", [])
+        if targets:
+            print(f"意味的チェックの受入条件 {len(targets)}件")
+            if unit["phase"] == "検証" and "completion_template" not in unit:
+                for target in targets:
+                    print("　", target, sep="")
+        for key, label in (("next_actions", "次の行動"), ("stop_reasons", "停止理由"),
+                           ("human_decisions", "人の判断"), ("references", "参照文書")):
+            for item in unit[key]:
+                print(label, item)
+        if "completion_template" in unit:
+            print("完了記録の雛形（確認用）")
+            print(yaml.safe_dump([unit["completion_template"]], allow_unicode=True, sort_keys=False), end="")
+    if result["command"] == "request" and "files" in result:
+        print("確認ダイジェスト specs/markdown/_project/digest.md（閲覧HTML specs/spec.html）")
+    if record and result["command"] in ("request", "approve"):
+        if result["command"] == "approve":
+            print("承認", record["request_id"], "承認者", record["actor"], "承認日時", record["at"])
+            print("承認した仕様リビジョン", record["revision"])
+        else:
+            print("依頼ID", record["request_id"])
+            print("提示した仕様リビジョン", record["revision"])
+        delta = result["delta"]
+        count = len(delta["changes"]) + len(delta.get("setting_changes") or [])
+        print(f"差分 {count}件", record["digest"]["path"])
+        for ref in record["detail"]:
+            print("詳細", ref["path"])
+        return
+    for path in result.get("files", []):
+        print("検査対象" if result["command"] == "check" else "生成", path)
+    show_check_material = result["command"] == "check" and record.get("type") != "implementation"
+    if show_check_material and "bindings" in result:
+        print("束縛")
+        print(yaml.safe_dump(result["bindings"], allow_unicode=True, sort_keys=False), end="")
+    for key, label in (("upstream", "上流"), ("downstream", "下流")):
+        if key in result:
+            print(label, result["id"])
+            for row in result[key]:
+                print(row["kind"], " → ".join(row["path"]))
+    if "items" in result and (not record or show_check_material):
+        print(yaml.safe_dump({"正本": result["items"], "関係": result.get("relations", []),
+                              "変更提案": result.get("proposals", [])}, allow_unicode=True, sort_keys=False))
+    if result["command"] == "check" and record:
+        print("束縛", len(record["bindings"]), "件")
+        for move in record.get("moves", []):
+            old, new = move["from"], move["to"]
+            print("束縛の移動", old["kind"], old["id"], old["path"], old.get("anchor", "-"),
+                  "→", new["path"], new["anchor"], "判断者", move["actor"], "理由", move["reason"])
+    if "target" in record:
+        summary = ["判定対象", record["target"], "結果", record["result"]]
+        if "acceptance" in record:
+            labels = {"pass": "合格", "fail": "不合格", "unknown": "不明"}
+            summary.extend(["受入判定", labels[record["acceptance"]]])
+        print(*summary, "判定者", record["actor"])
+    if "material" in result and not record:
+        print("判定材料")
+        print(yaml.safe_dump(result["material"], allow_unicode=True, sort_keys=False), end="")
+
+
+def main(argv):
+    output_json = "--json" in argv
+    argv = [arg for arg in argv if arg != "--json"]
+    result = {
+        "output_version": 1, "command": argv[0] if argv else "help", "ok": False,
+        "phase": None, "return_to": None, "next_actions": [], "stop_reasons": [],
+        "human_decisions": [], "references": [], "revision": None, "project_revision": None,
+        "implementation_version": None, "errors": [], "warnings": [], "changes": [], "intake": [],
+    }
+    try:
+        choices = parsers()
+        args = choices[""].parse_args(argv)
+        if args.help or args.command in (None, "help"):
+            topic = (args.topic or ("help" if args.help else None)) if args.command == "help" else args.command
+            result.update(command="help", help=choices[topic or ""].format_help())
+            code = 0
+        elif args.command in ("impact", "context") and not args.id:
+            raise ValueError("項目IDまたは登録簿のキーを指定してください。")
+        elif args.command in RECORD_COMMANDS and not args.id:
+            raise ValueError(f"変更IDを指定してください。{args.command} <変更ID> の形で実行します。")
+        else:
+            code = execute(args, result)
+    except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
+        result["message"] = str(error)
+        result["stop_reasons"] = [str(error)]
+        code = 2
+    result.pop("action_failed", None)
+    result["ok"] = code == 0
+    if output_json:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        human(result)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

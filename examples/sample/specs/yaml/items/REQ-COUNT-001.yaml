@@ -1,0 +1,10 @@
+id: REQ-COUNT-001
+title: 文字数の表示
+description: 入力の文字数を表示する。
+rationale: 入力の長さを確認するため。
+priority: must
+upstream:
+  - {relation: governed_by, id: POL-COUNT-001}
+  - {relation: based_on, id: DEC-COUNT-001}
+uses_terms: [文字数]
+uses_params: [空文字の結果]

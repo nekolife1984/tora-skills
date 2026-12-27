@@ -1,0 +1,7 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# カレンダー（必須）
+calendars:
+- name: <名前>
+  timezone: <タイムゾーン>
+  business_days: <営業日の規則>
+  exceptions: []

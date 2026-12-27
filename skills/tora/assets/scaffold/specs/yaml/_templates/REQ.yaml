@@ -1,0 +1,47 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 項目ID（必須）
+id: REQ-COMMON-001
+# タイトル（必須）
+title: <タイトル>
+# 概要（必須）
+description: <概要>
+# 理由（必須）
+rationale: <理由>
+# 構成要素（任意）
+# component: <構成要素>
+# 担当（任意）
+# owner: <担当>
+# タグ（任意）
+# tags: []
+# 未決事項（任意）
+# open_questions: []
+# 確認待ち（任意）
+# pending_confirmations:
+# - what: <確認内容>
+#   owner: <担当>
+#   evidence: <必要な証拠>
+#   blocks: <停止する工程>
+#   due: <期限>
+# 用語（任意）
+# uses_terms: []
+# パラメータ（任意）
+# uses_params: []
+# 上流（任意）
+# upstream:
+# - relation: governed_by
+#   id: POL-COMMON-001
+# 発生源（任意）
+# source: <発生源>
+# 優先度（必須）
+priority: must
+# 分類（任意）
+# category: <分類>
+# 制約（任意）
+# constraints: []
+# 具体例（任意）
+# examples:
+# - given: <前提>
+#   when: <契機>
+#   then: <結果>
+# 確認方法（任意）
+# verification_method: test

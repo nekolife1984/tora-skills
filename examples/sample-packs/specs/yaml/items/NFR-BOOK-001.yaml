@@ -1,0 +1,11 @@
+id: NFR-BOOK-001
+title: 予約応答時間
+description: 受付時の待ち時間を制限する。
+rationale: 二重送信を防ぐ。
+upstream:
+  - {relation: satisfies, id: REQ-BOOK-001}
+category: performance
+measures:
+  - {indicator: 受付時間, goal: 95パーセンタイルが1秒以内, method: 予約を100回送信する}
+uses_metrics: [受付時間]
+verification_method: test

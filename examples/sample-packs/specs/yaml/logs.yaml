@@ -1,0 +1,2 @@
+events:
+  - {event: 配信失敗, severity: error, trigger: 通知を送信できなかったとき, fields: [受付番号, 失敗理由]}

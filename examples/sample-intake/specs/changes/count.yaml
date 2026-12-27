@@ -1,0 +1,25 @@
+id: count
+kind: import
+proposal: 既存の文字数表示を仕様に取り込む。
+base_revision: empty
+source_maps: [specs/intake/count.source-map.yaml]
+targets:
+  add: [REQ-COUNT-001, SPEC-COUNT-001, TEST-COUNT-001]
+  update: []
+  delete: []
+references: []
+records:
+  - type: interview
+    agreed: [文字数表示の原典は既存の文書とする。]
+    unresolved: []
+  - type: intake_presentation
+    source_map: specs/intake/count.source-map.yaml
+    digest: ba5476c71504756e283fcf6ef696fa672052e9999d1d53efdece3fabcaf62cd4
+    actor: 仕様担当者
+    evidence: 送信結果の候補一覧
+  - type: intake_confirmation
+    source_map: specs/intake/count.source-map.yaml
+    digest: ba5476c71504756e283fcf6ef696fa672052e9999d1d53efdece3fabcaf62cd4
+    actor: 依頼者
+    evidence: 送信結果の粒度確認
+    at: '2026-12-25T10:00:00+09:00'

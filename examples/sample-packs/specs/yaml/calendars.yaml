@@ -1,0 +1,2 @@
+calendars:
+  - {name: 開館日, timezone: Asia/Tokyo, business_days: 火曜日から日曜日まで}

@@ -1,0 +1,11 @@
+id: DEC-COUNT-001
+title: 文字の数え方
+description: 文字数の単位を決める。
+rationale: 表示環境による違いを避ける。
+context: 絵文字を含む入力を扱う。
+basis: agreed
+decision: Unicodeコードポイントを数える。
+alternatives:
+  - option: UTF-8のバイト数
+    rejected_reason: 日本語の文字数と一致しないため。
+consequences: 猫と絵文字を1つずつ入力すると2になる。

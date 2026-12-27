@@ -1,0 +1,26 @@
+packs:
+  core:
+    label: 核
+    items: [REQ, SPEC, TEST, DEC, POL]
+    registries: [glossary, params]
+    depends_on: []
+  screen:
+    label: 画面
+    items: [SCR, FLOW, STATE]
+    registries: [design]
+    depends_on: [data]
+  data:
+    label: データ
+    items: [IF, DATA, PDATA, PERM]
+    registries: [errors]
+    depends_on: [operations]
+  design:
+    label: 設計
+    items: [DES, DDES, NFR]
+    registries: []
+    depends_on: []
+  operations:
+    label: 運用
+    items: [JOB, DEP, OPS]
+    registries: [external_systems, logs, metrics, calendars, notifications]
+    depends_on: []

@@ -1,0 +1,2119 @@
+"""描画（Markdown／HTML）の回帰テスト。
+
+Issue #26 レビュー1回目の必須指摘に対応する。登録簿ページの
+JSエラー、権限マトリクスの見出し、カレンダー1件の展開、
+繋がり図の範囲、承認依頼詳細の対応表、登録簿写像、Markdownの
+エスケープ、図の節点と矢印の一致を、生成物とJSの実実行で確かめる。
+"""
+import base64
+from hashlib import sha256
+import json
+import re
+import shutil
+import struct
+import subprocess
+import sys
+from unittest.mock import patch
+from xml.etree import ElementTree
+import zlib
+
+from test_workflow import ProjectTest, ROOT, SKILL
+
+sys.path.insert(0, str(SKILL / "scripts"))
+from tora_lib import build as build_lib
+from tora_lib import approval, images, legacy, overview, render_html, render_md
+from tora_lib.project import Project
+
+
+ONE_PIXEL_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+
+
+def png_chunk(kind, data=b""):
+    return (struct.pack(">I", len(data)) + kind + data
+            + struct.pack(">I", zlib.crc32(kind + data)))
+
+
+NODE_SCRIPT = r"""
+const fs = require("fs");
+const vm = require("vm");
+const html = fs.readFileSync(process.argv[2], "utf8");
+const routes = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+const script = html.split("<script>\n")[1].split("\n</script>")[0];
+const elements = new Map();
+function element() {
+  return {
+    innerHTML: "", textContent: "", value: "", dataset: {}, style: {},
+    classList: {add() {}, remove() {}, toggle() { return false; },
+                contains() { return false; }},
+    addEventListener() {}, querySelectorAll() { return []; },
+    querySelector() { return null; }, closest() { return null; },
+    scrollIntoView() {}, focus() {},
+  };
+}
+const sandbox = {
+  console,
+  location: {hash: ""},
+  localStorage: {getItem() { return null; }, setItem() {}},
+  matchMedia() { return {matches: false}; },
+  addEventListener() {},
+  scrollTo() {},
+  document: {
+    documentElement: {dataset: {}},
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, element());
+      return elements.get(id);
+    },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+  },
+};
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(script, sandbox);
+const out = {};
+for (const route of routes) {
+  // 文字列はハッシュ、オブジェクトは {hash, status} で状態の
+  // 絞り込みを選んだ状態のメニューも確かめる。
+  const hash = typeof route === "string" ? route : route.hash || "";
+  const key = typeof route === "string" || route.query ? hash
+    : hash + "|status=" + (route.status || "");
+  if (typeof route === "object" && "status" in route) {
+    if (!elements.has("status")) elements.set("status", element());
+    elements.get("status").value = route.status;
+    sandbox.renderMenu();
+  }
+  if (typeof route === "object" && route.query) {
+    sandbox.document.getElementById("q").value = route.query;
+    sandbox.renderMenu();
+  }
+  sandbox.location.hash = hash ? "#" + hash : "";
+  sandbox.route();
+  out[key] = {
+    main: elements.get("main").innerHTML,
+    graph: elements.has("graph") ? elements.get("graph").innerHTML : "",
+    menu: elements.get("menu").innerHTML,
+    statusOptions: elements.has("status")
+      ? elements.get("status").innerHTML : "",
+  };
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def mermaid_edges(page):
+    """Mermaid図の節点表示名と矢印（表示名の組、ラベル）を返す。"""
+    diagram = page.split("```mermaid\n")[1].split("```")[0]
+    nodes = dict(re.findall(r'^\s+(\w+)\(?\["(.*)"\]\)?$', diagram, re.M))
+    edges = []
+    for line in diagram.splitlines():
+        match = re.match(r"\s+(\w+) -->(?:\|(.*)\|)? (\w+)$", line)
+        if match:
+            edges.append((nodes[match.group(1)], nodes[match.group(3)],
+                          match.group(2) or ""))
+    return set(nodes.values()), edges
+
+
+class RenderTest(ProjectTest):
+    def load_sample(self):
+        shutil.copytree(ROOT / "examples/sample-packs/specs", self.specs)
+        self.run_cli("init")
+
+    def run_routes(self, html, routes):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node が無いためJSスモークテストを省略")
+        html_path = self.root / "page.html"
+        html_path.write_text(html, encoding="utf-8")
+        routes_path = self.root / "routes.json"
+        routes_path.write_text(json.dumps(routes), encoding="utf-8")
+        script_path = self.root / "routes.js"
+        script_path.write_text(NODE_SCRIPT, encoding="utf-8")
+        result = subprocess.run(
+            [node, str(script_path), str(html_path), str(routes_path)],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def assert_no_empty_tables(self, markdown, pages):
+        for name, text in markdown.items():
+            # 区切り行の直後にはデータ行が必要。
+            self.assertNotRegex(text, r"(?m)^\|(?:---\|)+$(?!\n\|)", name)
+        for route, page in pages.items():
+            self.assertNotRegex(page["main"], r"<tbody>\s*</tbody>", route)
+
+    def test_generated_control_characters_block_build_and_request(self):
+        unit = self.sample()
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        for renderer, content in (("tora_lib.render_md.render_markdown", {"specs/spec.md": "本文\x00"}),
+                                  ("tora_lib.render_html.render_html", "<title>本文\x7f</title>")):
+            with self.subTest(renderer=renderer), patch(renderer, return_value=content):
+                for args in (("build",), ("request", "count")):
+                    result = self.run_cli(*args, expected=2)
+                    self.assertIn("制御文字", result["message"])
+                    self.assertFalse((self.specs / "spec.html").exists())
+                    self.assertFalse((self.specs / ".tora/requests").exists())
+
+    def test_project_overview_and_screen_image(self):
+        self.load_sample()
+        files = self.run_cli("build")["files"]
+        assets = self.specs / "markdown/_project/assets"
+        svg = (assets / "overview.svg").read_text()
+        self.assertIn("specs/markdown/_project/assets/overview.svg", files)
+        root = ElementTree.fromstring(svg)
+        self.assertEqual(root.get("viewBox"), "0 0 900 420")
+        self.assertEqual([t.text for t in root.findall(".//{*}text") if t.get("fill") == "#795018"],
+                         ["仕様化", "実現", "予約"])
+        for label in ("図書予約", "図書の予約", "予約受付", "図書選択", "予約確認",
+                      "利用者", "配信サービス", "論理データ", "予約手続き"):
+            self.assertIn(label, svg)
+        self.assertIn("![プロジェクト概要図](markdown/_project/assets/overview.svg)",
+                      (self.specs / "spec.md").read_text())
+        self.assertIn("![プロジェクト概要図](assets/overview.svg)",
+                      (assets.parent / "project.md").read_text())
+        image = (self.sources / "assets/screens/selection.svg").read_bytes()
+        name = sha256(image).hexdigest() + ".svg"
+        self.assertIn(f"specs/markdown/_project/assets/{name}", files)
+        self.assertEqual((assets / name).read_bytes(), image)
+        page = (self.specs / "markdown/items/SCR-BOOK-001.md").read_text()
+        self.assertIn(f"![画面イメージ](../_project/assets/{name})", page)
+        pages = self.run_routes((self.specs / "spec.html").read_text(), [
+            "", "_project", "SCR-BOOK-002", {"hash": "SCR-BOOK-001", "query": "selection.svg"}])
+        for route in ("", "_project"):
+            main = pages[route]["main"]
+            self.assertIn(svg, main)
+            self.assertIn('class="diagram-zoom"', main)
+            self.assertNotIn("data:image/svg+xml", main)
+        screen = pages["SCR-BOOK-001"]
+        self.assertIn("data:image/svg+xml;base64," + base64.b64encode(image).decode(), screen["main"])
+        self.assertIn('class="diagram-zoom"', screen["main"])
+        self.assertIn('href="#SCR-BOOK-001/screen_image"', screen["menu"])
+        confirmation = (self.sources / "assets/screens/confirmation.svg").read_bytes()
+        self.assertIn("data:image/svg+xml;base64," + base64.b64encode(confirmation).decode(),
+                      pages["SCR-BOOK-002"]["main"])
+        self.assertNotIn(base64.b64encode(image).decode(), pages["SCR-BOOK-002"]["main"])
+
+    def test_overview_requires_explicit_relations(self):
+        spec = {"id": "SPEC-A-001", "type": "specification"}
+        screen = {"id": "SCR-A-001", "type": "screen",
+                  "links": {"upstream": [spec["id"]]},
+                  "link_labels": {spec["id"]: ["呼び出し先"]}}
+        self.assertIsNone(overview.arrow(spec, screen))
+        screen["link_labels"][spec["id"]].append("実現する仕様")
+        self.assertEqual(overview.arrow(spec, screen), "実現")
+        other = {"id": "SCR-A-002", "type": "screen",
+                 "actions": [{"action": "戻る", "destination": screen["id"]}]}
+        screen["link_labels"][other["id"]] = ["遷移先"]
+        self.assertIsNone(overview.arrow(screen, other))
+        self.assertEqual(overview.arrow(other, screen), "戻る")
+
+    def test_overview_prefers_realized_spec_and_satisfied_requirement(self):
+        def item(kind, number, title, links=None):
+            return {"id": f"{kind}-{number}", "title": title,
+                    "type": {"REQ": "requirement", "SPEC": "specification", "SCR": "screen"}[kind],
+                    "links": {"upstream": list(links or {})}, "link_labels": links or {}}
+
+        items = [
+            item("REQ", 1, "参考要件"), item("REQ", 2, "対象要件"),
+            item("SPEC", 1, "呼び出し先"),
+            item("SPEC", 2, "対象仕様", {"REQ-1": ["参照"], "REQ-2": ["満たす要件"]}),
+            item("SCR", 1, "選択画面", {"SPEC-1": ["呼び出し先"], "SPEC-2": ["実現する仕様"]}),
+        ]
+        project = {"title": "予約", "purpose": "図書の予約"}
+        labels = {"REQ": "要件", "SPEC": "仕様", "SCR": "画面"}
+        svg = overview.overview(project, items, labels, "rev")
+        for text in ("対象要件", "対象仕様", "仕様化", "実現"):
+            self.assertIn(text, svg)
+        self.assertNotIn("参考要件", svg)
+        self.assertNotIn("呼び出し先", svg)
+        items[-1]["link_labels"]["SPEC-2"] = ["参照"]
+        self.assertIn("呼び出し先", overview.overview(project, items, labels, "rev"))
+
+    def test_overview_prefers_visible_transition_to_another_screen(self):
+        def screen(number, *actions):
+            return {"id": f"SCR-{number}", "type": "screen", "title": f"画面{number}",
+                    "links": {"upstream": []},
+                    "actions": [{"destination": f"SCR-{target}", "action": name}
+                                for target, name in actions],
+                    "transitions": [{"to": f"SCR-{target}", "on": name}
+                                    for target, name in actions]}
+
+        project = {"title": "予約", "purpose": "図書の予約"}
+        items = [
+            screen(3, (1, "戻る")),
+            screen(2, (2, "更新"), (9, "範囲外"), (4, "確認"), (3, "選択")),
+            screen(1, (1, "再読込")), screen(4),
+        ]
+        svg = overview.overview(project, items, {"SCR": "画面"}, "rev")
+        for name in ("画面2", "画面4", "確認"):
+            self.assertIn(name, svg)
+        for name in ("画面1", "画面3", "範囲外", "更新", "選択"):
+            self.assertNotIn(name, svg)
+
+        svg = overview.overview(project, [items[1], items[2]], {"SCR": "画面"}, "rev")
+        texts = {t.text: t for t in ElementTree.fromstring(svg).findall(".//{*}text")}
+        self.assertEqual(texts["再読込"].get("x"), texts["画面1"].get("x"))
+        self.assertNotIn("h94", svg)
+
+    def test_overview_places_direct_requirement_next_to_screen(self):
+        req = {"id": "REQ-1", "title": "予約要件", "type": "requirement"}
+        spec = {"id": "SPEC-1", "title": "独立仕様", "type": "specification"}
+        screen = {"id": "SCR-1", "title": "予約画面", "type": "screen",
+                  "links": {"upstream": [req["id"]]},
+                  "link_labels": {req["id"]: ["満たす要件"]}}
+        self.assertIsNone(overview.related([spec], screen, "実現する仕様"))
+        svg = overview.overview({"title": "予約", "purpose": "図書の予約"},
+                                [spec, screen, req], {"REQ": "要件", "SPEC": "仕様", "SCR": "画面"}, "rev")
+        texts = {t.text: t for t in ElementTree.fromstring(svg).findall(".//{*}text")}
+        self.assertEqual(texts["予約要件"].get("y"), texts["予約画面"].get("y"))
+        self.assertGreater(int(texts["独立仕様"].get("y")), int(texts["予約画面"].get("y")))
+        self.assertIn("実現", texts)
+
+    def test_overview_direct_requirement_with_called_spec(self):
+        screen = {"id": "SCR-1", "title": "選択画面", "type": "screen",
+                  "links": {"upstream": ["REQ-1", "SPEC-2"]},
+                  "link_labels": {"REQ-1": ["満たす要件"], "SPEC-2": ["呼び出し先"]},
+                  "actions": [{"action": "検索", "calls": "SPEC-2"}]}
+        items = [
+            {"id": "REQ-1", "title": "直接要件", "type": "requirement"},
+            {"id": "REQ-2", "title": "検索要件", "type": "requirement"},
+            {"id": "SPEC-1", "title": "独立仕様", "type": "specification"},
+            {"id": "SPEC-2", "title": "検索仕様", "type": "specification",
+             "links": {"upstream": ["REQ-2"]}, "link_labels": {"REQ-2": ["満たす要件"]}},
+            screen,
+        ]
+        svg = overview.overview({"title": "予約", "purpose": "図書の予約"},
+                                items, {"REQ": "要件", "SPEC": "仕様", "SCR": "画面"}, "rev")
+        texts = {t.text: t for t in ElementTree.fromstring(svg).findall(".//{*}text")}
+        self.assertNotIn("検索要件", texts)
+        self.assertEqual(texts["直接要件"].get("y"), texts["選択画面"].get("y"))
+        self.assertGreater(int(texts["検索仕様"].get("y")), int(texts["選択画面"].get("y")))
+        self.assertIn("実現", texts)
+        self.assertIn('d="M403 205 h94', svg)
+
+    def test_overview_escapes_labels_and_respects_scope(self):
+        self.load_sample()
+        self.run_cli("init", "--title", "図書</script><script>危険</script> &")
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        files = build_lib.render(project, "rev", [], scope={"REQ-BOOK-001"})
+        md = files["specs/spec.md"]
+        self.assertEqual(md.count("![プロジェクト概要図]"), 1)
+        self.assertNotIn("data:image/png", md)
+        self.assertNotIn("data:image/png", files["specs/spec.html"])
+        encoded = re.search(r"data:image/svg\+xml;base64,([^)]+)", md).group(1)
+        svg = base64.b64decode(encoded).decode()
+        self.assertIn("図書&lt;/script&gt;", svg)
+        self.assertNotIn("<script>", svg)
+        self.assertNotIn("図書選択", svg)
+        self.assertIn("図書の予約", svg)
+        self.assertEqual(files["specs/spec.html"].count("</script>"), 1)
+        self.assertIn(svg, self.run_routes(files["specs/spec.html"], [""])[""]["main"])
+
+    def test_png_pixel_layout_and_chunk_order(self):
+        chunk = png_chunk
+
+        def header(width=2, height=2, depth=8, color=2, interlace=0):
+            return chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, color,
+                                              0, 0, interlace))
+
+        def png(*chunks):
+            return images.PNG_SIGNATURE + b"".join(chunks) + chunk(b"IEND")
+
+        raw = b"\x00" + bytes(6) + b"\x04" + bytes(6)
+        compressed = zlib.compress(raw)
+        first, second = chunk(b"IDAT", compressed[:3]), chunk(b"IDAT", compressed[3:])
+        self.assertTrue(images.valid_png(png(header(), first, second)))
+        for pixels in (b"", raw[:-1], raw + b"\0", raw[:7] + b"\x05" + raw[8:]):
+            with self.subTest(pixels=pixels):
+                self.assertFalse(images.valid_png(png(header(), chunk(b"IDAT", zlib.compress(pixels)))))
+        for color, depth in ((0, 3), (2, 4), (3, 16), (4, 2), (6, 1)):
+            with self.subTest(color=color, depth=depth):
+                self.assertFalse(images.valid_png(png(
+                    header(1, 1, depth, color), chunk(b"PLTE", bytes(3)) if color == 3 else b"",
+                    chunk(b"IDAT", zlib.compress(bytes(1 + (images.CHANNELS[color] * depth + 7) // 8))))))
+
+        palette = chunk(b"PLTE", bytes(6))
+        indexed = header(9, 1, 1, 3)
+        packed = chunk(b"IDAT", zlib.compress(bytes(3)))
+        self.assertTrue(images.valid_png(png(indexed, palette, packed)))
+        display = (chunk(b"gAMA", struct.pack(">I", 45455)), chunk(b"sRGB", b"\0"),
+                   chunk(b"pHYs", struct.pack(">IIB", 3780, 3780, 1)))
+        transparency = chunk(b"tRNS", b"\0\xff")
+        self.assertTrue(images.valid_png(png(indexed, *display, palette, transparency, packed)))
+        for chunks in ((indexed, packed), (indexed, palette, palette, packed),
+                       (indexed, transparency, palette, packed),
+                       (indexed, palette, chunk(b"tRNS", bytes(3)), packed),
+                       (indexed, palette, packed, transparency),
+                       (header(), chunk(b"pHYs", b"private"), first, second),
+                       (header(), first, palette, second), (header(), header(), first, second),
+                       (header(), first, chunk(b"tEXt", b"k\0v"), second),
+                       (header(), chunk(b"IDAT"), chunk(b"tEXt", b"k\0v"), first, second),
+                       (first, header(), second), (header(),), (header(), first)):
+            with self.subTest(chunks=chunks):
+                self.assertFalse(images.valid_png(png(*chunks)))
+
+        # 3×3のAdam7は空のパスを除いて幅1, 1, 2, 1, 1, 3の6行。
+        adam = header(3, 3, 8, 0, 1)
+        rows = b"".join(bytes(1 + width) for width in (1, 1, 2, 1, 1, 3))
+        self.assertTrue(images.valid_png(png(adam, chunk(b"IDAT", zlib.compress(rows)))))
+        for pixels in (rows[:9] + b"\x05" + rows[10:], bytes(12)):
+            self.assertFalse(images.valid_png(png(adam, chunk(b"IDAT", zlib.compress(pixels)))))
+
+    def test_png_metadata_blocks_generation_and_requests_clean_image(self):
+        self.load_sample()
+        path = self.sources / "assets/screens/selection.png"
+        original = ONE_PIXEL_PNG
+        path.write_bytes(original)
+        item_path = self.sources / "items/SCR-BOOK-001.yaml"
+        self.write(item_path, {**self.read(item_path), "screen_image": "screens/selection.png"})
+        self.run_cli("build")
+        output = self.specs / "spec.html"
+        before = output.read_bytes()
+        for kind, payload in (
+            (b"eXIf", b"II*\0\x08\0\0\0\0\0\0\0\0\0"),
+            (b"tEXt", b"Author\0private"),
+            (b"zTXt", b"Author\0\0" + zlib.compress(b"private")),
+            (b"iTXt", b"Author\0\0\0\0\0private"),
+            (b"tIME", struct.pack(">HBBBBB", 2026, 1, 1, 0, 0, 0)),
+            (b"vpAg", b"private"),
+        ):
+            with self.subTest(kind=kind):
+                offset = 33 if kind == b"eXIf" else len(original) - 12
+                data = original[:offset] + png_chunk(kind, payload) + original[offset:]
+                self.assertFalse(images.valid_png(data))
+                path.write_bytes(data)
+                errors = str(self.run_cli("build", expected=1)["errors"])
+                self.assertIn(kind.decode(), errors)
+                self.assertIn("除去したPNGを再登録", errors)
+                self.assertEqual(output.read_bytes(), before)
+        path.write_bytes(original)
+        self.run_cli("build")
+
+    def test_svg_safety_validation(self):
+        safe = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+                b'<defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs>'
+                b'<rect width="100" height="50" fill="url(#g)"/><use href="#g"/>'
+                b'<text x="4" y="20">ok</text></svg>')
+        self.assertTrue(images.valid_svg(safe))
+        for data in (
+            b'<svg viewBox="0 0 1 1"><script>alert(1)</script></svg>',
+            b'<svg viewBox="0 0 1 1" onload="alert(1)"><rect width="1" height="1"/></svg>',
+            b'<svg viewBox="0 0 1 1"><rect width="1" height="1" onclick="x()"/></svg>',
+            b'<svg viewBox="0 0 1 1"><image href="https://example.org/a.png"/></svg>',
+            b'<svg viewBox="0 0 1 1"><use href="https://example.org/a.svg#x"/></svg>',
+            b'<svg viewBox="0 0 1 1"><a href="https://example.org"><text>x</text></a></svg>',
+            b'<svg viewBox="0 0 1 1"><foreignObject><body xmlns="http://www.w3.org/1999/xhtml">x</body></foreignObject></svg>',
+            b'<!DOCTYPE svg [<!ENTITY x "y">]><svg viewBox="0 0 1 1"><text>&x;</text></svg>',
+            b'<svg viewBox="0 0 1 1"><!-- comment --><rect width="1" height="1"/></svg>',
+            b'<?xml-stylesheet href="x.css"?><svg viewBox="0 0 1 1"/>',
+            b'<svg viewBox="0 0 1 1"><style>@import "x.css";</style></svg>',
+            b'<svg viewBox="0 0 1 1"><rect width="1" height="1" fill="url(https://example.org/x)"/></svg>',
+            b'<svg viewBox="0 0 1 1"><animate attributeName="href" values="javascript:x"/></svg>',
+            b'<svg><rect width="1" height="1"/></svg>',
+            b'<svg viewBox="0 0 9000 1"/>',
+            b'<html></html>',
+            b'not svg',
+            b'<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+            b'<svg xmlns="http://www.w3.org/1999/xlink" viewBox="0 0 1 1"/>',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect xmlns="" width="1" height="1"/></svg>',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><style>@\\69mport "https://example.org/x.css";</style></svg>',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><style>rect{fill:\\75rl(https://example.org/x)}</style></svg>',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><style>rect{background-image:image-set("https://example.org/x.png" 1x)}</style></svg>',
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" style="background-image:image-set(https://example.org/x.png 1x)"/></svg>',
+        ):
+            with self.subTest(data=data[:40]):
+                self.assertFalse(images.valid_svg(data))
+        # CLIでも検証エラーになり、生成物へ入らない。
+        self.load_sample()
+        path = self.sources / "assets/screens/selection.svg"
+        path.write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script>alert(1)</script></svg>')
+        errors = str(self.run_cli("build", expected=1)["errors"])
+        self.assertIn("script", errors)
+
+    def test_screen_image_required_unless_reason(self):
+        self.load_sample()
+        path = self.sources / "items/SCR-BOOK-002.yaml"
+        item = self.read(path)
+        neither = {k: v for k, v in item.items() if k != "screen_image"}
+        self.write(path, neither)
+        errors = str(self.run_cli("validate", expected=1)["errors"])
+        self.assertIn("screen_image_reason", errors)
+        self.write(path, {**item, "screen_image_reason": "理由がある。"})
+        errors = str(self.run_cli("validate", expected=1)["errors"])
+        self.assertIn("どちらか一方", errors)
+        self.write(path, {**neither, "screen_image_reason": "受付番号だけを表示する単純な画面のため。"})
+        self.run_cli("build")
+        page = (self.specs / "markdown/items/SCR-BOOK-002.md").read_text()
+        self.assertIn("画面イメージを省略する理由", page)
+        self.assertIn("受付番号だけを表示する単純な画面のため。", page)
+        html = (self.specs / "spec.html").read_text()
+        self.assertIn("受付番号だけを表示する単純な画面のため。", html)
+
+    def test_invalid_image_stops_generation(self):
+        self.load_sample()
+        path = self.sources / "items/SCR-BOOK-001.yaml"
+        item = self.read(path)
+        for image in ("missing.png", "../selection.png", "screens/../selection.png",
+                      "/tmp/test.png", r"C:\test.png", "https://example.org/a.png",
+                      "screens/missing.svg", "screens/test.html", "screens/test.png\n"):
+            with self.subTest(image=image):
+                self.write(path, {**item, "screen_image": image})
+                errors = self.run_cli("build", expected=1)["errors"]
+                self.assertIn("screen_image", str(errors))
+        self.write(path, {**item, "screen_image": "screens/selection.png"})
+        png = self.sources / "assets/screens/selection.png"
+        original = ONE_PIXEL_PNG
+        png.write_bytes(original)
+        for data in (b"<svg><script/></svg>", original[:37], original + b"<script>"):
+            png.write_bytes(data)
+            self.assertIn("PNG", str(self.run_cli("validate", expected=1)["errors"]))
+        outside = self.root / "other.png"
+        outside.write_bytes(original)
+        png.unlink()
+        png.symlink_to(outside)
+        self.assertIn("シンボリックリンク", str(self.run_cli("validate", expected=1)["errors"]))
+        png.unlink()
+        (png.parent / "selection.svg").unlink()
+        (png.parent / "confirmation.svg").unlink()
+        png.parent.rmdir()
+        png.parent.symlink_to(self.root, target_is_directory=True)
+        self.assertIn("シンボリックリンク", str(self.run_cli("validate", expected=1)["errors"]))
+
+    def test_downstream_image_replacement_requires_new_impact_decision(self):
+        self.load_sample()
+        base = self.run_cli("build")["project_revision"]
+        spec = self.sources / "items/SPEC-BOOK-001.yaml"
+        self.write(spec, {**self.read(spec), "title": "予約受付の変更"})
+        self.write(self.change, {
+            "id": "count", "kind": "change", "proposal": "予約受付を変更する。",
+            "base_revision": base, "targets": {"add": [], "update": [spec.stem], "delete": []},
+            "references": [], "records": [{"type": "interview", "agreed": ["予約を受け付ける。"], "unresolved": []}],
+        })
+        screen = "SCR-BOOK-001"
+        unit = self.run_cli("status")
+        self.defer_impacts(unit)
+        self.assertEqual(self.run_cli("status")["phase"], "レビュー")
+        svg_path = self.sources / "assets/screens/selection.svg"
+        svg_path.write_bytes(svg_path.read_bytes().replace("星を読む".encode(), "月を読む".encode()))
+        changed = self.run_cli("next")
+        self.assertEqual(changed["revision"], unit["revision"])
+        self.assertNotEqual(changed["impact_basis"][screen], unit["impact_basis"][screen])
+        self.assertEqual(changed["phase"], "作成")
+        self.assertEqual(len(changed["stop_reasons"]), 1)
+        self.assertIn(f"{screen} の影響判断は要再確認", changed["stop_reasons"][0])
+        self.append({**changed["impact_decisions"][screen], "basis": changed["impact_basis"][screen]})
+        self.assertEqual(self.run_cli("status")["phase"], "レビュー")
+
+    def test_image_replacement_invalidates_presentation_and_approval(self):
+        self.load_sample()
+        base = self.run_cli("build")["project_revision"]
+        item = "SCR-BOOK-001"
+        self.write(self.change, {
+            "id": "count", "kind": "change", "proposal": "図書の選択画面を変更する。",
+            "base_revision": base, "targets": {"add": [], "update": [item], "delete": []},
+            "references": [], "records": [{"type": "interview", "agreed": ["図書を選ぶ。"], "unresolved": []}],
+        })
+        png = self.sources / "assets/screens/selection.svg"
+        original = png.read_bytes()
+        # SVGの内容だけを変更する。画像のパスとYAMLは同じ。
+        replacement = original.replace("星を読む".encode(), "月を読む".encode())
+        png.write_bytes(replacement)
+        unit = self.run_cli("status")
+        self.defer_impacts(unit)
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        self.run_cli("build")
+        asset = self.specs / "markdown/_project/assets" / (sha256(replacement).hexdigest() + ".svg")
+        asset.write_bytes(original)
+        self.run_cli("request", "count", "--reuse", expected=2)
+        self.run_cli("build")
+        request = self.run_cli("request", "count", "--reuse")
+        record = request["record"]
+        entry = next(row for row in request["delta"]["changes"] if row["id"] == item)
+        self.assertEqual(entry["before"], entry["after"])
+        self.assertEqual(entry["image_change"], {"before": sha256(original).hexdigest(),
+                                                 "after": sha256(replacement).hexdigest()})
+        for ref in record["detail"]:
+            content = (self.root / ref["path"]).read_text()
+            self.assertIn("data:image/svg+xml;base64," + base64.b64encode(replacement).decode(), content)
+            self.assertIn("画面イメージ", content)
+        png.write_bytes(original)
+        self.approve(record, expected=1)
+        self.assertNotEqual(self.run_cli("status")["revision"], record["revision"])
+        png.write_bytes(replacement)
+        self.approve(record)
+        png.write_bytes(original)
+        self.assertFalse(self.run_cli("status").get("can_implement"))
+        self.run_cli("build")
+        self.assertFalse(asset.exists())
+        self.assertIn("承認後に変更", (self.specs / f"markdown/items/{item}.md").read_text())
+
+    def test_project_purpose_and_notice(self):
+        notice = ("YAML正本から機械生成した仕様書です。"
+                  "確認と承認はこの生成物で行い、編集はYAML正本で行います。")
+        self.run_cli("init")
+        self.assertNotIn("purpose", self.read(self.specs / "tora.yaml"))
+        for purpose, markdown, html in (
+            (None, "（未設定）", "（未設定）"),
+            ("A*B*C を計算する。", r"A\*B\*C を計算する。", "A*B*C を計算する。"),
+            (r"C:\data の `a\b*c` と A*B を比較する。",
+             r"C:\\data の `a\b*c` と A\*B を比較する。",
+             r"C:\data の `a\b*c` と A*B を比較する。"),
+            ('  入力|確認\n</script> & "文字"  ',
+             '入力｜確認<br>\\</script\\> & "文字"',
+             '入力|確認\n&lt;/script&gt; &amp; &quot;文字&quot;'),
+        ):
+            with self.subTest(purpose=purpose):
+                if purpose is not None:
+                    self.run_cli("init", "--purpose", purpose)
+                self.run_cli("validate")
+                self.run_cli("build")
+                index = (self.specs / "spec.md").read_text()
+                overview = (self.specs / "markdown/_project/project.md").read_text()
+                self.assertIn(f"目的: {markdown}\n", index)
+                self.assertIn(f"| 目的 | {markdown} |", overview)
+                pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_project"])
+                home = pages[""]["main"]
+                project = pages["_project"]["main"]
+                self.assertIn(f'<h3>目的</h3><p class="body">{html}</p>', home)
+                self.assertIn(f"<dt>目的</dt><dd>{html}</dd>", project)
+                for page in (index, overview, home, project):
+                    self.assertEqual(page.count(notice), 1)
+                for page in (home, project):
+                    self.assertIn(f'<h3>注意書き</h3><p class="body">{notice}</p>', page)
+
+    def test_project_review_policy_labels(self):
+        for policy, label in (("personal", "個人"), ("limited", "限定"), ("public", "公開")):
+            with self.subTest(policy=policy):
+                self.run_cli("init", "--review-policy", policy)
+                self.run_cli("build")
+                overview = (self.specs / "markdown/_project/project.md").read_text()
+                self.assertIn(f"利用者範囲: {label}（{policy}）", overview)
+                self.assertNotIn("読み手:", overview)
+
+    def test_empty_digest_and_project_pages(self):
+        self.run_cli("init")
+        self.run_cli("build")
+        markdown = {p.name: p.read_text() for p in
+                    (self.specs / "markdown/_project").glob("*.md")}
+        pages = self.run_routes((self.specs / "spec.html").read_text(),
+                                ["_digest", "_matrix", "_changes", "_open-questions"])
+        self.assert_no_empty_tables(markdown, pages)
+        for name, titles in (
+            ("digest", ("承認待ち", "未決事項", "承認後に変わった項目",
+                        "決まったこと", "おまかせで決めたこと", "承認対象と影響範囲")),
+            ("matrix", ("テスト到達", "直接の参照")),
+        ):
+            for title in titles:
+                self.assertIn(f"## {title}\n\nありません。", markdown[name + ".md"])
+                section = pages["_" + name]["main"].split(f"<h3>{title}</h3>")[1]
+                self.assertIn('<p class="body">ありません。</p>', section.split("</section>")[0])
+        for text in (markdown["digest.md"], pages["_digest"]["main"]):
+            self.assertIn("未決事項 0件", text)
+        self.assertIn("変更提案は0件", markdown["changes.md"])
+        self.assertIn("変更提案は 0件", pages["_changes"]["main"])
+
+    def test_empty_registry_and_item_tables(self):
+        self.sample()
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        data = legacy.convert(project, "rev", [], scope={"REQ-COUNT-001"})
+        data["registries"]["params"] = {"parameters": []}
+        data["items"][0].update(uses_params=[], uses_terms=[])
+        files = render_md.render_markdown(data)
+        pages = self.run_routes(render_html.render_html(data),
+                                ["_registry/params", "REQ-COUNT-001", "_matrix"])
+        self.assert_no_empty_tables(files, pages)
+        self.assertNotIn("specs/markdown/_project/registry-params.md", files)
+        self.assertNotIn("<table", pages["_registry/params"]["main"])
+        item = files["specs/markdown/items/REQ-COUNT-001.md"]
+        for header in ("名前", "用語"):
+            self.assertNotIn(f"| {header} |", item)
+            self.assertNotIn(f"<th>{header}</th>", pages["REQ-COUNT-001"]["main"])
+
+    def test_request_refreshes_project_digest_and_reuse_checks_current_files(self):
+        unit = self.sample()
+        self.append(self.review(unit["revision"]))
+        digest = self.specs / "markdown/_project/digest.md"
+        html = self.specs / "spec.html"
+        self.run_cli("build")
+        hint = "初回の承認依頼は提示後にここに表示されます。"
+        page = self.run_routes(html.read_text(), ["_digest"])["_digest"]["main"]
+        for content in (digest.read_text(), page):
+            self.assertIn("承認待ち 0件", content)
+            self.assertIn(hint, content)
+        request = self.run_cli("request", "count")
+        self.assertTrue(request["can_approve"])
+        page = self.run_routes(html.read_text(), ["_digest"])["_digest"]["main"]
+        for content in (digest.read_text(), page):
+            self.assertIn("承認待ち 1件", content)
+            self.assertNotIn(hint, content)
+            self.assertIn("count", content)
+            self.assertIn("入力の文字数を表示する。", content)
+        self.assertIn("specs/markdown/_project/digest.md", request["files"])
+        self.assertIn("specs/spec.html", request["files"])
+        refreshed = [digest.read_bytes(), html.read_bytes()]
+        self.run_cli("build")
+        self.assertEqual(refreshed, [digest.read_bytes(), html.read_bytes()])
+        renewed = self.run_cli("request", "count", "--reuse")
+        self.assertNotEqual(renewed["record"]["request_id"], request["record"]["request_id"])
+        digest.write_text("改変")
+        before = self.change.read_bytes()
+        self.run_cli("request", "count", "--reuse", expected=2)
+        self.assertEqual(before, self.change.read_bytes())
+        self.assertEqual(digest.read_text(), "改変")
+        self.assertEqual(self.approve(renewed["record"])["phase"], "実装")
+
+    def test_digest_lists_only_presented_change_when_another_awaits_first_request(self):
+        self.sample()
+        change = self.read(self.change)
+        policy = self.read(self.req.with_name("POL-COUNT-001.yaml"))
+        self.write(self.req.with_name("POL-OTHER-001.yaml"), {
+            **policy, "id": "POL-OTHER-001", "title": "表示の扱い",
+        })
+        self.write(self.change.with_name("display.yaml"), {
+            **change, "id": "display", "proposal": "表示の方針を追加する。",
+            "targets": {"add": ["POL-OTHER-001"], "update": [], "delete": []},
+        })
+        unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == "count")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        self.run_cli("request", "count")
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        html = (self.specs / "spec.html").read_text()
+        page = self.run_routes(html, ["_digest"])["_digest"]["main"]
+        for content, start, end in ((digest, "## 承認待ち", "## 未決事項"),
+                                    (page, "<h3>承認待ち</h3>", "<h3>未決事項</h3>")):
+            self.assertIn("承認待ち 1件", content)
+            self.assertNotIn("初回の承認依頼は提示後にここに表示されます。", content)
+            waiting = content.split(start)[1].split(end)[0]
+            self.assertIn("count", waiting)
+            self.assertIn("入力の文字数を表示する。", waiting)
+            self.assertNotIn("display", waiting)
+            self.assertNotIn("表示の方針を追加する。", waiting)
+            self.assertIn("display", content)
+            self.assertIn("承認前", content)
+
+    def test_digest_omits_first_request_hint_when_awaiting_representation(self):
+        self.sample()
+        self.request()
+        self.write(self.req, {**self.read(self.req), "description": "入力の文字数を画面に表示する。"})
+        unit = self.run_cli("status")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        self.run_cli("build")
+
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        html = (self.specs / "spec.html").read_text()
+        page = self.run_routes(html, ["_digest"])["_digest"]["main"]
+        for content in (digest, page):
+            self.assertIn("提示待ち", content)
+            self.assertIn("承認待ち 0件", content)
+            self.assertNotIn("初回の承認依頼は提示後にここに表示されます。", content)
+
+    def test_request_digest_for_purpose_only_changes(self):
+        self.sample()
+        self.run_cli("init", "--purpose", "")
+        first = "入力を確認する。"
+        second = "A*B と <入力> を比較する。"
+        escaped = r"A\*B と \<入力\> を比較する。"
+        for before, after, md_before, md_after in (
+            (None, first, "（未設定）", first),
+            (first, second, first, escaped),
+            (second, None, escaped, "（未設定）"),
+        ):
+            with self.subTest(before=before, after=after):
+                base = self.run_cli("build")["project_revision"]
+                self.run_cli("init", "--purpose", after or "")
+                change = self.read(self.change)
+                self.write(self.change, {
+                    **change, "kind": "change", "base_revision": base,
+                    "targets": {"add": [], "update": ["TEST-COUNT-001"], "delete": []},
+                    "records": change["records"][:1],
+                })
+                record = self.request()["record"]
+                delta = json.loads((self.root / record["digest"]["path"]).read_text())
+                self.assertEqual(delta["changes"], [])
+                self.assertEqual(delta["purpose_change"], {"before": before, "after": after})
+                md, html = [(self.root / ref["path"]).read_text() for ref in record["detail"]]
+                page = self.run_routes(html, ["_digest"])["_digest"]["main"]
+                md_diff = md.split("## 差分")[1].split("## 未決事項")[0]
+                html_diff = page.split("<h3>差分</h3>")[1].split("</section>")[0]
+                self.assertIn("| 項目 | 変更前 | 変更後 |", md_diff)
+                self.assertIn(f"| 目的 | {md_before} | {md_after} |", md_diff)
+                self.assertIn('<td data-label="項目">目的</td>', html_diff)
+                self.assertNotIn("ありません。", md_diff + html_diff)
+                for label, value in (("変更前", before), ("変更後", after)):
+                    value = value or "（未設定）"
+                    html_value = value.replace("<", "&lt;").replace(">", "&gt;")
+                    self.assertIn(f'<td data-label="{label}">{html_value}</td>', html_diff)
+
+    def test_request_digest_and_change_detail_tables(self):
+        unit = self.sample()
+        self.append(self.review(unit["revision"]))
+        result = self.run_cli("request", "count")
+        md, html = [(self.root / ref["path"]).read_text()
+                    for ref in result["record"]["detail"]]
+        pages = self.run_routes(html, ["_digest", "_changes", "_changes/count"])
+        self.assert_no_empty_tables({"spec.md": md}, pages)
+        for route, title in (("_digest", "未決事項"), ("_changes/count", "参照資料"),
+                             ("_changes/count", "影響候補")):
+            self.assertIn(f"## {title}\n\nありません。", md)
+            self.assertIn(f'<h3>{title}</h3><p class="body">ありません。</p>',
+                          pages[route]["main"])
+        self.assertIn("| 操作 | 対象 | 変更した欄 |", md)
+        self.assertIn("<th>変更した欄</th>", pages["_digest"]["main"])
+
+        # 同じ正本を基準にした更新は、対象があっても差分が0件になる。
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        change = self.read(self.change)
+        change.update(kind="change", base_revision=result["revision"],
+                      targets={"add": [], "update": ["REQ-COUNT-001"], "delete": []})
+        delta, files = approval.presentation_files(project, change, "rev")
+        self.assertEqual(delta["changes"], [])
+        self.assertNotIn("purpose_change", delta)
+        pages = self.run_routes(files["spec.html"], ["_digest"])
+        self.assert_no_empty_tables({"spec.md": files["spec.md"]}, pages)
+        self.assertIn("## 差分\n\nありません。", files["spec.md"])
+        self.assertIn('<h3>差分</h3><p class="body">ありません。</p>', pages["_digest"]["main"])
+
+    def assert_diagram_clearance(self, svg):
+        """描画された各行の幅とベースラインから、節点・ラベルの交差を調べる。"""
+        root = ElementTree.fromstring("<svg" + svg + "</svg>")
+        x0, y0, width, height = map(float, root.get("viewBox").split())
+        boxes = []
+        for rect in root.iter("rect"):
+            x, y, w, h = (float(rect.get(k)) for k in ("x", "y", "width", "height"))
+            boxes.append((x - 1, y - 1, x + w + 1, y + h + 1))
+        labels = {}
+        for text in root.findall("./text"):
+            lines = text.findall("tspan") or [text]
+            w = max(sum(11.5 if ord(c) > 0x2e7f else 7 for c in line.text) for line in lines)
+            x, y = float(text.get("x")), float(text.get("y"))
+            left = x - {"start": 0, "middle": w / 2, "end": w}[text.get("text-anchor")]
+            box = (left - 2, y - 12, left + w + 2, y + 5 + 15 * (len(lines) - 1))
+            self.assertTrue(x0 <= box[0] and box[2] <= x0 + width, box)
+            self.assertTrue(y0 <= box[1] and box[3] <= y0 + height, box)
+            for other in boxes:
+                self.assertTrue(box[2] <= other[0] or other[2] <= box[0] or
+                                box[3] <= other[1] or other[3] <= box[1], (box, other))
+            boxes.append(box)
+            labels["".join(text.itertext())] = box
+        return labels
+
+    def test_diagram_edges(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        data = json.loads(html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0])
+        items = {it["id"]: it for it in data["items"]}
+        screen = items["SCR-BOOK-001"]
+        for item in items.values():
+            item.pop("screen_image", None)
+        target = "SCR-BOOK-002"
+        screen["transitions"] = [
+            {"to": target, "on": label} for label in (" 進む ", "", "確認", "進む", None)
+        ] + [{"to": screen["id"], "on": label} for label in ("再読込", "更新")]
+        state = items["STATE-BOOK-001"]
+        state["transitions"] = [
+            {"from": "受付済み", "to": "受付済み", "trigger": label}
+            for label in ("再試行", "再開", "再開")
+        ] + [{"from": "受付済み", "to": "受取可能", "trigger": label}
+             for label in (" ", None)]
+        stage = items["FLOW-BOOK-001"]["stages"][0]
+        stage["branches"].append({"to": "終了", "condition": "中止"})
+        items["IF-BOOK-001"]["participants"].append(
+            {"system": "配信サービス", "role": "受信元"})
+        items["DATA-BOOK-001"]["attributes"][1]["reference"] = "DATA-BOOK-002"
+        job = items["JOB-BOOK-001"]
+        job["job_dependencies"] = [{"job_ref": job["id"], "condition": label}
+                                   for label in ("完了", "再実行")]
+        items["DES-BOOK-001"]["components"][0]["depends_on"] = ["保存", "保存"]
+        data["edges"].append({**data["edges"][0], "label": "参照"})
+        data["edges"].append({**data["edges"][0], "target": "DATA-BOOK-001",
+                              "target_label": "予約", "label": "自己参照"})
+        files = render_md.render_markdown(data)
+        expected = {
+            "SCR-BOOK-001": (3, ["進む、確認", "再読込、更新", "戻る"]),
+            "_screens": (3, ["進む、確認", "再読込、更新", "戻る"]),
+            "STATE-BOOK-001": (2, ["再試行、再開"]),
+            "FLOW-BOOK-001": (2, ["受付失敗、中止"]),
+            "IF-BOOK-001": (1, ["送信先、受信元"]),
+            "_registry/systems": (1, ["送信先、受信元"]),
+            "DATA-BOOK-001": (1, ["蔵書番号、対象（多対一）"]),
+            "_data": (1, ["蔵書番号、対象（多対一）"]),
+            "JOB-BOOK-001": (1, ["完了、再実行"]),
+            "_jobs": (1, ["完了、再実行"]),
+            "DES-BOOK-001": (1, []),
+        }
+        pages = self.run_routes(render_html.render_html(data), [*expected, "_matrix", "_graph"])
+        for route, (count, labels) in expected.items():
+            with self.subTest(route=route):
+                path = route.replace("_registry/", "registry-")
+                path = "_project/" + path.lstrip("_") if route.startswith("_") else "items/" + path
+                diagram = files[f"specs/markdown/{path}.md"].split("```mermaid\n")[1].split("```")[0]
+                svg = pages[route]["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                self.assertEqual(diagram.count("-->"), count + (route == "STATE-BOOK-001"))
+                self.assertEqual(svg.count('marker-end="url(#arr)"'), count)
+                if route in ("DATA-BOOK-001", "_data"):
+                    self.assertIn(labels[0], self.assert_diagram_clearance(svg))
+                for label in labels:
+                    self.assertIn(label, diagram)
+                    self.assertIn(label, svg)
+                if route == "STATE-BOOK-001":
+                    self.assertIn("s1 --> s2\n", diagram)
+        for route in ("_matrix", "_graph"):
+            graph = pages[route]["graph"]
+            self.assertEqual(graph.count('data-edge="DATA-BOOK-001>DATA-BOOK-002"'), 1)
+            self.assertIn("<title>相手、参照</title>", graph)
+            self.assertIn("<title>自己参照</title>", graph)
+            self.assertIn("相手、参照", files[f"specs/markdown/_project/{route[1:]}.md"])
+
+    def diagram_data(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        data = json.loads(html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0])
+        # HTMLには画像が埋め込まれているため、Markdownの画像参照は除く。
+        for item in data["items"]:
+            item.pop("screen_image", None)
+        return data
+
+    def test_state_transition_conditions(self):
+        data = self.diagram_data()
+        state = next(item for item in data["items"] if item["id"] == "STATE-BOOK-001")
+        state["transitions"] = [
+            {"from": "受付済み", "to": "受取可能", "trigger": "通知", "condition": condition}
+            for condition in ("在庫あり", "予約済み", " 在庫あり ", None, "")
+        ] + [{"from": "受取可能", "to": "受取済み", "trigger": "通知", "condition": "本人確認済み"}]
+        expected = "通知（在庫あり）、通知（予約済み）、通知（条件なし）"
+        files = render_md.render_markdown(data)
+        diagram = files["specs/markdown/items/STATE-BOOK-001.md"].split("```mermaid\n")[1].split("```")[0]
+        self.assertEqual(diagram.count("s1 --> s2:"), 1)
+        self.assertIn("s1 --> s2: " + expected, diagram.replace("<br/>", ""))
+        self.assertIn("s2 --> s3: 通知\n", diagram)
+        page = self.run_routes(render_html.render_html(data), [state["id"]])[state["id"]]
+        svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+        self.assertEqual(svg.count('marker-end="url(#arr)"'), 2)
+        self.assertEqual(set(self.assert_diagram_clearance(svg)), {expected, "通知"})
+
+    def test_merged_label_wraps_between_actions(self):
+        data = self.diagram_data()
+        start, end = [item for item in data["items"] if item["id"].startswith("SCR-")]
+        actions = ["一" * 12, "検索、選択して進む", "三" * 8, "四" * 4]
+        start["transitions"] = [{"to": end["id"], "on": name} for name in actions]
+        end["transitions"] = []
+        files = render_md.render_markdown(data)
+        pages = self.run_routes(render_html.render_html(data), ["_screens", start["id"]])
+        for route, path in (("_screens", "_project/screens"), (start["id"], "items/" + start["id"])):
+            with self.subTest(route=route):
+                diagram = files[f"specs/markdown/{path}.md"].split("```mermaid\n")[1].split("```")[0]
+                self.assertIn("<br/>".join(name + "、" for name in actions[:-1]) + "<br/>" + actions[-1], diagram)
+                svg = pages[route]["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                root = ElementTree.fromstring("<svg" + svg + "</svg>")
+                self.assertEqual([t.text for t in root.findall("./text/tspan")],
+                                 [actions[0] + "、", actions[1] + "、", actions[2] + "、", actions[3]])
+                self.assert_diagram_clearance(svg)
+
+    def test_converging_screen_labels_stay_near_arrows(self):
+        data = self.diagram_data()
+        first, second = [item for item in data["items"] if item["id"].startswith("SCR-")]
+        target = {**second, "id": "SCR-BOOK-003", "title": "予約確認", "transitions": []}
+        data["items"].append(target)
+        actions = ["図書選択から予約確認へ進む", "検索結果から予約確認へ進む"]
+        for screen, action in zip((first, second), actions):
+            screen["transitions"] = [{"to": target["id"], "on": action}]
+        pages = self.run_routes(render_html.render_html(data), ["_screens", target["id"]])
+        for route, page in pages.items():
+            with self.subTest(route=route):
+                svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                boxes = self.assert_diagram_clearance(svg)
+                root = ElementTree.fromstring("<svg" + svg + "</svg>")
+                arrows = root.findall("./path[@marker-end]")
+                self.assertEqual(len(arrows), 2)
+                for action, arrow in zip(actions, arrows):
+                    sx, sy, _, _, _, _, ex, ey = map(float, re.findall(r"-?\d+(?:\.\d+)?", arrow.get("d")))
+                    left, top, right, bottom = boxes[action]
+                    t = ((top + bottom) / 2 - sy) / (ey - sy)
+                    x = sx + (ex - sx) * t * t * (3 - 2 * t)
+                    self.assertLessEqual(min(abs(left - x), abs(right - x)), 80)
+
+    def test_screen_branch_and_reciprocal_labels(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        data = json.loads(html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0])
+        items = {item["id"]: item for item in data["items"]}
+        start, left = items["SCR-BOOK-001"], items["SCR-BOOK-002"]
+        right = {**left, "id": "SCR-BOOK-003", "title": "別の予約"}
+        data["items"].append(right)
+
+        def transitions(target, action):
+            return [{"to": target["id"], "on": action + suffix}
+                    for suffix in ("を選択して確認画面を開く", "を選択して内容を更新する")]
+
+        start["transitions"] = transitions(left, "図書") + transitions(right, "雑誌")
+        left["transitions"] = transitions(right, "雑誌へ変更") + transitions(start, "選択に戻る")
+        right["transitions"] = transitions(left, "図書へ変更")
+        pages = self.run_routes(render_html.render_html(data), ["_screens", left["id"]])
+        for route, page in pages.items():
+            with self.subTest(route=route):
+                svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                labels = self.assert_diagram_clearance(svg)
+                self.assertEqual(len(labels), 5 if route == "_screens" else 4)
+                self.assertIn("<tspan", svg)
+                forward, reverse = (labels["、".join(tr["on"] for tr in rows[:2])]
+                                    for rows in (left["transitions"], right["transitions"]))
+                self.assertLess(forward[3], reverse[1])
+                root = ElementTree.fromstring("<svg" + svg + "</svg>")
+                centers = [float(r.get("y")) + float(r.get("height")) / 2
+                           for r in root.iter("rect")]
+                self.assertLess(forward[3], max(centers))
+                self.assertGreater(reverse[1], max(centers))
+                # 個別ページでは左右の並びが変わるため、実際の矢印の向きで対応付ける。
+                for line in root.findall("./line"):
+                    x1, y1, x2, y2 = (float(line.get(key)) for key in ("x1", "y1", "x2", "y2"))
+                    box = forward if x1 < x2 else reverse
+                    self.assertLessEqual(box[0], (x1 + x2) / 2)
+                    self.assertGreaterEqual(box[2], (x1 + x2) / 2)
+                    distance = (y1 + y2) / 2 - box[3] if x1 < x2 else box[1] - (y1 + y2) / 2
+                    self.assertGreaterEqual(distance, 0)
+                    self.assertLessEqual(distance, 30)
+                self.assertEqual(len(root.findall("./line")), 2)
+
+    def test_branch_labels_clear_arrows_without_return_routes(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        data = json.loads(html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0])
+        start, confirm = [item for item in data["items"] if item["id"].startswith("SCR-")]
+        search = {**confirm, "id": "SCR-BOOK-003", "title": "図書検索", "transitions": []}
+        data["items"].append(search)
+        confirm.update(title="予約確認", transitions=[])
+        start.update(title="図書選択", transitions=[
+            {"to": confirm["id"], "on": "予約（新規）"},
+            {"to": confirm["id"], "on": "予約（変更）"},
+            {"to": search["id"], "on": "検索に戻る"},
+        ])
+        pages = self.run_routes(render_html.render_html(data), ["_screens", start["id"]])
+        for route, page in pages.items():
+            with self.subTest(route=route):
+                svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                labels = self.assert_diagram_clearance(svg)
+                self.assertEqual(set(labels), {"予約（新規）、予約（変更）", "検索に戻る"})
+                root = ElementTree.fromstring("<svg" + svg + "</svg>")
+                arrows = root.findall("./path[@marker-end]")
+                self.assertEqual(len(arrows), 2)
+                tops = sorted({float(rect.get("y")) for rect in root.iter("rect")})
+                self.assertGreater(tops[1] - tops[0] - 46, 36 + 24)
+                for arrow in arrows:
+                    self.assertIsNone(arrow.get("stroke-dasharray"))
+                    coords = list(map(float, re.findall(r"-?\d+(?:\.\d+)?", arrow.get("d"))))
+                    # 前進矢印は高さに比例して進む。ラベルの上下端での
+                    # x座標から、単調な曲線が横幅に入り込むかを調べる。
+                    sx, sy, _, _, _, _, ex, ey = coords
+                    for left, top, right, bottom in labels.values():
+                        self.assertTrue(sy < top < bottom < ey)
+                        xs = []
+                        for y in (top, bottom):
+                            t = (y - sy) / (ey - sy)
+                            xs.append(sx + (ex - sx) * t * t * (3 - 2 * t))
+                        self.assertTrue(max(xs) < left or min(xs) > right, (xs, left, right))
+
+    def test_merged_return_labels_clear_adjacent_arrows(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        data = json.loads(html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0])
+        start, middle = [item for item in data["items"] if item["id"].startswith("SCR-")]
+        end = {**middle, "id": "SCR-BOOK-003", "title": "完了"}
+        data["items"].append(end)
+        middle["transitions"] = [{"to": end["id"], "on": "確定"}]
+        end["transitions"] = [{"to": start["id"], "on": "最初に戻る"}] + [
+            {"to": middle["id"], "on": name} for name in ("予約内容を変更", "確認画面に戻る")]
+        page = self.run_routes(render_html.render_html(data), ["_screens"])["_screens"]
+        svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+        labels = self.assert_diagram_clearance(svg)
+        root = ElementTree.fromstring("<svg" + svg + "</svg>")
+        lanes = []
+        for path in root.findall("./path[@stroke-dasharray]"):
+            # 戻り経路の縦線は、右端の2つの曲線の間にある。
+            points = list(map(float, re.findall(r"-?\d+(?:\.\d+)?", path.get("d"))))
+            lanes.append(max(points[::2]))
+        self.assertEqual(len(lanes), 2)
+        box = labels["予約内容を変更、確認画面に戻る"]
+        self.assertLess(min(lanes), box[0])
+        self.assertLess(box[2], max(lanes))
+
+    def test_branch_labels_clear_three_return_routes(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        data = json.loads(html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0])
+        start, first = [item for item in data["items"] if item["id"].startswith("SCR-")]
+        branches = [first]
+        for number in (3, 4):
+            branch = {**first, "id": f"SCR-BOOK-{number:03}", "title": f"分岐{number}"}
+            data["items"].append(branch)
+            branches.append(branch)
+        start["transitions"] = []
+        captions = []
+        for i, branch in enumerate(branches):
+            actions = [f"分岐{i}の{action}" for action in ("選択", "確認", "変更")]
+            captions.append("、".join(actions))
+            start["transitions"].extend({"to": branch["id"], "on": action} for action in actions)
+            branch["transitions"] = [{"to": start["id"], "on": f"分岐{i}から戻る"}]
+        pages = self.run_routes(render_html.render_html(data), ["_screens", start["id"]])
+        for route, page in pages.items():
+            with self.subTest(route=route):
+                svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                labels = self.assert_diagram_clearance(svg)
+                root = ElementTree.fromstring("<svg" + svg + "</svg>")
+                returns = root.findall("./path[@stroke-dasharray]")
+                self.assertEqual(len(returns), 3)
+                # 入口側の水平区間の高さを、実際の破線の末尾から取得する。
+                return_y = max(float(path.get("d").split(" Q ")[-1].split()[1]) for path in returns)
+                next_top = max(float(rect.get("y")) for rect in root.iter("rect"))
+                for caption in captions:
+                    box = labels[caption]
+                    self.assertGreater(box[1], return_y)
+                    self.assertLess(box[3], next_top)
+
+    def test_overlapping_side_labels_expand_layer_gap(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        data = json.loads(html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0])
+        screens = [item for item in data["items"] if item["id"].startswith("SCR-")]
+        start, first = screens
+        branches = [first]
+        for number in range(3, 6):
+            branch = {**first, "id": f"SCR-BOOK-{number:03}", "title": f"分岐{number}"}
+            data["items"].append(branch)
+            branches.append(branch)
+        start["transitions"] = [{"to": branch["id"], "on": f"分岐{i}"}
+                                for i, branch in enumerate(branches)]
+        for branch in branches:
+            branch["transitions"] = []
+        for i, target in enumerate((branches[3], branches[2])):
+            branches[i]["transitions"] = [{"to": target["id"], "on": f"切替{i}" + "操作" * 31}]
+        page = self.run_routes(render_html.render_html(data), ["_screens"])["_screens"]
+        svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+        labels = self.assert_diagram_clearance(svg)
+        root = ElementTree.fromstring("<svg" + svg + "</svg>")
+        tops = sorted({float(rect.get("y")) for rect in root.iter("rect")})
+        self.assertEqual(len(tops), 2)
+        self.assertGreater(tops[1] - tops[0] - 46, 58 + 60 + 96)
+        for branch in branches[:2]:
+            box = labels[branch["transitions"][0]["on"]]
+            self.assertGreater(box[1], tops[0] + 46)
+            self.assertLess(box[3], tops[1])
+
+    def test_long_diagram_labels(self):
+        self.load_sample()
+        path = self.sources / "items/SCR-BOOK-001.yaml"
+        screen = self.read(path)
+        label = '確認|";:<&>＃' + "長い操作名" * 8
+        screen["actions"].append({"action": label, "destination": "SCR-BOOK-002"})
+        self.write(path, screen)
+        self.run_cli("build")
+        diagram = (self.specs / "markdown/_project/screens.md").read_text().split("```mermaid\n")[1].split("```")[0]
+        self.assertIn("<br/>", diagram)
+        self.assertIn("#124;#34;#59;#58;#60;#38;#62;", diagram.replace("<br/>", ""))
+        self.assertEqual(diagram.count("-->"), 2)
+        pages = self.run_routes((self.specs / "spec.html").read_text(), ["_screens"])
+        svg = pages["_screens"]["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+        root = ElementTree.fromstring("<svg" + svg + "</svg>")
+        self.assert_diagram_clearance(svg)
+        self.assertEqual(svg.count('marker-end="url(#arr)"'), 2)
+        self.assertIn("予約（受付成功）、" + label, "".join(root.itertext()))
+        self.assertIn("<tspan", svg)
+        overview = ElementTree.parse(self.specs / "markdown/_project/assets/overview.svg")
+        self.assertIn("予約、" + label, "".join(overview.getroot().itertext()).replace("\n", ""))
+
+    def test_sample_packs_rendering(self):
+        self.load_sample()
+        items = self.sources / "items"
+        # 同名の画面、行順を飛ばす次手順、参加者2件
+        scr2 = self.read(items / "SCR-BOOK-002.yaml")
+        self.write(items / "SCR-BOOK-002.yaml", {**scr2, "title": "図書選択"})
+        flow = self.read(items / "FLOW-BOOK-001.yaml")
+        flow["steps"] = [
+            flow["steps"][0],
+            {"id": "middle", "actor": "利用者", "action": "途中を確認する"},
+            flow["steps"][1],
+        ]
+        self.write(items / "FLOW-BOOK-001.yaml", flow)
+        interface = self.read(items / "IF-BOOK-001.yaml")
+        interface["participants"].append(
+            {"system": "監査サービス", "role": "記録先"})
+        self.write(items / "IF-BOOK-001.yaml", interface)
+        systems = self.read(self.sources / "external_systems.yaml")
+        systems["systems"].append(
+            {"name": "監査サービス", "purpose": "監査記録", "contact": "監査窓口"})
+        self.write(self.sources / "external_systems.yaml", systems)
+        # 任意の値と、表・リンクを壊す文字
+        params = self.read(self.sources / "params.yaml")
+        params["parameters"][0]["value"] = {"上限": 3, "有効": True}
+        params["parameters"].append(
+            {"name": "通知可否", "value": False,
+             "description": "a|b\n[c](d)"})
+        self.write(self.sources / "params.yaml", params)
+        design = self.read(self.sources / "design.yaml")
+        design["tokens"][0]["value"] = ["#125C43", True]
+        self.write(self.sources / "design.yaml", design)
+        req = self.read(items / "REQ-BOOK-001.yaml")
+        req["title"] = "図書|予約[確認](x)"
+        req["description"] = "図書を|予約する[確認](x)。\n次の行。"
+        self.write(items / "REQ-BOOK-001.yaml", req)
+        job = self.read(items / "JOB-BOOK-001.yaml")
+        job["schedule"] = "毎朝|9時[通知](x)"
+        self.write(items / "JOB-BOOK-001.yaml", job)
+        glossary = self.read(self.sources / "glossary.yaml")
+        glossary["terms"][0]["definition"] = "保管|すること\n[定義](x)"
+        self.write(self.sources / "glossary.yaml", glossary)
+
+        self.run_cli("validate")
+        self.run_cli("build")
+        md = lambda path: (self.specs / path).read_text(encoding="utf-8")
+        html = md("spec.html")
+        payload = json.loads(
+            html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0])
+
+        # 権限マトリクス: 見出しは役割名、セルは可否と操作と条件
+        perm = md("markdown/items/PERM-BOOK-001.md")
+        self.assertIn("| 対象 | 利用者 |", perm)
+        self.assertIn("許可（照会）（本人の予約）", perm)
+        self.assertNotIn("{'name'", perm)
+
+        # カレンダー1件でも展開され、使っている項目にも出る
+        job_md = md("markdown/items/JOB-BOOK-001.md")
+        self.assertIn("## カレンダー", job_md)
+        self.assertIn("Asia/Tokyo", job_md)
+        self.assertIn("火曜日から日曜日まで", job_md)
+        calendars = md("markdown/_project/registry-calendars.md")
+        self.assertIn("受取通知（JOB-BOOK-001）", calendars)
+        self.assertNotIn("calendar_ref", html)
+        job_data = next(i for i in payload["items"]
+                        if i["id"] == "JOB-BOOK-001")
+        self.assertEqual(job_data["uses_calendars"], ["開館日"])
+
+        # 登録簿写像: 3.00の欄名と意味、旧欄の空欄列なし、任意値の整形
+        metrics = md("markdown/_project/registry-metrics.md")
+        self.assertIn("| 名前 | 単位 | 集計方法 | 計測元 |", metrics)
+        self.assertIn("95パーセンタイル", metrics)
+        self.assertNotIn("発火条件", metrics)
+        for path in (self.specs / "markdown/_project").glob("registry-*.md"):
+            page = path.read_text(encoding="utf-8")
+            header = next(line for line in page.splitlines()
+                          if line.startswith("| ") and "状態" in line)
+            for legacy_column in ("HTTP状態", "保持期間", "監査", "件名",
+                                  "埋め込み項目", "業務上の意味", "属性",
+                                  "重複時の数え方", "提供組織", "責任部署",
+                                  "利用状態", "契約・SLA参照", "適用開始",
+                                  "適用終了", "休日の定義", "例外・特別日程"):
+                self.assertNotIn(legacy_column, header, path.name)
+            self.assertNotIn("True", page, path.name)
+            self.assertNotIn("False", page, path.name)
+        params_md = md("markdown/_project/registry-params.md")
+        self.assertIn("上限: 3、有効: はい", params_md)
+        self.assertIn('"></a>通知可否 | いいえ |', params_md)
+        self.assertIn("#125C43、はい",
+                      md("markdown/_project/registry-design.md"))
+
+        # Markdownのエスケープ: 改行・|・角括弧で表とリンクが壊れない
+        index = md("spec.md")
+        self.assertIn("図書\\|予約\\[確認\\](x)（REQ-BOOK-001）", index)
+        self.assertIn("図書を｜予約する\\[確認\\](x)。", index)
+        self.assertIn("| スケジュール | 毎朝｜9時\\[通知\\](x) |", job_md)
+        self.assertIn("保管｜すること<br>\\[定義\\](x)",
+                      md("markdown/_project/registry-glossary.md"))
+        self.assertIn("a｜b<br>\\[c\\](d)", params_md)
+        for line in index.splitlines():
+            if line.startswith("|") and "REQ-BOOK-001" in line:
+                self.assertTrue(line.endswith("|"), line)
+
+        # 図の節点と矢印（Markdown側）
+        nodes, edges = mermaid_edges(md("markdown/_project/screens.md"))
+        self.assertEqual(nodes, {"図書選択（SCR-BOOK-001）",
+                                 "図書選択（SCR-BOOK-002）"})
+        self.assertEqual(len(edges), 2)
+        nodes, edges = mermaid_edges(md("markdown/items/FLOW-BOOK-001.md"))
+        self.assertEqual(
+            {(f, t) for f, t, _ in edges},
+            {("select 予約する", "confirm 番号を確認する"),
+             ("select 予約する", "終了"),
+             ("middle 途中を確認する", "confirm 番号を確認する")})
+        nodes, edges = mermaid_edges(md("markdown/items/IF-BOOK-001.md"))
+        self.assertEqual(
+            {(t, label) for _, t, label in edges},
+            {("配信サービス", "送信先"), ("監査サービス", "記録先")})
+        nodes, edges = mermaid_edges(md("markdown/items/DATA-BOOK-002.md"))
+        self.assertIn(("予約（DATA-BOOK-001）", "蔵書（DATA-BOOK-002）",
+                       "対象（多対一）"), edges)
+        graph_md = md("markdown/_project/graph.md")
+        self.assertIn("カレンダー登録簿：開館日", graph_md)
+        matrix_diagram = md("markdown/_project/matrix.md").split(
+            "## 繋がり図", 1)[1]
+        self.assertNotIn("カレンダー登録簿", matrix_diagram)
+
+        # JSルートのスモークテスト（登録簿ページ含む全ルート）
+        routes = ["", "_project", "_digest", "_matrix", "_graph",
+                  "_screens", "_data", "_jobs", "_open-questions",
+                  "_changes"]
+        routes += [f"_changes/{c['_stem']}" for c in payload["changes"]]
+        for name, data in payload["registries"].items():
+            routes.append(f"_registry/{name}")
+            section = next(iter(data.values()))
+            if section:
+                key = next(iter(section[0].values()))
+                routes.append(f"_registry/{name}/{key}")
+        for item in payload["items"]:
+            routes.append(item["id"])
+            routes.append(f"{item['id']}/description")
+        pages = self.run_routes(html, routes)
+        self.assert_no_empty_tables(
+            {str(p): p.read_text() for p in self.specs.rglob("*.md")}, pages)
+        for route in routes:
+            self.assertTrue(pages[route]["main"], route)
+        registry = pages["_registry/calendars"]["main"]
+        self.assertIn("使っている項目", registry)
+        self.assertIn("受取通知（JOB-BOOK-001）", registry)
+        self.assertIn("営業日の規則", registry)
+        params_page = pages["_registry/params"]["main"]
+        self.assertIn("上限", params_page)
+        self.assertIn("はい", params_page)
+        self.assertIn("いいえ", params_page)
+        # 繋がり図は登録簿を含み、対応表は項目同士だけ
+        self.assertIn('data-node="calendars:開館日"', pages["_graph"]["graph"])
+        self.assertIn('data-node="REQ-BOOK-001"', pages["_graph"]["graph"])
+        self.assertNotIn("calendars:開館日", pages["_matrix"]["graph"])
+        self.assertIn('data-node="REQ-BOOK-001"', pages["_matrix"]["graph"])
+        # 図の節点と矢印（HTML側）
+        screens = pages["_screens"]["main"]
+        self.assertIn("（SCR-BOOK-001）", screens)
+        self.assertIn("（SCR-BOOK-002）", screens)
+        flow_page = pages["FLOW-BOOK-001"]["main"]
+        self.assertEqual(flow_page.count('marker-end="url(#arr)"'), 3)
+        for label in ("select", "middle", "confirm", "受付成功", "受付失敗", "終了"):
+            self.assertIn(label, flow_page)
+        view = re.search(r'viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"',
+                         flow_page)
+        min_x, width = float(view.group(1)), float(view.group(3))
+        for x in re.findall(r'<text x="([-\d.]+)"', flow_page):
+            self.assertTrue(min_x <= float(x) <= min_x + width, x)
+        interface_page = pages["IF-BOOK-001"]["main"]
+        for label in ("配信サービス", "監査サービス", "送信先", "記録先"):
+            self.assertIn(label, interface_page)
+        self.assertIn("DATA-BOOK-001", pages["DATA-BOOK-002"]["main"])
+
+    def test_bracket_title_cell_text_and_list_bool(self):
+        # レビュー2回目: 角括弧入りの題名リンク（単一Markdown）、
+        # 表セル内の文章の誤認、登録簿一覧内の真偽値表示
+        self.load_sample()
+        items = self.sources / "items"
+        req = self.read(items / "REQ-BOOK-001.yaml")
+        req["title"] = "予約[確認]する"
+        req["description"] = (
+            "[手順](guide.md) と [案内](#guide) と "
+            '<a id="guide"></a> <br> 次の文。')
+        self.write(items / "REQ-BOOK-001.yaml", req)
+        glossary = self.read(self.sources / "glossary.yaml")
+        glossary["terms"][0]["definition"] = "[手順](guide.md) を読む。"
+        self.write(self.sources / "glossary.yaml", glossary)
+        design = self.read(self.sources / "design.yaml")
+        design["tokens"][0]["value"] = [True, False]
+        self.write(self.sources / "design.yaml", design)
+        params = self.read(self.sources / "params.yaml")
+        params["parameters"][0]["value"] = [True, False]
+        self.write(self.sources / "params.yaml", params)
+
+        self.run_cli("validate")
+        self.run_cli("build")
+        md = lambda path: (self.specs / path).read_text(encoding="utf-8")
+        index = md("spec.md")
+        # 生成リンクは保ち、セル内の文章はリンク・アンカーにしない
+        self.assertIn(
+            "[予約\\[確認\\]する（REQ-BOOK-001）]"
+            "(markdown/items/REQ-BOOK-001.md)", index)
+        self.assertIn("[プロジェクト概要](markdown/_project/project.md)",
+                      index)
+        self.assertIn("\\[手順\\](guide.md)", index)
+        self.assertIn("\\[案内\\](#guide)", index)
+        self.assertIn('\\<a id="guide"\\>\\</a\\> \\<br\\>', index)
+        self.assertNotIn("[手順](guide.md)", index)
+        self.assertNotIn("[案内](#guide)", index)
+        self.assertNotIn('<a id="guide"></a>', index)
+        glossary_md = md("markdown/_project/registry-glossary.md")
+        self.assertIn("\\[手順\\](guide.md)", glossary_md)
+        self.assertNotIn("[手順](guide.md)", glossary_md)
+        # 登録簿のアンカーと使っている項目の生成リンクは保つ
+        self.assertIn('"></a>取り置き', glossary_md)
+
+        # 承認依頼詳細（単一Markdown）でも題名リンクが壊れない
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        files = build_lib.render(
+            project, "rev", [], scope={"REQ-BOOK-001"})
+        single = files["specs/spec.md"]
+        self.assertIn(
+            "[予約\\[確認\\]する（REQ-BOOK-001）](#REQ-BOOK-001)", single)
+        self.assertIn("\\[手順\\](guide.md)", single)
+        self.assertNotIn("[手順](guide.md)", single)
+        self.assertNotIn("[案内](#guide)", single)
+
+        # HTML登録簿ページの一覧内の真偽値は「はい／いいえ」
+        pages = self.run_routes(
+            md("spec.html"), ["_registry/design", "_registry/params"])
+        for route in ("_registry/design", "_registry/params"):
+            page = pages[route]["main"]
+            self.assertIn("はい", page, route)
+            self.assertIn("いいえ", page, route)
+            self.assertNotIn(">true<", page, route)
+            self.assertNotIn(">false<", page, route)
+
+    def test_coverage_without_approval_history_in_markdown_and_html(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        pages = self.run_routes(html, ["_digest", "_matrix", "TEST-BOOK-001"])
+        project = self.specs / "markdown/_project"
+        label = "接続あり・承認未確認"
+        matrix = (project / "matrix.md").read_text()
+        count = matrix.count(label)
+        self.assertGreater(count, 0)
+        self.assertNotIn("承認済みあり", matrix)
+        self.assertIn(f'data-label="到達区分">{label}', pages["_matrix"]["main"])
+        self.assertNotIn('data-label="到達区分">承認済みあり', pages["_matrix"]["main"])
+        for digest in ((project / "digest.md").read_text(), pages["_digest"]["main"]):
+            self.assertIn(f"{label} {count}件", digest)
+            self.assertIn("承認済みあり 0件", digest)
+        self.assertNotIn('class="badge approved">変更対象外', pages["TEST-BOOK-001"]["main"])
+
+    def test_withdrawn_change_in_history_only(self):
+        self.sample()
+        shown = self.request()["record"]
+        self.approve(shown)
+        self.run_cli("withdraw", "count", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", "--reason", "要件を見直す")
+        self.run_cli("build")
+        pages = self.run_routes((self.specs / "spec.html").read_text(),
+                                ["_digest", "_changes", "_changes/count", "_matrix"])
+        project = self.specs / "markdown/_project"
+        for changes in ((project / "changes.md").read_text(), pages["_changes"]["main"]):
+            self.assertIn("取り下げ", changes)
+        for detail in ((self.specs / "markdown/changes/change-count.md").read_text(), pages["_changes/count"]["main"]):
+            self.assertIn("要件を見直す", detail)
+            self.assertIn(shown["request_id"], detail)
+        for digest in ((project / "digest.md").read_text(), pages["_digest"]["main"]):
+            self.assertIn("承認待ち 0件", digest)
+            self.assertIn("承認済みあり 0件", digest)
+            self.assertIn("接続あり・承認未確認", digest)
+
+    def test_withdrawn_acceptance_uses_latest_presented_proposal(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = ["POL-COUNT-001"]
+        self.write(self.change, change)
+        self.defer_impacts(self.run_cli("status"))
+        self.request()
+        proposal = "提示した受入条件"
+        self.write(self.change, {**self.read(self.change), "proposal": proposal})
+        self.defer_impacts(self.run_cli("status"))
+        shown = self.request()["record"]
+        self.write(self.change, {**self.read(self.change), "proposal": "提示後に変更した条件"})
+        self.run_cli("withdraw", "count", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", "--reason", "条件を見直す")
+        self.run_cli("build")
+        pages = self.run_routes((self.specs / "spec.html").read_text(), ["_changes/count"])
+        for detail in ((self.specs / "markdown/changes/change-count.md").read_text(), pages["_changes/count"]["main"]):
+            self.assertIn(shown["revision"], detail)
+            self.assertIn("受入条件（変更提案）", detail)
+            self.assertIn(proposal, detail)
+            self.assertNotIn("提示後に変更した条件", detail)
+            self.assertNotIn(change["proposal"], detail)
+
+    def test_coverage_in_approval_scope(self):
+        # 対象と上流だけの範囲でも、範囲外の既存TESTで接続を判定する
+        self.sample()
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        scope = {"REQ-COUNT-001", "SPEC-COUNT-001"}
+        data = legacy.convert(project, "rev", [], scope=scope)
+        rows = {row["id"]: row for row in data["coverage"]}
+        for ident in scope:
+            self.assertEqual(rows[ident]["state"], "接続あり", ident)
+            self.assertEqual([t["id"] for t in rows[ident]["tests"]],
+                             ["TEST-COUNT-001"])
+        files = build_lib.render(project, "rev", [], scope=scope)
+        self.assertIn("接続あり", files["specs/spec.md"])
+        self.assertIn("空文字と絵文字の確認（TEST-COUNT-001）",
+                      files["specs/spec.md"])
+        pages = self.run_routes(files["specs/spec.html"], ["_matrix"])
+        self.assertIn("接続あり", pages["_matrix"]["main"])
+        self.assertIn("空文字と絵文字の確認（TEST-COUNT-001）",
+                      pages["_matrix"]["main"])
+
+    def test_graph_without_requirement(self):
+        # 要件が無くても、関係があれば繋がり図が出る
+        spec = {"id": "SPEC-X-001", "type": "specification", "title": "仕様",
+                "domain": "X", "status": "提示中", "state_labels": ["提示中"],
+                "description": "説明。", "rationale": "理由。",
+                "links": {"upstream": [], "downstream": []},
+                "uses_params": ["上限"]}
+        data = {
+            "revision": "rev", "single": False, "items": [spec],
+            "registries": {"params": {"parameters": [
+                {"name": "上限", "value": True}]}},
+            "registry_meta": {"params": {
+                "上限": {"state": "提示中", "users": ["SPEC-X-001"]}}},
+            "project": {
+                "project": {"title": "仕様書", "purpose": "目的",
+                            "scope": "範囲"},
+                "domains": [], "packs": [], "counts": {},
+                "requirements": [], "statuses": ["提示中"],
+                "id_rules": {"format": "", "types": []},
+                "review_policy": {"audience": "public"},
+                "revision": "rev"},
+            "changes": [], "digest": {},
+            "coverage": [{"id": "SPEC-X-001", "state": "接続あり",
+                          "tests": [{"id": "TEST-X-001",
+                                     "label": "確認（TEST-X-001）"}],
+                          "removed": []}],
+            "edges": [{"source": "SPEC-X-001",
+                       "source_label": "仕様（SPEC-X-001）", "label": "使う",
+                       "target": "params:上限",
+                       "target_label": "パラメータ：上限",
+                       "target_item": False, "target_registry": "params",
+                       "target_key": "上限"}],
+            "paths": [], "questions": [],
+        }
+        pages = self.run_routes(
+            render_html.render_html(data),
+            ["_graph", "_matrix", "_registry/params", "SPEC-X-001"])
+        self.assertIn('data-node="params:上限"', pages["_graph"]["graph"])
+        self.assertIn('data-node="SPEC-X-001"', pages["_graph"]["graph"])
+        self.assertNotIn("関係はまだありません", pages["_graph"]["main"])
+        self.assertNotIn("params:上限", pages["_matrix"]["graph"])
+        self.assertIn("確認（TEST-X-001）", pages["_matrix"]["main"])
+        self.assertIn("はい", pages["_registry/params"]["main"])
+        files = render_md.render_markdown(data)
+        self.assertIn("パラメータ：上限",
+                      files["specs/markdown/_project/graph.md"])
+        self.assertIn("確認（TEST-X-001）",
+                      files["specs/markdown/_project/matrix.md"])
+
+    def test_single_markdown_registry_anchor_collision(self):
+        # レビュー3回目必須1: 用語集とパラメータに同じキーがあると、
+        # 単一Markdownで明示アンカーが重複してリンクが別の登録簿へ
+        # 飛ぶ。用語が index や項目IDと同名の場合も衝突しないこと。
+        self.load_sample()
+        glossary = self.read(self.sources / "glossary.yaml")
+        glossary["terms"] += [
+            {"term": "上限", "definition": "用語としての上限。"},
+            {"term": "index", "definition": "索引のこと。"},
+            {"term": "REQ-BOOK-001", "definition": "項目IDと同名の用語。"},
+        ]
+        self.write(self.sources / "glossary.yaml", glossary)
+        params = self.read(self.sources / "params.yaml")
+        params["parameters"].append(
+            {"name": "上限", "value": 3, "unit": "件"})
+        self.write(self.sources / "params.yaml", params)
+        req_path = self.sources / "items/REQ-BOOK-001.yaml"
+        req = self.read(req_path)
+        req["uses_terms"] = [*req["uses_terms"], "上限", "index"]
+        req["uses_params"] = [*req["uses_params"], "上限"]
+        self.write(req_path, req)
+
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        single = build_lib.render(project, "rev", [], scope={
+            "REQ-BOOK-001", "glossary:取り置き", "glossary:上限",
+            "glossary:index", "glossary:REQ-BOOK-001",
+            "params:保管日数", "params:上限"})["specs/spec.md"]
+        ids = re.findall(r'<a id="([^"]+)"></a>', single)
+        self.assertEqual(len(ids), len(set(ids)),
+                         [i for i in ids if ids.count(i) > 1])
+        self.assertIn('<a id="registry-glossary/上限"></a>', single)
+        self.assertIn('<a id="registry-params/上限"></a>', single)
+        self.assertNotIn('<a id="上限"></a>', single)
+        self.assertIn("](#registry-glossary/上限)", single)
+        self.assertIn("](#registry-params/上限)", single)
+        self.assertIn('<a id="registry-glossary/index"></a>', single)
+        self.assertIn("](#registry-glossary/index)", single)
+        self.assertIn('<a id="index"></a>', single)
+        self.assertIn('<a id="registry-glossary/req-book-001"></a>', single)
+        self.assertIn('<a id="REQ-BOOK-001"></a>', single)
+
+    def test_deleted_registry_row_is_not_linked(self):
+        # レビュー3回目必須2: 削除された登録簿行への参照は、
+        # 存在しないアンカーへのリンクにせずラベルだけにする。
+        # 実在する行（design含む）は従来どおりリンクになること。
+        from urllib.parse import quote
+        spec = {"id": "SPEC-X-001", "type": "specification", "title": "仕様",
+                "domain": "X", "status": "提示中", "state_labels": ["提示中"],
+                "description": "説明。", "rationale": "理由。",
+                "links": {"upstream": [], "downstream": []},
+                "uses_params": ["上限"], "uses_design": ["基本色"]}
+        def edge(registry, key, label):
+            return {"source": "SPEC-X-001",
+                    "source_label": "仕様（SPEC-X-001）", "label": "使う",
+                    "target": f"{registry}:{key}", "target_label": label,
+                    "target_item": False, "target_registry": registry,
+                    "target_key": key}
+        data = {
+            "revision": "rev", "single": False, "items": [spec],
+            "registries": {
+                "params": {"parameters": [{"name": "上限", "value": True}]},
+                "design": {"tokens": [{"name": "基本色", "value": "#fff"}]},
+            },
+            "registry_meta": {
+                "params": {"上限": {"state": "提示中",
+                                    "users": ["SPEC-X-001"]}},
+                "design": {"基本色": {"state": "提示中",
+                                      "users": ["SPEC-X-001"]}},
+            },
+            "project": {
+                "project": {"title": "仕様書", "purpose": "目的",
+                            "scope": "範囲"},
+                "domains": [], "packs": [], "counts": {},
+                "requirements": [], "statuses": ["提示中"],
+                "id_rules": {"format": "", "types": []},
+                "review_policy": {"audience": "public"},
+                "revision": "rev"},
+            "changes": [], "digest": {},
+            "coverage": [{"id": "SPEC-X-001", "state": "接続あり",
+                          "tests": [{"id": "TEST-X-001",
+                                     "label": "確認（TEST-X-001）"}],
+                          "removed": []}],
+            "edges": [
+                edge("params", "上限", "パラメータ：上限"),
+                edge("params", "削除済み上限", "パラメータ：削除済み上限"),
+                edge("design", "基本色", "デザイン：基本色"),
+                edge("design", "削除済み色", "デザイン：削除済み色"),
+            ],
+            "paths": [
+                {"distance": "直接", "path": [
+                    {"key": "SPEC-X-001", "label": "仕様（SPEC-X-001）",
+                     "item": True},
+                    {"key": "params:上限", "label": "パラメータ：上限",
+                     "item": False},
+                    {"key": "params:削除済み上限",
+                     "label": "パラメータ：削除済み上限", "item": False},
+                    {"key": "design:基本色", "label": "デザイン：基本色",
+                     "item": False},
+                    {"key": "design:削除済み色",
+                     "label": "デザイン：削除済み色", "item": False}]},
+            ],
+            "questions": [],
+        }
+        # 対応表は項目同士の直接の参照だけを載せるため、登録簿へ
+        # の参照は繋がり図ページで確かめる。
+        matrix = render_md.render_markdown(data)[
+            "specs/markdown/_project/graph.md"]
+        self.assertIn("registry-params.md#上限", matrix)
+        self.assertNotIn("registry-params.md#削除済み上限", matrix)
+        self.assertIn("パラメータ：削除済み上限", matrix)
+        self.assertIn("registry-design.md#基本色", matrix)
+        self.assertNotIn("registry-design.md#削除済み色", matrix)
+        self.assertIn("デザイン：削除済み色", matrix)
+
+        page = self.run_routes(
+            render_html.render_html(data), ["_graph"])["_graph"]["main"]
+        self.assertIn(f"#_registry/params/{quote('上限')}", page)
+        self.assertNotIn(f"#_registry/params/{quote('削除済み上限')}", page)
+        self.assertIn("パラメータ：削除済み上限", page)
+        self.assertIn(f"#_registry/design/{quote('基本色')}", page)
+        self.assertNotIn(f"#_registry/design/{quote('削除済み色')}", page)
+        self.assertIn("デザイン：削除済み色", page)
+
+    def test_heading_anchor_vs_registry_row_anchor(self):
+        # レビュー4回目必須1: 用語「用語集」・パラメータ名
+        # 「パラメータ」は登録簿ページの見出しと同名で、
+        # 定義行アンカーが見出しスラッグと衝突して定義リンクが
+        # ページ先頭へ飛ぶ。個別ページでも単一Markdownでも
+        # 衝突せず、定義リンクが定義行へ届くこと。
+        self.load_sample()
+        glossary = self.read(self.sources / "glossary.yaml")
+        glossary["terms"].append(
+            {"term": "用語集", "definition": "用語を集めたもの。"})
+        self.write(self.sources / "glossary.yaml", glossary)
+        params = self.read(self.sources / "params.yaml")
+        params["parameters"].append(
+            {"name": "パラメータ", "value": 1, "unit": "件"})
+        self.write(self.sources / "params.yaml", params)
+        req_path = self.sources / "items/REQ-BOOK-001.yaml"
+        req = self.read(req_path)
+        req["uses_terms"] = [*req["uses_terms"], "用語集"]
+        req["uses_params"] = [*req["uses_params"], "パラメータ"]
+        self.write(req_path, req)
+
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        files = build_lib.render(project, "rev", [])
+        # 個別ページ: 見出しスラッグと定義行アンカーが同値でない
+        for path, heading in (
+                ("specs/markdown/_project/registry-glossary.md", "用語集"),
+                ("specs/markdown/_project/registry-params.md",
+                 "パラメータ")):
+            page = files[path]
+            self.assertIn(f"# {heading}\n", page)
+            self.assertNotIn(f'<a id="{heading}"></a>', page, path)
+            row = re.search(
+                rf'<a id="([^"]+)"></a>{heading} \|', page)
+            self.assertIsNotNone(row, page)
+            # 項目ページの定義リンクがその行アンカーを指す
+            item = files["specs/markdown/items/REQ-BOOK-001.md"]
+            self.assertIn(f"#{row.group(1)})", item, path)
+        # 単一Markdown: idが重複せず、定義リンクは定義行を指す
+        single = build_lib.render(project, "rev", [], scope={
+            "REQ-BOOK-001", "glossary:用語集",
+            "params:パラメータ"})["specs/spec.md"]
+        ids = re.findall(r'<a id="([^"]+)"></a>', single)
+        self.assertEqual(len(ids), len(set(ids)),
+                         [i for i in ids if ids.count(i) > 1])
+        for key, heading in (("registry-glossary", "用語集"),
+                             ("registry-params", "パラメータ")):
+            row = re.search(
+                rf'<a id="({key}/[^"]+)"></a>{heading} \|', single)
+            self.assertIsNotNone(row, single)
+            self.assertIn(f"](#{row.group(1)})", single)
+            self.assertNotEqual(row.group(1), f"{key}/{heading}")
+
+        # _single_markdown 自体も、明示アンカーと同名の見出しへ
+        # 衝突しないアンカーを付け、定義リンクは行へ届くこと
+        bundled = build_lib._single_markdown({
+            "specs/markdown/_project/registry-glossary.md":
+                "# 用語集\n\n| 用語 | 定義 |\n|---|---|\n"
+                '| <a id="用語集"></a>用語集 | 定義。 |\n'
+                "| <a id=\"用語集-1\"></a>用語集-1 | 別の定義。 |\n",
+            "specs/markdown/items/REQ-X-001.md":
+                "# 要件\n\n[用語集]"
+                "(../_project/registry-glossary.md#用語集)\n",
+        })
+        ids = re.findall(r'<a id="([^"]+)"></a>', bundled)
+        self.assertEqual(len(ids), len(set(ids)), ids)
+        self.assertIn('<a id="registry-glossary/用語集"></a>用語集',
+                      bundled)
+        self.assertIn("](#registry-glossary/用語集)", bundled)
+
+    def test_toc_anchor_reserves_all_heading_levels(self):
+        # レビュー5回目必須: 説明文中の ### 見出しが生成節と同名
+        # だと、ページ内目次のリンクが説明文側へ飛んでいた。
+        # 目次採番は文書順に全見出し（#〜######、フェンス内除外）
+        # を予約し、GitHubの採番（概要-1 の後の概要の重複は
+        # 概要-2）どおりに一意化すること。
+        self.load_sample()
+        scr_path = self.sources / "items/SCR-BOOK-001.yaml"
+        scr = self.read(scr_path)
+        scr["description"] = (
+            "選んだ図書を予約する。\n\n"
+            "### 画面要素\n\n"
+            "# 画面遷移図\n\n"
+            " #### 画面遷移\n\n"
+            " ##### 上流・下流\n\n"
+            "###### 概要-1\n\n"
+            "## 概要\n\n"
+            "## 操作-1\n\n"
+            "## 操作\n\n"
+            "## 操作\n\n"
+            "```\n### デザイントークン\n```\n")
+        self.write(scr_path, scr)
+        self.run_cli("validate")
+        self.run_cli("build")
+        page = (self.specs / "markdown/items/SCR-BOOK-001.md").read_text(
+            encoding="utf-8")
+        toc = page.split("## ページ内目次\n", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(
+            [line for line in toc.splitlines() if line.startswith("- ")],
+            ["- [概要](#概要)",
+             "- [概要](#概要-2)",
+             "- [操作-1](#操作-1)",
+             "- [操作](#操作)",
+             "- [操作](#操作-2)",
+             "- [基本情報](#基本情報)",
+             "- [画面イメージ](#画面イメージ)",
+             "- [画面要素](#画面要素-1)",
+             "- [操作](#操作-3)",
+             "- [画面遷移図](#画面遷移図-1)",
+             "- [画面遷移](#画面遷移-1)",
+             "- [デザイントークン](#デザイントークン)",
+             "- [上流・下流](#上流下流-1)"])
+        # 承認依頼詳細（単一Markdown）でも同じ採番で、目次リンクが
+        # ## 見出しの明示アンカーへ解決すること。_single_markdown が
+        # #/## だけ採番すると、説明文中の ###/#####/###### 見出しの
+        # 分だけアンカー名が目次断片とずれてリンクが切れる。
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        single = build_lib.render(project, "rev", [], scope={
+            "SCR-BOOK-001"})["specs/spec.md"]
+        single_toc = single.split(
+            "## ページ内目次\n", 1)[1].split("\n## ", 1)[0]
+        single_lines = [line for line in single_toc.splitlines()
+                        if line.startswith("- ")]
+        # 範囲内に関係先が無いため上流・下流節は出ないが、残りの目次
+        # 断片は個別ページと同じ採番になること。
+        self.assertEqual(
+            single_lines,
+            [line.replace("](#", "](#SCR-BOOK-001/", 1)
+             for line in toc.splitlines()
+             if line.startswith("- ") and "](#上流下流-1)" not in line])
+        ids = set(re.findall(r'<a id="([^"]+)"></a>', single))
+        for line in single_lines:
+            fragment = re.search(r"\]\(#([^)]+)\)", line).group(1)
+            self.assertIn(fragment, ids, line)
+
+    def test_html_payload_escapes_lt(self):
+        # レビュー4回目必須2: 説明文の <!-- と <script> で
+        # 閲覧HTMLが開けなくなる。埋め込みJSONの < を逃がし、
+        # 読み戻しで元の文字列に戻ること。
+        self.load_sample()
+        req_path = self.sources / "items/REQ-BOOK-001.yaml"
+        req = self.read(req_path)
+        text = "<!-- <script>alert(1)</script> -->"
+        req["description"] = text
+        self.write(req_path, req)
+        self.run_cli("validate")
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text(encoding="utf-8")
+        payload = html.split("const DATA = ", 1)[1].split(";\ntry", 1)[0]
+        self.assertNotIn("<", payload)
+        self.assertIn("\\u003c!--", payload)
+        data = json.loads(payload)
+        item = next(i for i in data["items"]
+                    if i["id"] == "REQ-BOOK-001")
+        self.assertEqual(item["description"], text)
+        page = self.run_routes(html, ["REQ-BOOK-001"])[
+            "REQ-BOOK-001"]["main"]
+        self.assertIn("&lt;!-- &lt;script&gt;", page)
+
+
+class RecommendedFixTest(RenderTest):
+    """推奨15件の回帰テスト（基本情報・目次・状態・表示名など）。"""
+
+    def build_sample(self):
+        self.run_cli("validate")
+        self.run_cli("build")
+        return lambda path: (self.specs / path).read_text(encoding="utf-8")
+
+    def basic_labels_md(self, page):
+        section = page.split("## 基本情報\n", 1)[1].split("\n## ", 1)[0]
+        return [line.split("|")[1].strip()
+                for line in section.splitlines()
+                if line.startswith("| ")][1:]
+
+    def test_basic_info_and_section_order(self):
+        # 1: 基本情報は決まった欄だけを概要・理由の直後に置き、
+        # 段落欄は自分の節に出る。MDとHTMLで欄と順序をそろえる。
+        self.load_sample()
+        md = self.build_sample()
+        dec = md("markdown/items/DEC-BOOK-001.md")
+        self.assertEqual(self.basic_labels_md(dec),
+                         ["種別", "ドメイン", "状態"])
+        for heading in ("## 背景", "## 決定内容", "## 影響"):
+            self.assertIn(heading, dec)
+            self.assertLess(dec.index("## 基本情報"), dec.index(heading))
+        pol = md("markdown/items/POL-BOOK-001.md")
+        self.assertIn("## 方針の本文", pol)
+        self.assertNotIn("方針の本文 |", pol.split("## 方針の本文")[0])
+        interface = md("markdown/items/IF-BOOK-001.md")
+        self.assertEqual(
+            self.basic_labels_md(interface),
+            ["種別", "ドメイン", "状態", "種類", "通信方式",
+             "接続先", "メソッド", "認証方式"])
+        self.assertIn("## 冪等性", interface)
+        dep = md("markdown/items/DEP-BOOK-001.md")
+        self.assertLess(dep.index("## 環境"), dep.index("## 構成要素"))
+        self.assertLess(dep.index("## 手順"), dep.index("## 切り戻し"))
+        pages = self.run_routes(
+            md("spec.html"),
+            ["DEC-BOOK-001", "IF-BOOK-001", "DEP-BOOK-001"])
+        for route, page in (("DEC-BOOK-001", dec),
+                            ("IF-BOOK-001", interface)):
+            main = pages[route]["main"]
+            basic = main.split("基本情報</summary>", 1)[1] \
+                .split("</dl>", 1)[0]
+            self.assertEqual(re.findall(r"<dt>([^<]+)</dt>", basic),
+                             self.basic_labels_md(page), route)
+            sections = re.findall(r'data-section="([^"]+)"', main)
+            self.assertEqual(
+                sections[:3], ["description", "rationale", "_basic"],
+                route)
+        self.assertEqual(
+            re.findall(r'data-section="([^"]+)"',
+                       pages["DEP-BOOK-001"]["main"]),
+            ["description", "rationale", "_basic", "environments",
+             "components", "steps", "rollback", "_relations"])
+
+    def test_toc_splits_data_and_design_types(self):
+        # 2: 目次で論理／物理データ、設計／詳細設計を分ける。
+        self.load_sample()
+        md = self.build_sample()
+        index = md("spec.md")
+        for heading in ("## 論理データ　2件", "## 物理データ　1件",
+                        "## 設計　1件", "## 詳細設計　1件"):
+            self.assertIn(heading, index)
+        self.assertNotIn("## データ　3件", index)
+        self.assertNotIn("## 設計　2件", index)
+
+    def test_state_marks_in_toc_badge_and_filter(self):
+        # 3: 未決事項ありの印が目次・バッジ・絞り込みでそろう。
+        self.load_sample()
+        req_path = self.sources / "items/REQ-BOOK-001.yaml"
+        req = self.read(req_path)
+        req["open_questions"] = ["受取期限を何日にするか"]
+        self.write(req_path, req)
+        md = self.build_sample()
+        self.assertIn("変更対象外、未決事項あり", md("spec.md"))
+        self.assertIn("状態 | 変更対象外、未決事項あり",
+                      md("markdown/items/REQ-BOOK-001.md"))
+        pages = self.run_routes(md("spec.html"), [
+            "", "REQ-BOOK-001",
+            {"hash": "", "status": "未決事項あり"},
+            {"hash": "", "status": "承認済み"}])
+        self.assertIn("未決事項あり", pages[""]["main"])
+        self.assertIn("状態: 変更対象外、未決事項あり",
+                      pages["REQ-BOOK-001"]["main"])
+        self.assertIn('<option value="未決事項あり">未決事項あり</option>',
+                      pages[""]["statusOptions"])
+        menu = pages["|status=未決事項あり"]["menu"]
+        self.assertIn('data-id="REQ-BOOK-001"', menu)
+        self.assertNotIn('data-id="SPEC-BOOK-001"', menu)
+        self.assertNotIn('data-id="REQ-BOOK-001"',
+                         pages["|status=承認済み"]["menu"])
+
+    def test_display_names_follow_definitions(self):
+        # 4: 種別名・欄名・選択肢名は3.00定義の表示に合わせる。
+        self.load_sample()
+        md = self.build_sample()
+        self.assertIn("| 名前 | 責務 | 技術 |",
+                      md("markdown/items/DES-BOOK-001.md"))
+        pdata = md("markdown/items/PDATA-BOOK-001.md")
+        self.assertIn("## 列", pdata)
+        self.assertIn("| 名前 | 型 | NULL可 | キー |", pdata)
+        nfr = md("markdown/items/NFR-BOOK-001.md")
+        self.assertIn("## 測定", nfr)
+        self.assertIn("| 指標 | 目標値 | 測定方法 |", nfr)
+        state = md("markdown/items/STATE-BOOK-001.md")
+        self.assertIn("| 名前 | 初期状態 | 終了状態 |", state)
+        self.assertIn("| 遷移元 | 遷移先 | 契機 | 条件 | 動作 |", state)
+        for old in ("業務フロー図", "ジョブ依存フロー図", "共通パラメータ",
+                    "機能仕様", "画面仕様", "権限マトリクス", "technology"):
+            self.assertNotIn(old, md("spec.md"), old)
+        pages = self.run_routes(
+            md("spec.html"), ["DES-BOOK-001", "PDATA-BOOK-001"])
+        self.assertIn("<th>技術</th>", pages["DES-BOOK-001"]["main"])
+        self.assertIn("<th>NULL可</th>", pages["PDATA-BOOK-001"]["main"])
+
+    def test_duplicate_references_make_one_edge(self):
+        # 5: 同じ参照を複数回書いても辺・対応表・図は重複しない。
+        self.load_sample()
+        scr_path = self.sources / "items/SCR-BOOK-001.yaml"
+        scr = self.read(scr_path)
+        scr["actions"].append(
+            {"action": "再予約", "calls": "SPEC-BOOK-001",
+             "destination": "SCR-BOOK-002", "condition": "受付成功"})
+        self.write(scr_path, scr)
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        data = legacy.convert(project, "rev", [])
+        keys = [(e["source"], e["target"], e["label"])
+                for e in data["edges"]]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(keys, sorted(keys))
+        path_keys = [tuple(n["key"] for n in p["path"])
+                     for p in data["paths"]]
+        self.assertEqual(len(path_keys), len(set(path_keys)))
+        md = self.build_sample()
+        matrix = md("markdown/_project/matrix.md")
+        row = ("| [図書選択（SCR-BOOK-001）](../items/SCR-BOOK-001.md)"
+               " | 遷移先 |")
+        self.assertEqual(matrix.count(row), 1)
+
+    def test_empty_optional_columns_are_hidden(self):
+        # 7: 全行空の任意欄の列はMDでもHTMLでも出さない。
+        self.load_sample()
+        glossary = self.read(self.sources / "glossary.yaml")
+        for term in glossary["terms"]:
+            term.pop("aliases", None)
+        self.write(self.sources / "glossary.yaml", glossary)
+        md = self.build_sample()
+        page = md("markdown/_project/registry-glossary.md")
+        self.assertIn("| 用語 | 定義 |", page)
+        self.assertNotIn("別名", page)
+        req = md("markdown/items/REQ-BOOK-001.md")
+        self.assertNotIn("| 別名 |", req)
+        pages = self.run_routes(
+            md("spec.html"), ["_registry/glossary", "REQ-BOOK-001"])
+        self.assertNotIn("<th>別名</th>",
+                         pages["_registry/glossary"]["main"])
+        self.assertNotIn("<th>別名</th>", pages["REQ-BOOK-001"]["main"])
+        # 値がある行があれば列は出る。
+        glossary["terms"][0]["aliases"] = ["取り置き予約"]
+        self.write(self.sources / "glossary.yaml", glossary)
+        md = self.build_sample()
+        self.assertIn("別名", md("markdown/_project/registry-glossary.md"))
+        pages = self.run_routes(md("spec.html"), ["_registry/glossary"])
+        self.assertIn("<th>別名</th>", pages["_registry/glossary"]["main"])
+
+    def test_table_references_have_titles(self):
+        # 8: 表の参照先はIDだけでなく題名付きリンクにする。
+        self.load_sample()
+        md = self.build_sample()
+        screen = md("markdown/items/SCR-BOOK-001.md")
+        self.assertIn("[予約受付（SPEC-BOOK-001）](SPEC-BOOK-001.md)",
+                      screen)
+        self.assertIn("[予約確認（SCR-BOOK-002）](SCR-BOOK-002.md)",
+                      screen)
+        perm = md("markdown/items/PERM-BOOK-001.md")
+        self.assertIn("[予約（DATA-BOOK-001）](DATA-BOOK-001.md)", perm)
+        data_page = md("markdown/items/DATA-BOOK-001.md")
+        self.assertIn("[蔵書（DATA-BOOK-002）](DATA-BOOK-002.md)",
+                      data_page)
+        pages = self.run_routes(
+            md("spec.html"), ["SCR-BOOK-001", "PERM-BOOK-001"])
+        self.assertIn("予約受付（SPEC-BOOK-001）",
+                      pages["SCR-BOOK-001"]["main"])
+        self.assertIn("予約（DATA-BOOK-001）",
+                      pages["PERM-BOOK-001"]["main"])
+
+    def test_matrix_scope_is_item_to_item(self):
+        # 9: 対応表の直接の参照と図は項目同士だけ。登録簿への
+        # 参照は繋がり図ページで見える。
+        self.load_sample()
+        md = self.build_sample()
+        matrix = md("markdown/_project/matrix.md")
+        self.assertNotIn("registry-", matrix)
+        self.assertIn("項目同士の直接の参照", matrix)
+        graph = md("markdown/_project/graph.md")
+        self.assertIn("registry-params.md#保管日数", graph)
+        pages = self.run_routes(md("spec.html"), ["_matrix", "_graph"])
+        self.assertNotIn("params:保管日数", pages["_matrix"]["main"])
+        self.assertIn("params:保管日数", pages["_graph"]["graph"])
+
+    def test_single_markdown_includes_project_pages(self):
+        # 10: 単一Markdownにプロジェクト概要・変更提案も束ね、
+        # リンクが素の文字列にならない。
+        self.load_sample()
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        ids = {path.stem for path in
+               (self.sources / "items").glob("*.yaml")}
+        single = build_lib.render(
+            project, "rev", [], scope=ids)["specs/spec.md"]
+        self.assertIn("プロジェクト概要", single)
+        self.assertIn('<a id="project"></a>', single)
+        self.assertIn('<a id="changes"></a>', single)
+        self.assertIn("変更提案", single)
+        self.assertNotIn("](markdown/", single)
+        self.assertNotIn("](_project/", single)
+        self.assertNotIn("](items/", single)
+
+    def test_glossary_alias_collision_is_rejected(self):
+        # 11: 用語の別名が別用語の名前・別名と衝突したら弾く。
+        self.load_sample()
+        glossary = self.read(self.sources / "glossary.yaml")
+        glossary["terms"].append(
+            {"term": "予約", "aliases": ["取り置き"],
+             "definition": "図書を確保すること。"})
+        self.write(self.sources / "glossary.yaml", glossary)
+        errors = self.run_cli("validate", expected=1)["errors"]
+        self.assertTrue(any(
+            e["category"] == "structure" and "取り置き" in e["message"]
+            for e in errors), errors)
+
+    def test_inline_code_link_examples_are_kept(self):
+        # 13: インラインコード中のリンク記法例は書き換えない。
+        self.load_sample()
+        req_path = self.sources / "items/REQ-BOOK-001.yaml"
+        req = self.read(req_path)
+        req["description"] = (
+            "例は `[手順](guide.md)` と "
+            "`[概要](../_project/project.md)` の形で書く。"
+            "取り置きと `取り置き` を比べる。")
+        req.pop("uses_terms", None)
+        self.write(req_path, req)
+        md = self.build_sample()
+        page = md("markdown/items/REQ-BOOK-001.md")
+        self.assertIn("`[手順](guide.md)`", page)
+        self.assertIn("`[概要](../_project/project.md)`", page)
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        single = build_lib.render(
+            project, "rev", [], scope={"REQ-BOOK-001"})["specs/spec.md"]
+        self.assertIn("`[手順](guide.md)`", single)
+        self.assertIn("`[概要](../_project/project.md)`", single)
+        pages = self.run_routes(md("spec.html"), ["REQ-BOOK-001"])
+        main = pages["REQ-BOOK-001"]["main"]
+        self.assertIn("`取り置き`", main)
+        self.assertEqual(main.count("registry/glossary"), 1)
+
+    def test_invalid_hash_does_not_stop_rendering(self):
+        # 14: 不正なパーセント符号化のハッシュでも描画が止まらない。
+        self.load_sample()
+        md = self.build_sample()
+        pages = self.run_routes(
+            md("spec.html"),
+            ["100%", "_registry/params/%E4%BF%9D%", "REQ-BOOK-001"])
+        self.assertTrue(pages["100%"]["main"])
+        self.assertTrue(pages["_registry/params/%E4%BF%9D%"]["main"])
+        self.assertIn("図書の予約", pages["REQ-BOOK-001"]["main"])
+
+    def test_heading_named_keys_in_all_registries(self):
+        # 15: 全登録簿で、ページ見出しと同名のキーでも行アンカーが
+        # 見出しと衝突しない。
+        self.load_sample()
+        cases = [
+            ("params.yaml", "parameters", "name", "パラメータ",
+             {"value": 1}),
+            ("errors.yaml", "errors", "code", "エラー登録簿",
+             {"message": "失敗", "severity": "error", "remedy": "直す"}),
+            ("logs.yaml", "events", "event", "ログ登録簿",
+             {"severity": "error", "trigger": "失敗時",
+              "fields": ["理由"]}),
+            ("external_systems.yaml", "systems", "name", "外部システム登録簿",
+             {"purpose": "連携", "contact": "窓口"}),
+            ("metrics.yaml", "metrics", "name", "指標登録簿",
+             {"unit": "件", "aggregation": "合計", "source": "記録"}),
+            ("calendars.yaml", "calendars", "name", "カレンダー登録簿",
+             {"timezone": "Asia/Tokyo", "business_days": "平日"}),
+            ("notifications.yaml", "notifications", "event", "通知登録簿",
+             {"trigger": "契機", "channel": "メール",
+              "recipient": "利用者", "message": "案内"}),
+            ("design.yaml", "tokens", "name", "デザイン登録簿",
+             {"category": "色", "value": "#fff", "usage": "使う"}),
+            ("glossary.yaml", "terms", "term", "用語集",
+             {"definition": "用語を集めたもの。"}),
+        ]
+        for filename, section, key, heading, extra in cases:
+            data = self.read(self.sources / filename)
+            data[section].append({key: heading, **extra})
+            self.write(self.sources / filename, data)
+        md = self.build_sample()
+        pages = {
+            "params": "registry-params", "errors": "registry-errors",
+            "logs": "registry-logs", "systems": "registry-systems",
+            "metrics": "registry-metrics",
+            "calendars": "registry-calendars",
+            "notifications": "registry-notifications",
+            "design": "registry-design", "glossary": "registry-glossary",
+        }
+        for (_, _, _, heading, _), page_name in zip(cases, pages.values()):
+            with self.subTest(heading=heading):
+                page = md(f"markdown/_project/{page_name}.md")
+                self.assertIn(f"# {heading}\n", page)
+                self.assertNotIn(f'<a id="{heading}"></a>', page)
+                self.assertRegex(
+                    page, rf'<a id="[^"]+"></a>{re.escape(heading)} \|')
+        systems = md("markdown/_project/registry-systems.md")
+        self.assertIn("## 連携構成図", systems)

@@ -1,0 +1,3480 @@
+from contextlib import redirect_stdout
+import hashlib
+from io import StringIO
+import json
+import os
+from datetime import date, timedelta
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "skills/tora"
+CLI = SKILL / "scripts/tora.py"
+sys.path.insert(0, str(CLI.parent))
+import tora
+from tora_lib.approval import present
+from tora_lib.bindings import scan_bindings
+from tora_lib.project import Project
+from tora_lib.records import validate_record
+from tora_lib.revision import implementation, snapshot, specification
+from tora_lib.testing import make_plan
+from tora_lib.workflow import load_changes
+from tora_lib.workflow import completion_digest, completion_problem, review_problem
+
+REQ = "REQ-COUNT-001"
+SPEC = "SPEC-COUNT-001"
+TEST = "TEST-COUNT-001"
+R1 = f"{SPEC}/R1"
+R2 = f"{SPEC}/R2"
+
+
+class ProjectTest(unittest.TestCase):
+    subprocess_cli = False
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.specs = self.root / "specs"
+        self.sources = self.specs / "yaml"
+        self.change = self.specs / "changes/count.yaml"
+        self.req = self.sources / "items/REQ-COUNT-001.yaml"
+
+    def run_cli(self, *args, expected=0, human=False, cli=CLI):
+        command = list(args)
+        if not human:
+            command.append("--json")
+        if self.subprocess_cli or cli != CLI:
+            result = subprocess.run([sys.executable, "-B", cli, *command],
+                                    cwd=self.root, capture_output=True, text=True)
+            code, output = result.returncode, result.stdout
+            self.assertEqual(code, expected, output + result.stderr)
+        else:
+            # 多数のCLI呼び出しでPythonと依存モジュールの起動を繰り返さない。
+            previous = Path.cwd()
+            with StringIO() as stdout, redirect_stdout(stdout):
+                try:
+                    os.chdir(self.root)
+                    code = tora.main(command)
+                finally:
+                    os.chdir(previous)
+                output = stdout.getvalue()
+            self.assertEqual(code, expected, output)
+        if human:
+            return output
+        data = json.loads(output)
+        self.assertEqual(data["ok"], expected == 0)
+        self.assertEqual(data["output_version"], 1)
+        for key in ("phase", "next_actions", "stop_reasons", "human_decisions", "revision",
+                    "references", "changes", "warnings", "errors", "command", "return_to"):
+            self.assertIn(key, data)
+        return data
+
+    def sample(self):
+        # 公開用サンプルに同梱した生成物を除き、生成前の状態から検証する。
+        shutil.copytree(ROOT / "examples/sample/specs", self.specs,
+                        ignore=shutil.ignore_patterns("spec.md", "spec.html", "markdown"))
+        return self.run_cli("init")
+
+    def read(self, path):
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    def write(self, path, data):
+        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+    def append(self, *records):
+        data = self.read(self.change)
+        data["records"].extend(records)
+        self.write(self.change, data)
+
+    def append_completion_record(self, record):
+        change = self.read(self.change)
+        checksum = completion_digest(change["id"], change["records"], record)
+        self.append({**record, "completion_digest": checksum})
+
+    def defer_impacts(self, unit):
+        self.append(*({"type": "impact", "actor": "依頼者", "target": key, "revision": unit["revision"],
+                       "basis": basis, "action": "defer", "reason": "影響なし"}
+                      for key, basis in unit["impact_basis"].items()))
+
+    def review(self, revision, impact_basis=None):
+        impact_basis = impact_basis or {}
+        return {"type": "review", "revision": revision, "author": "作成者", "reviewer": "担当者",
+                "evidence": "レビュー記録", "findings": [], "assessment": [],
+                "impact_candidates": list(impact_basis), "impact_basis": impact_basis}
+
+    def implementation_review(self, current):
+        return {**current, "type": "implementation_review", "author": "作成者", "reviewer": "担当者",
+                "evidence": "レビュー記録", "findings": [], "assessment": []}
+
+    def approval(self, revision, at="2026-01-01T00:00:00Z", ident=None):
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        load_changes(project)
+        change = next(c for c in project.changes.values()
+                      if (not ident or c["id"] == ident) and specification(project, c) == revision)
+        shown, _ = present(project, change, revision, [], False)
+        return shown, {**shown, "type": "approval", "actor": "依頼者", "at": at}
+
+    def exception(self, revision, topic):
+        return {"type": "exception", "topic": topic, "actor": "依頼者", "reason": "試用期間",
+                "impact": "長文の入力", "revision": revision, "expires": "2099-01-01"}
+
+    def boundary(self, revision):
+        return {"type": "boundary", "revision": revision, "author": "作成者", "files": ["code.py"], "bindings": []}
+
+    def bindings(self, key=SPEC):
+        return [{"path": "code.py", "id": key, "kind": "Implements"}]
+
+    def plan(self, unit):
+        targets = unit["test_targets"]
+        regression = set(unit["tests"]) - set(targets)
+        excluded = {key: "影響なし" for key in unit["test_inputs"] if key not in unit["tests"]}
+        return make_plan(unit["id"], unit["revision"], targets, unit["test_inputs"], regression,
+                         excluded, "確認者", "網羅性の確認")
+
+    def start_verification(self, revision, targets=(R1, R2), at="2026-01-01T00:00:00Z", impact_basis=None):
+        binding = SPEC if R1 in targets else "POL-COUNT-001"
+        (self.root / "code.py").write_text(f"# Implements: {binding}\n")
+        self.append(self.review(revision, impact_basis), *self.approval(revision, at),
+                    self.boundary(revision),
+                    {"type": "implementation", "revision": revision, "files": ["code.py"], "tests": [TEST],
+                     "bindings": self.bindings(binding), "semantic_targets": list(targets)})
+        return self.record_verification(revision)
+
+    def record_verification(self, revision):
+        ident = self.read(self.change)["id"]
+        result = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == ident)
+        self.assertEqual(result["phase"], "検証")
+        current = {"revision": revision, "implementation": result["implementation_version"]}
+        outcome = {**current, "actor": "確認者", "result": "pass", "evidence": "結果"}
+        self.append(self.plan(result),
+                    {**outcome, "type": "test", "target": TEST, "acceptance": "pass", "input": result["test_inputs"][TEST]},
+                    self.implementation_review(current))
+        return {**outcome, "type": "semantic"}
+
+    def ready(self, index=0):
+        unit = self.run_cli("status")["changes"][index]
+        self.assertEqual(unit["phase"], "検証")
+        self.assertIn("completion", unit["stop_reasons"][0])
+        self.assertIn("completion", unit["next_actions"][0])
+        return {**unit["completion_template"], "actor": "担当者",
+                "at": "2026-01-10T12:00:00+09:00", "evidence": "完了確認"}
+
+    def complete(self, ident=None, at="2026-01-10T12:00:00+09:00", expected=0):
+        ident = ident or self.read(self.change)["id"]
+        before = self.change.read_bytes()
+        args = ["complete", ident, "--actor", "担当者", "--evidence", "完了確認"]
+        if at:
+            args.extend(["--at", at])
+        result = self.run_cli(*args, expected=expected)
+        if expected:
+            self.assertEqual(before, self.change.read_bytes())
+            self.assertTrue(result["stop_reasons"])
+            return result
+        unit = next(u for u in result["changes"] if u["id"] == ident)
+        self.assertEqual(unit["phase"], "完了")
+        return result["completion"]
+
+    def request(self, *args):
+        unit = self.run_cli("status")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        return self.run_cli("request", "count", *args)
+
+    def approve(self, record, expected=0):
+        return self.run_cli("approve", "count", "--request-id", record["request_id"],
+                            "--actor", "依頼者", expected=expected)
+
+
+class WorkflowTest(ProjectTest):
+    def test_review_examples_in_references(self):
+        examples = {}
+        for name in ("review", "verification"):
+            guide = (SKILL / "references" / f"{name}.md").read_text()
+            for block in guide.split("```yaml\n")[1:]:
+                for record in yaml.safe_load(block.split("```")[0]):
+                    validate_record(record, {})
+                    examples[record["type"]] = record
+        review = examples["review"]
+        self.assertTrue(review["impact_candidates"])
+        self.assertTrue(review["findings"])
+        self.assertTrue(review["assessment"])
+        self.assertIn(review["findings"][0], review_problem(review, "personal"))
+        self.assertIn(review["assessment"][0]["finding"], review_problem(review, "public"))
+
+        implementation_review = examples["implementation_review"]
+        self.assertIsNone(review_problem(implementation_review, "public"))
+        semantic = self.start_verification(self.sample()["revision"])
+        self.append({**implementation_review, "revision": semantic["revision"],
+                     "implementation": semantic["implementation"]})
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.ready()
+
+    def test_help(self):
+        root = self.run_cli("help", human=True)
+        for term in ("Python 3.10", "PyYAML", "jsonschema"):
+            self.assertIn(term, root)
+        topics = {
+            "init": ("--packs", "--purpose", "失効", "review_policy", "review_limit", "intake_exclude", "核のみ"),
+            "pack": ("screen", "核のみ", "後から追加", "合意してから有効化"),
+            "next": ("review_limit", "review_continue", "implementation_review"),
+            "import": ("intake_exclude", "粒度確認", "specs/markdown/"),
+            "build": ("specs/markdown/items/", "確認ダイジェスト", "未承認のみ"),
+            "request": ("承認対象と影響範囲",),
+            "status": ("仕様リビジョン", "実装の版", "impact_basis", "impact_candidates", "completion_template",
+                       "スキルルート（SKILL.md のあるディレクトリ）からの相対パス", "対象IDが未定"),
+            "validate": ("未リリース", "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
+                         "許可されていないチャンクを除去したPNGを再登録"),
+            "check": ("Implements:", "Verifies:", "対象外"),
+            "record-test": ("test_inputs", "--acceptance"),
+            "semantic": ("SPEC-ID/規則ID", "別の人"),
+            "complete": ("completion_template", "completion_digest"),
+            "withdraw": ("--request-id", "--actor", "--reason", "取り下げ"),
+        }
+        for cmd in ("init", "pack", "import", "status", "next", "validate", "complete", "build", "context", "impact", "help",
+                    "request", "approve", "withdraw", "check", "record-test", "semantic"):
+            help_text = self.run_cli("help", cmd, human=True)
+            self.assertEqual(help_text, self.run_cli(cmd, "--help", human=True))
+            self.assertEqual(help_text, self.run_cli(cmd, "--help")["help"])
+            for term in topics.get(cmd, ()):
+                self.assertIn(term, help_text)
+            if cmd in ("status", "next", "impact", "complete"):
+                self.assertIn("画面が下流の影響候補", help_text)
+                self.assertIn("画像だけの差し替えでも現在の impact_basis で影響を判断し直します", help_text)
+            if cmd in ("request", "approve"):
+                self.assertIn("同じパスで差し替えても再レビュー、再提示、再承認", help_text)
+            if cmd == "init":
+                self.assertLess(len(help_text.splitlines()), 30)
+                for term in ("completion_template", "SPEC-ID/規則ID", "impact_basis", "check --after"):
+                    self.assertNotIn(term, help_text)
+        self.run_cli("context", expected=2)
+        self.run_cli("help", "unknown", expected=2)
+
+    def test_pack_selection_guidance(self):
+        root = Path(__file__).resolve().parents[1] / "skills/tora"
+        interview = (root / "references/interview.md").read_text()
+        for term in ("## パックの選択", "画面", "データベース", "非機能要件の記録", "ジョブ、配備、運用手順",
+                     "提案し、合意してから有効化", "核のみで足りる", "後から追加",
+                     "依存先のパックは自動で有効化", "追加のみで外せない", "核のみで進めることにした"):
+            self.assertIn(term, interview)
+        for path in ("SKILL.md", "references/authoring.md"):
+            self.assertIn("合意してから", (root / path).read_text())
+
+    def test_authoring_guidance_by_material(self):
+        authoring = (SKILL / "references/authoring.md").read_text()
+        for term in ("## 材料別の確認項目", "有効なパック", "関係する材料がある場合だけ",
+                     "関係ない項目は確認不要", "未定の点だけを依頼者に確認",
+                     "SPECの規則（`rules`）", "対象と上流にSPECがない場合は、受入条件となる `proposal`"):
+            self.assertIn(term, authoring)
+        rows = {
+            "ファイル・CLI": ("核のみ", "文字コード", "BOM", "改行", "ファイル更新順序", "終了コード", "空入力"),
+            "画面": ("`screen`", "空状態", "権限"),
+            "データ": ("`data`", "重複", "削除"),
+            "運用": ("`operations`", "失敗時の通知先", "再実行"),
+        }
+        for material, terms in rows.items():
+            row = next(line for line in authoring.splitlines() if line.startswith(f"| {material}（"))
+            for term in terms:
+                self.assertIn(term, row)
+
+    def test_normal_use_review_guidance(self):
+        review = (SKILL / "references/review.md").read_text()
+        self.assertIn("通常利用（`normal`）では", review)
+        self.assertIn("他の必須条件にも影響がない場合の任意の改善", review)
+        self.assertIn("| 確認点 | 必須になる例 | 推奨に留まる例 |", review)
+        for topic, required, recommended in (
+                ("本文のない入力", "本文が必須の追加操作", "本文のない入力を拒否"),
+                ("新規ファイルの権限", "作成者以外の担当者が通常の手順で読めない", "想定どおりに読み書きできる")):
+            row = next(line for line in review.splitlines() if line.startswith(f"| {topic} |"))
+            _, _, mandatory, optional, _ = row.split("|")
+            self.assertIn(required, mandatory)
+            self.assertIn(recommended, optional)
+
+    def test_user_confirmation_guidance(self):
+        root = Path(__file__).resolve().parents[1] / "skills/tora"
+        interview = (root / "references/interview.md").read_text()
+        for term in ("## 題名とドメイン名", "AIが勝手に名前を決めない", "## 変更単位の切り方と対象範囲",
+                     "確認せずに進めない", "## 運用設定", "既定値（2回、除外なし）でよい"):
+            self.assertIn(term, interview)
+        verification = (root / "references/verification.md").read_text()
+        self.assertIn("依頼者（承認者）に示して確認", verification)
+        self.assertIn("自分で受け入れを決めない", verification)
+        review = (root / "references/review.md").read_text()
+        self.assertIn("自分で継続を決めない", review)
+        self.assertIn("確認なしに取り下げない", review)
+
+    def test_unresolved_recorded_when_asked_guidance(self):
+        root = Path(__file__).resolve().parents[1] / "skills/tora"
+        interview = (root / "references/interview.md").read_text()
+        for term in ("未決は、依頼者に質問した時点で記録する", "質問と報告だけで終わらせず",
+                     "変更単位がまだ無い場合は、先に変更単位を作る",
+                     "`question` か `interview` の `unresolved`",
+                     "完了済みの変更単位には追記せず、新しい変更単位を作って記録する"):
+            self.assertIn(term, interview)
+        self.assertIn("未決は質問した時点で変更単位に記録し", (root / "SKILL.md").read_text())
+        workflow = (root / "scripts/tora_lib/workflow.py").read_text()
+        self.assertIn("追加依頼や未決が出たら新しい変更単位を作り、未決を質問した時点で記録する", workflow)
+
+    def test_init_title_and_domains(self):
+        config = self.specs / "tora.yaml"
+        self.run_cli("init", "--title", " 文字数表示 ", "--domain", "COUNT=文字数")
+        data = self.read(config)
+        self.assertEqual(data["title"], "文字数表示")
+        self.assertEqual(data["domains"], {"COUNT": "文字数"})
+        self.run_cli("init", "--title", "")
+        self.assertNotIn("title", self.read(config))
+        self.assertEqual(self.read(config)["domains"], {"COUNT": "文字数"})
+        error = self.run_cli("init", "--domain", "COUNT2=文字数", expected=2)
+        self.assertIn("コード=題名", error["message"])
+        error = self.run_cli("init", "--domain", "count=文字数", expected=2)
+        self.assertIn("コード=題名", error["message"])
+
+    def test_init_and_updates(self):
+        result = self.run_cli("init")
+        self.assertEqual(result["phase"], "聞き取り")
+        self.assertIn("変更提案", result["next_actions"][0])
+        self.assertIn("利用者範囲", result["next_actions"][0])
+        self.assertIn("specs/tora.yaml の review_policy", result["next_actions"][0])
+        self.assertIn("specs/tora.yaml の purpose", result["next_actions"][0])
+        self.assertIn("パックを提案し、合意してから有効化", result["next_actions"][0])
+        self.assertEqual(result["versions"]["format_version"], 4)
+        self.assertEqual(result["versions"]["cli_version"], "3.0.0")
+        for sample in ("sample", "sample-packs", "sample-intake"):
+            config = yaml.safe_load(
+                (ROOT / "examples" / sample / "specs/tora.yaml").read_text())
+            self.assertEqual(config["cli_version"], "3.0.0", sample)
+        self.assertIn("examples/*/specs/.tora/",
+                      (ROOT / ".gitignore").read_text().splitlines())
+        config = self.specs / "tora.yaml"
+        original = self.read(config)
+        template = self.sources / "_templates/REQ.yaml"
+        template.write_text("旧版")
+        self.run_cli("init")
+        self.assertIn("項目ID", template.read_text())
+        for key in ("format_version", "definitions_version", "cli_version"):
+            self.write(config, {**original, key: "旧版"})
+            for command in ("init", "status", "build"):
+                error = self.run_cli(command, expected=2)
+                self.assertIn("対応するスキルに戻して", error["message"])
+                self.assertIsNone(error["phase"])
+        self.write(config, original)
+        other = self.root / "updated"
+        shutil.copytree(SKILL, other)
+        definition = other / "definitions/items.yaml"
+        definition.write_text(definition.read_text().replace("発生源", "出典"))
+        result = self.run_cli("next", expected=2, cli=other / "scripts/tora.py")
+        self.assertIn("definitions_version", result["message"])
+        self.assertFalse((self.specs / "spec.html").exists())
+
+    def test_init_purpose(self):
+        config = self.specs / "tora.yaml"
+        self.run_cli("init", "--purpose", "  入力の長さを確認する。　")
+        self.assertEqual(self.read(config)["purpose"], "入力の長さを確認する。")
+        self.run_cli("init")
+        self.assertEqual(self.read(config)["purpose"], "入力の長さを確認する。")
+        self.run_cli("init", "--purpose", "図書を予約する。")
+        self.assertEqual(self.read(config)["purpose"], "図書を予約する。")
+        self.run_cli("init", "--purpose", "")
+        self.assertNotIn("purpose", self.read(config))
+
+    def test_purpose_requires_string(self):
+        self.run_cli("init")
+        config = self.specs / "tora.yaml"
+        for value in (None, 1, False, [], {}):
+            with self.subTest(value=value):
+                self.write(config, {**self.read(config), "purpose": value})
+                error = self.run_cli("validate", expected=2)
+                self.assertIn("specs/tora.yaml の purpose は文字列", error["message"])
+
+    def test_purpose_revision_and_approval(self):
+        self.sample()
+        original = self.run_cli("init", "--purpose", "")
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        load_changes(project)
+        for change in (None, project.changes["count"]):
+            self.assertNotIn("purpose", snapshot(project, change))
+        config = self.specs / "tora.yaml"
+        for value in ("", " \t\n　"):
+            self.write(config, {**self.read(config), "purpose": value})
+            state = self.run_cli("validate")
+            for key in ("revision", "project_revision"):
+                self.assertEqual(state[key], original[key])
+
+        previous = original
+        for purpose in ("入力の長さを確認する。", "文字数を確認する。", ""):
+            shown = self.request()["record"]
+            self.assertEqual(self.approve(shown)["phase"], "実装")
+            self.run_cli("init", "--purpose", purpose)
+            state = self.run_cli("status")
+            for key in ("revision", "project_revision"):
+                self.assertNotEqual(state[key], previous[key])
+            self.assertEqual(state["phase"], "作成")
+            self.assertIn("失効", state["stop_reasons"][0])
+            previous = state
+        for key in ("revision", "project_revision"):
+            self.assertEqual(state[key], original[key])
+
+    def test_purpose_restores_presentation_and_approval(self):
+        self.sample()
+        self.run_cli("init", "--purpose", "")
+        shown = self.request()["record"]
+        self.run_cli("init", "--purpose", "A*B*C を計算する。")
+        self.approve(shown, expected=1)
+        self.run_cli("init", "--purpose", "")
+        self.assertEqual(self.approve(shown)["phase"], "実装")
+
+        self.run_cli("init", "--purpose", "A*B*C を計算する。")
+        self.assertEqual(self.run_cli("status")["phase"], "作成")
+        self.run_cli("init", "--purpose", "")
+        self.assertEqual(self.run_cli("status")["phase"], "実装")
+
+    def test_request_markdown_escapes_project_purpose(self):
+        self.sample()
+        self.run_cli("init", "--purpose", "A*B*C を計算する。")
+        shown = self.request()["record"]
+        markdown = (self.root / shown["detail"][0]["path"]).read_text()
+        self.assertIn(r"目的: A\*B\*C を計算する。", markdown)
+        self.assertIn(r"| 目的 | A\*B\*C を計算する。 |", markdown)
+
+    def test_control_characters_in_yaml_values_and_keys(self):
+        self.sample()
+        cases = [
+            (self.req, "description", r'description: "本文\0"'),
+            (self.req, "title", r'title: "題名\x1b"'),
+            (self.sources / "glossary.yaml", "terms.0.definition", r'terms: [{term: 文字数, definition: "\x7f"}]'),
+            (self.sources / "params.yaml", "parameters.0.value.例.0", r'parameters: [{value: {例: ["\u0085"]}}]'),
+            (self.sources / "params.yaml", "parameters.0.value", r'parameters: [{value: {"例\u009f": 1}}]'),
+            (self.change, "records.0.agreed.0", r'records: [{agreed: ["\f"]}]'),
+            (self.change, "proposal", r'proposal: "提案\r"'),
+            (self.req, "位置", 'description: "本文\x01"'),
+        ]
+        for path, location, source in cases:
+            with self.subTest(location=location, source=source):
+                original = path.read_bytes()
+                path.write_text(source, encoding="utf-8")
+                result = self.run_cli("validate", expected=1)
+                message = result["errors"][0]["message"]
+                self.assertIn(path.name, message)
+                self.assertIn(location, message)
+                self.assertIn("制御文字", message)
+                self.assertIn("単引用符", message)
+                self.assertIn("二重引用符", message)
+                self.assertIn("U+", message)
+                self.run_cli("build", expected=1)
+                self.assertFalse((self.specs / "spec.html").exists())
+                path.write_bytes(original)
+
+    def test_literal_control_notation_in_build_and_request(self):
+        self.sample()
+        self.write(self.req, {**self.read(self.req), "description": "1行目\n2行目\t文字列"})
+        with self.req.open("a", encoding="utf-8") as stream:
+            stream.write(r"""tags: ['\u0000', "\\u001B"]""" + "\n")
+        self.run_cli("validate")
+        request = self.request()
+        files = request["files"] + [ref["path"] for ref in request["record"]["detail"]]
+        for path in files:
+            content = (self.root / path).read_bytes().decode()
+            self.assertNotRegex(content, r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", path)
+        for path in (f"specs/markdown/items/{REQ}.md", "specs/spec.html",
+                     *(ref["path"] for ref in request["record"]["detail"])):
+            content = (self.root / path).read_text()
+            self.assertIn(r"\u0000", content)
+            self.assertIn(r"\u001B", content)
+
+    def test_spec_output_required_guidance(self):
+        self.sample()
+        path = self.sources / "items" / f"{SPEC}.yaml"
+        item = self.read(path)
+        item["inputs"] = [{"name": "入力", "type": "文字列", "required": True}]
+        item["outputs"] = [{"name": "文字数", "type": "整数"},
+                           {"name": "結果", "type": "文字列", "required": False}]
+        self.write(path, item)
+        output = self.run_cli("validate", expected=1, human=True)
+        for text in (SPEC, "outputs.1", "required", "削除", "name", "type"):
+            self.assertIn(text, output)
+        self.assertNotIn("Additional properties", output)
+        del item["outputs"][1]["required"]
+        self.write(path, item)
+        self.run_cli("validate")
+        self.assertIn("required は省いて", (self.sources / "_templates/SPEC.yaml").read_text())
+        self.assertIn("required は省いて", (SKILL / "references/core.md").read_text())
+
+    def test_sample_build(self):
+        result = self.sample()
+        self.assertEqual(result["phase"], "レビュー")
+        self.assertEqual(self.run_cli("validate")["errors"], [])
+        for command in ("status", "next"):
+            data = self.run_cli(command)
+            self.assertEqual(data["revision"], result["revision"])
+            for path in data["references"]:
+                self.assertTrue((SKILL / path).is_file())
+            self.assertIn("レビュー", self.run_cli(command, human=True))
+        build = self.run_cli("build")
+        for path in build["files"]:
+            content = (self.root / path).read_text()
+            self.assertIn(result["project_revision"], content)
+        index = (self.specs / "spec.md").read_text()
+        for term in ("トレーサビリティ", "繋がり図", "確認ダイジェスト"):
+            self.assertIn(term, index)
+        items = self.specs / "markdown/items"
+        self.assertIn("見送り理由", (items / "DEC-COUNT-001.md").read_text())
+        for term in ("上流", "下流"):
+            self.assertIn(term, (items / f"{SPEC}.md").read_text())
+        self.assertIn(result["revision"], (self.specs / "markdown/_project/changes.md").read_text())
+        html = (self.specs / "spec.html").read_text()
+        self.assertIn('lang="ja"', html)
+        self.assertIn('type="search"', html)
+        self.assertNotIn("<script src", html)
+
+    def test_generated_output_details(self):
+        self.sample()
+        req = self.read(self.req)
+        self.write(self.req, {**req, "open_questions": ["上限はいつ決めるか"]})
+        self.append(
+            {"type": "decision", "topic": "表示の単位", "outcome": "delegated",
+             "actor": "依頼者", "reason": "表示だけ委任"},
+            {"type": "decision", "topic": "後で決めること", "outcome": "resolved",
+             "actor": "依頼者", "reason": "確定"},
+            {"type": "decision", "topic": "後で決めること", "outcome": "deferred",
+             "actor": "依頼者", "reason": "今回の対象外"})
+        build = self.run_cli("build")
+        for path in ("specs/spec.md", "specs/spec.html",
+                     f"specs/markdown/items/{REQ}.md",
+                     "specs/markdown/_project/project.md",
+                     "specs/markdown/_project/digest.md",
+                     "specs/markdown/_project/open-questions.md",
+                     "specs/markdown/_project/changes.md",
+                     "specs/markdown/changes/change-count.md",
+                     "specs/markdown/_project/matrix.md",
+                     "specs/markdown/_project/registry-params.md"):
+            self.assertIn(path, build["files"])
+        index = (self.specs / "spec.md").read_text()
+        self.assertLess(index.index("未決事項　1件"), index.index("プロジェクト概要"))
+        self.assertIn("| 分類 | ページ | 概要 |", index)
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        order = [digest.index(f"## {title}") for title in
+                 ("承認待ち", "未決事項", "承認後に変わった項目", "決まったこと",
+                  "おまかせで決めたこと", "承認対象と影響範囲", "承認するとどうなるか")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(digest.count("Unicodeコードポイントを数える。"), 1)
+        self.assertIn("表示の単位", digest)
+        self.assertNotIn("後で決めること", digest)
+        item = (self.specs / f"markdown/items/{REQ}.md").read_text()
+        self.assertIn("registry-glossary.md#文字数", item)
+        self.assertIn("空文字の結果", item)
+        self.assertIn("registry-params.md#空文字の結果", item)
+        matrix = (self.specs / "markdown/_project/matrix.md").read_text()
+        self.assertIn("未承認のみ", matrix)
+        html = (self.specs / "spec.html").read_text()
+        for term in ('id="q"', 'id="status"', "カード", "リスト",
+                     "localStorage", "line-clamp:2", "<mark>",
+                     "@media (max-width:760px)", "table-compare",
+                     "拡大して見る", "ページ内目次"):
+            self.assertIn(term, html)
+        # 消えた生成ページだけを取り除き、手書きファイルは残す
+        stale = self.specs / "markdown/items/REQ-OLD-001.md"
+        stale.write_text("<!-- TORA build -->\n# 旧項目\n")
+        hand = self.specs / "markdown/items/hand.md"
+        hand.write_text("# 手書き\n")
+        self.run_cli("build")
+        self.assertFalse(stale.exists())
+        self.assertTrue(hand.exists())
+
+    def test_build_rejects_symlinked_output(self):
+        self.sample()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.specs / "markdown").symlink_to(outside, target_is_directory=True)
+        result = self.run_cli("build", expected=2)
+        self.assertIn("シンボリックリンク", result["message"])
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_graph(self):
+        self.sample()
+        result = self.run_cli("impact", "glossary:文字数")
+        self.assertEqual([row["kind"] for row in result["downstream"]], ["直接", "間接", "間接"])
+        self.assertEqual(result["downstream"][-1]["path"], ["glossary:文字数", REQ, SPEC, TEST])
+        context = self.run_cli("context", SPEC)
+        self.assertEqual(len(context["items"]), 7)
+        self.assertEqual(len(context["relations"]), 6)
+        self.assertEqual(context["downstream"][0]["id"], TEST)
+        self.assertIn("params:空文字の結果", context["items"])
+        self.assertEqual(context["proposals"][0]["id"], "count")
+        self.assertIn("間接", self.run_cli("impact", REQ, human=True))
+        self.run_cli("impact", "missing", expected=2)
+
+    def test_errors_and_warnings(self):
+        self.sample()
+        item = self.read(self.req)
+        self.write(self.req, {**item, "open_questions": ["上限はいつ決めるか"]})
+        data = self.run_cli("validate")
+        self.assertEqual(data["warnings"][0]["category"], "judgment")
+        self.assertEqual(data["phase"], "聞き取り")
+        self.assertTrue(data["human_decisions"])
+        self.write(self.req, {**item, "uses_terms": ["未登録"]})
+        self.assertEqual(self.run_cli("validate", expected=1)["errors"][0]["category"], "reference")
+        self.write(self.req, {**item, "priority": "unknown"})
+        self.assertEqual(self.run_cli("build", expected=1)["errors"][0]["category"], "structure")
+        self.assertFalse((self.specs / "spec.html").exists())
+        self.write(self.req, item)
+        self.append({"type": "approval", "actor": "依頼者"})
+        self.assertEqual(self.run_cli("validate", expected=1)["errors"][0]["category"], "approval")
+
+    def test_revision_scope_and_normalization(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [REQ]
+        self.write(self.change, change)
+        original = self.run_cli("status")
+        self.assertEqual(original["impact_candidates"], [SPEC, TEST])
+        req = self.read(self.req)
+        self.write(self.req, req)
+        with self.req.open("a") as stream:
+            stream.write("# コメント\n")
+        self.append({"type": "impact", "actor": "依頼者", "action": "defer", "target": SPEC,
+                     "revision": original["revision"], "basis": original["impact_basis"][SPEC],
+                     "reason": "変更なし"})
+        self.assertEqual(self.run_cli("status")["revision"], original["revision"])
+        params = self.sources / "params.yaml"
+        data = self.read(params)
+        data["parameters"].append({"name": "別の値", "value": 3})
+        self.write(params, data)
+        result = self.run_cli("build")
+        self.assertEqual(result["revision"], original["revision"])
+        self.assertNotEqual(result["project_revision"], original["project_revision"])
+        self.write(self.req, {**req, "upstream": req["upstream"][::-1]})
+        self.assertNotEqual(self.run_cli("status")["revision"], original["revision"])
+        self.write(self.req, req)
+        data["parameters"][0]["value"] = 1
+        self.write(params, data)
+        self.assertNotEqual(self.run_cli("status")["revision"], original["revision"])
+
+    def test_validate_warns_only_for_open_topics(self):
+        revision = self.sample()["revision"]
+        self.append({"type": "interview", "agreed": [], "unresolved": ["対象"]},
+                    {"type": "question", "topic": "単位"},
+                    {"type": "confirmation", "topic": "上限", "owner": "依頼者", "evidence": "回答"},
+                    {"type": "recheck", "topic": "記号"})
+        warnings = self.run_cli("validate")["warnings"]
+        self.assertCountEqual([w["message"] for w in warnings],
+                              [f"判断事項（{topic}）" for topic in ("対象", "単位", "上限", "記号")])
+        self.append(*({"type": "decision", "topic": topic, "actor": "依頼者", "outcome": "resolved", "reason": "確定"}
+                      for topic in ("対象", "単位", "上限")), self.exception(revision, "記号"))
+        self.assertEqual(self.run_cli("validate")["warnings"], [])
+        self.append({"type": "recheck", "topic": "記号"}, {"type": "question", "topic": "単位"})
+        self.assertCountEqual([w["message"] for w in self.run_cli("validate")["warnings"]],
+                              ["判断事項（単位）", "判断事項（記号）"])
+
+    def test_interview_before_target_selection(self):
+        self.sample()
+        original = self.read(self.change)
+        draft = {**original, "targets": {"add": [], "update": [], "delete": []}, "records": []}
+        self.write(self.change, draft)
+        for command in ("status", "next", "validate"):
+            unit = self.run_cli(command)["changes"][0]
+            self.assertEqual(unit["phase"], "聞き取り")
+            self.assertIsNone(unit["revision"])
+            self.assertIn("変更対象のIDが未定です。", unit["stop_reasons"])
+            self.assertIn("変更対象", unit["next_actions"][0])
+            self.assertIn("利用者範囲", unit["next_actions"][0])
+            self.assertIn("specs/tora.yaml の review_policy", unit["next_actions"][0])
+            self.assertEqual(unit["semantic_targets"], [])
+            self.assertNotIn("completion_template", unit)
+        self.write(self.change, {**draft, "targets": original["targets"]})
+        for command in ("status", "next"):
+            output = self.run_cli(command, human=True)
+            self.assertIn("利用者範囲", output)
+            self.assertIn("specs/tora.yaml の review_policy", output)
+        self.write(self.change, draft)
+        self.append({"type": "interview", "agreed": [], "unresolved": ["範囲"]})
+        self.assertEqual(self.run_cli("status")["human_decisions"], ["範囲"])
+        self.append({"type": "decision", "topic": "範囲", "actor": "依頼者", "outcome": "resolved", "reason": "確定"})
+        for command in ("status", "next"):
+            output = self.run_cli(command, human=True)
+            self.assertIn("変更対象のIDが未定", output)
+            self.assertIn("targets", output)
+            self.assertNotIn("承認を求める", output)
+        self.run_cli("build")
+        self.assertIn("対象ID未定", (self.specs / "markdown/_project/changes.md").read_text())
+        self.write(self.change, {**self.read(self.change), "targets": original["targets"]})
+        self.assertEqual(self.run_cli("next")["phase"], "レビュー")
+        self.write(self.change, {**draft, "records": [self.review("a" * 64)]})
+        self.run_cli("validate", expected=1)
+        self.write(self.change, {**draft, "targets": {**draft["targets"], "add": [REQ], "update": [REQ]}})
+        self.run_cli("validate", expected=1)
+
+    def test_implementation_tests_must_reference_test_items(self):
+        revision = self.sample()["revision"]
+        self.start_verification(revision)
+        change = self.read(self.change)
+        impl = next(record for record in change["records"] if record["type"] == "implementation")
+        impl["tests"] = [TEST, "TEST-COUNT-999", REQ]
+        self.write(self.change, change)
+        result = self.run_cli("validate", expected=1)
+        self.assertEqual(len(result["errors"]), 2)
+        for error, key in zip(result["errors"], (REQ, "TEST-COUNT-999")):
+            self.assertEqual(error["category"], "reference")
+            self.assertIn("implementation.tests", error["message"])
+            self.assertIn(key, error["message"])
+        self.assertNotIn("completion_template", result["changes"][0])
+
+    def test_deleted_test_is_only_allowed_in_past_implementation(self):
+        self.sample()
+        replacement = "TEST-COUNT-002"
+        old_path = self.req.with_name(f"{TEST}.yaml")
+        self.write(old_path.with_name(f"{replacement}.yaml"), {**self.read(old_path), "id": replacement})
+        change = self.read(self.change)
+        change["targets"]["add"].remove(TEST)
+        change["targets"]["add"].append(replacement)
+        self.write(self.change, change)
+        first = self.run_cli("status")
+        previous = first["revision"]
+        self.append({"type": "impact", "target": TEST, "actor": "依頼者", "action": "defer",
+                     "reason": "別の変更で削除", "revision": previous, "basis": first["impact_basis"][TEST]})
+        self.start_verification(previous, impact_basis=first["impact_basis"])
+        removal = {**change, "id": "remove", "targets": {"add": [], "update": [], "delete": [TEST]}}
+        self.write(self.change.with_name("remove.yaml"), removal)
+        old_path.unlink()
+        self.write(self.req, {**self.read(self.req), "title": "要件の変更"})
+        revision = self.run_cli("status")["changes"][0]["revision"]
+        self.assertNotEqual(revision, previous)
+        self.append(self.review(revision), *self.approval(revision, "2026-01-02T00:00:00Z"))
+        impl = {"type": "implementation", "revision": revision, "files": ["code.py"], "bindings": self.bindings(),
+                "tests": [replacement], "semantic_targets": [R1, R2]}
+        self.append(self.boundary(revision), impl)
+        unit = self.run_cli("status")["changes"][0]
+        current = {"revision": revision, "implementation": unit["implementation_version"]}
+        outcome = {**current, "actor": "確認者", "result": "pass", "evidence": "結果"}
+        self.append(self.plan(unit),
+                    {**outcome, "type": "test", "target": replacement, "acceptance": "pass",
+                     "input": unit["test_inputs"][replacement]},
+                    {**outcome, "type": "semantic", "target": R1},
+                    {**outcome, "type": "semantic", "target": R2},
+                    self.implementation_review(current))
+        self.assertEqual(self.ready()["tests"], [replacement])
+
+        self.append({**impl, "tests": [replacement, TEST]},
+                    {**outcome, "type": "test", "target": TEST, "acceptance": "pass", "input": "0" * 64})
+        for command in ("validate", "status", "next"):
+            result = self.run_cli(command, expected=1)
+            self.assertEqual(result["errors"][0]["category"], "reference")
+            self.assertIn(f"implementation.tests の参照先 TEST {TEST}", result["errors"][0]["message"])
+            self.assertNotIn("completion_template", result["changes"][0])
+
+    def test_pending_and_decisions(self):
+        revision = self.sample()["revision"]
+        self.append({"type": "question", "topic": "単位"})
+        self.assertEqual(self.run_cli("next")["phase"], "聞き取り")
+        self.append({"type": "decision", "topic": "単位", "outcome": "delegated",
+                     "actor": "依頼者", "reason": "表示の単位だけ委任"},
+                    {"type": "confirmation", "topic": "上限", "owner": "依頼者", "evidence": "回答"},
+                    {"type": "recheck", "topic": "記号"})
+        self.assertEqual(self.run_cli("status")["phase"], "作成")
+        self.append({"type": "decision", "topic": "記号", "outcome": "deferred",
+                     "actor": "依頼者", "reason": "今回の対象外"})
+        exception = {**self.exception(revision, "上限"), "expires": "2000-01-01"}
+        self.append(exception)
+        self.assertIn("期限", self.run_cli("status")["stop_reasons"][0])
+        self.append({**exception, "expires": "2099-01-01"})
+        self.assertEqual(self.run_cli("status")["phase"], "レビュー")
+
+    def test_implementation_paths(self):
+        project = self.root / "project"
+        project.mkdir()
+        link = self.root / "link"
+        link.symlink_to(project, target_is_directory=True)
+        code = project / "code.py"
+        code.write_text("pass\n")
+        self.assertEqual(implementation(link, ["code.py"]), implementation(project, ["code.py"]))
+
+        outside = self.root / "outside.py"
+        outside.touch()
+        (project / "escape.py").symlink_to(outside)
+        for name in (str(code), "../outside.py", "escape.py"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                implementation(link, [name])
+
+    def test_workflow_and_expiration(self):
+        revision = self.sample()["revision"]
+        review = self.review(revision)
+        self.append({**review, "findings": ["期待結果の不足"]})
+        self.assertEqual(self.run_cli("status")["phase"], "作成")
+        self.append(review)
+        self.assertEqual(self.run_cli("status")["phase"], "承認")
+        self.append(*self.approval(revision))
+        result = self.run_cli("status")
+        self.assertEqual(result["revision"], revision)
+        self.assertEqual(result["phase"], "実装")
+        code = self.root / "code.py"
+        code.write_text("# Implements: SPEC-COUNT-001\n")
+        self.append(self.boundary(revision),
+                    {"type": "implementation", "revision": revision, "files": ["code.py"], "tests": [TEST],
+                     "bindings": self.bindings(), "semantic_targets": [R1, R2]})
+        data = self.run_cli("status")
+        self.assertEqual(data["phase"], "検証")
+        current = {"revision": revision, "implementation": data["implementation_version"]}
+        outcome = {**current, "actor": "確認者", "result": "pass", "evidence": "結果"}
+        self.append(self.plan(data["changes"][0]),
+                    {**outcome, "type": "test", "target": TEST, "acceptance": "pass", "input": data["test_inputs"][TEST]},
+                    {**outcome, "type": "semantic", "target": R1},
+                    {**outcome, "type": "semantic", "target": R2},
+                    self.implementation_review(current))
+        self.ready()
+        code.write_text("# Implements: SPEC-COUNT-002\n")
+        data = self.run_cli("status")
+        self.assertEqual(data["phase"], "検証")
+        self.assertNotEqual(data["implementation_version"], current["implementation"])
+        self.assertEqual(data["revision"], revision)
+        self.write(self.req, {**self.read(self.req), "title": "変更"})
+        data = self.run_cli("status")
+        self.assertEqual(data["phase"], "作成")
+        self.assertIn("失効", data["stop_reasons"][0])
+        self.append(self.review(data["revision"]))
+        renewed = self.run_cli("next")
+        self.assertEqual(renewed["phase"], "承認")
+        self.assertIn("再提示", renewed["next_actions"][0])
+        self.append(*self.approval(data["revision"]))
+        self.assertEqual(self.run_cli("status")["phase"], "実装")
+
+    def test_completion_template_is_preview_and_read_only(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        before = self.change.read_bytes()
+        template = self.run_cli("status")["completion_template"]
+        self.assertEqual(template, self.run_cli("next")["changes"][0]["completion_template"])
+        self.assertEqual(template, self.run_cli("validate")["completion_template"])
+        self.assertEqual(template["tests"], [TEST])
+        self.assertEqual(template["semantic_targets"], [R1, R2])
+        self.assertEqual(template["revision"], revision)
+        self.assertEqual(template["implementation"], semantic["implementation"])
+        self.assertEqual(template["implementation_files"], [{
+            "path": "code.py", "hash": hashlib.sha256((self.root / "code.py").read_bytes()).hexdigest()
+        }])
+        self.assertNotIn("completion_digest", template)
+        self.assertEqual(template["exceptions"], [])
+        self.assertEqual(template["pending_confirmations"], [])
+        self.assertEqual(template["unresolved"], [])
+        human = self.run_cli("next", human=True)
+        self.assertEqual(yaml.safe_load(human.split("完了記録の雛形（確認用）\n")[1]), [template])
+        self.assertEqual(before, self.change.read_bytes())
+        self.assertFalse((self.change.parent / ".tora").exists())
+        record = self.complete(at=None)
+        self.assertEqual(self.read(self.change)["records"][-1], record)
+        self.assertEqual(record["implementation_files"], template["implementation_files"])
+        self.complete(expected=1)
+        (self.root / "code.py").write_text("pass\n")
+        self.write(self.req, {**self.read(self.req), "title": "仕様変更", "open_questions": ["新しい未決"]})
+        self.append({"type": "question", "topic": "完了後の質問"}, {**semantic, "target": R1, "result": "error"})
+        unit = self.run_cli("status")
+        self.assertEqual(unit["phase"], "完了")
+        self.assertEqual(unit["revision"], revision)
+        self.assertEqual(unit["implementation_version"], semantic["implementation"])
+        self.assertFalse((self.change.parent / ".tora").exists())
+
+    def test_complete_appends_to_flow_records(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        change = self.read(self.change)
+        records = change.pop("records")
+        prefix = yaml.safe_dump(change, allow_unicode=True)
+        items = yaml.safe_dump(records, allow_unicode=True, default_flow_style=True).rstrip()
+        for ending in ("]", ",]", ", # 末尾コメント\n]", " # コメント内のカンマ,\n]"):
+            with self.subTest(ending=ending):
+                source = prefix + "records: " + items[:-1] + ending + "\n"
+                self.change.write_text(source, encoding="utf-8")
+                completion = self.complete()
+                self.assertEqual(self.read(self.change)["records"], [*records, completion])
+                self.assertTrue(self.change.read_text(encoding="utf-8").startswith(source[:-2]))
+                self.assertEqual(self.run_cli("status")["phase"], "完了")
+
+    def test_completion_rejects_missing_or_inconsistent_evidence(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        completion = self.ready()
+        verified = self.read(self.change)
+        for field, value in (("revision", "0" * 64), ("implementation", "0" * 64),
+                             ("tests", [TEST, "未実行"]), ("semantic_targets", [R1]),
+                             ("unresolved", ["未決"]), ("impact_candidates", [TEST])):
+            with self.subTest(field=field):
+                self.write(self.change, verified)
+                self.append_completion_record({**completion, field: value})
+                self.ready()
+        for field, value in (("actor", " "), ("evidence", ""), ("at", "2026-01-10T12:00:00"),
+                             ("pending_confirmations", [{"what": "確認"}])):
+            with self.subTest(field=field):
+                self.write(self.change, verified)
+                self.append_completion_record({**completion, field: value})
+                error = self.run_cli("validate", expected=1)["errors"][0]
+                self.assertEqual(error["category"], "structure")
+                self.assertIn("不正な完了記録を取り除き、完了条件を確認して complete で追記してください", error["message"])
+                self.assertNotIn("旧形式", error["message"])
+        self.write(self.change, verified)
+        self.append({**semantic, "target": R2, "result": "fail"})
+        self.append_completion_record(completion)
+        self.append({**semantic, "target": R2})
+        self.ready()
+        self.complete()
+        self.assertEqual(self.run_cli("status")["phase"], "完了")
+
+    def test_stale_template_cannot_bypass_current_sources(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        preview = self.ready()
+        verified = self.read(self.change)
+        req = self.read(self.req)
+        test = self.req.with_name(f"{TEST}.yaml")
+        original = self.read(test)
+        child = test.with_name("TEST-COUNT-002.yaml")
+        for case, reason in (("question", "未決事項"), ("impact", "TEST-COUNT-002"),
+                             ("deleted", "検証エラー"), ("verification", "未充足")):
+            with self.subTest(case=case):
+                self.write(self.change, verified)
+                self.write(self.req, req)
+                self.write(test, original)
+                child.unlink(missing_ok=True)
+                if case == "question":
+                    self.write(self.req, {**req, "open_questions": ["追加の質問"]})
+                elif case == "impact":
+                    self.write(child, {**original, "id": child.stem})
+                elif case == "deleted":
+                    test.unlink()
+                else:
+                    self.append({**semantic, "target": R1, "result": "fail"})
+                blocked = self.complete(expected=1)
+                self.assertIn(reason, blocked["stop_reasons"][0])
+                self.append({**preview, "completion_digest": "0" * 64})
+                unit = self.run_cli("status", expected=int(case == "deleted"))
+                self.assertNotEqual(unit["phase"], "完了")
+                self.assertNotIn("completion_template", unit)
+
+    def test_completion_binds_implementation_paths_and_contents(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        preview = self.ready()
+        verified = self.read(self.change)
+        (self.root / "other.py").write_bytes((self.root / "code.py").read_bytes())
+        impl = next(r for r in verified["records"] if r["type"] == "implementation")
+        impl["files"] = ["other.py"]
+        impl["bindings"][0]["path"] = "other.py"
+        next(r for r in verified["records"] if r["type"] == "boundary")["files"] = ["other.py"]
+        self.write(self.change, verified)
+        self.complete(expected=1)
+        self.assertNotEqual(self.run_cli("status")["implementation_version"], preview["implementation"])
+        for files in ([{"path": "other.py", "hash": preview["implementation_files"][0]["hash"]}],
+                      preview["implementation_files"]):
+            with self.subTest(files=files):
+                record = {**preview, "implementation_files": files}
+                record["completion_digest"] = completion_digest("count", verified["records"], record)
+                self.write(self.change, verified)
+                self.append(record)
+                self.assertEqual(self.run_cli("next")["phase"], "検証")
+
+    def test_completion_requires_order_and_approval_time(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        preview = self.ready()
+        change = self.read(self.change)
+        interview, review, shown, approval, boundary, impl, *checks = change["records"]
+        for sequence, phase in (([shown, approval, review, impl], "承認"),
+                                ([review, impl, shown, approval], "実装"),
+                                ([review, approval, shown, impl], "作成")):
+            with self.subTest(phase=phase):
+                records = [interview, *sequence, *checks]
+                record = {**preview, "completion_digest": completion_digest("count", records, preview)}
+                self.write(self.change, {**change, "records": [*records, record]})
+                unit = self.run_cli("status", expected=int(phase == "作成"))
+                self.assertEqual(unit["phase"], phase)
+                self.assertNotIn("completion_template", unit)
+                self.complete(expected=1)
+        self.write(self.change, change)
+        early = "2026-01-01T08:59:59+09:00"
+        blocked = self.complete(at=early, expected=1)
+        self.assertIn("承認日時", blocked["stop_reasons"][0])
+        record = {**preview, "at": early}
+        record["completion_digest"] = completion_digest("count", change["records"], record)
+        self.append(record)
+        self.assertEqual(self.run_cli("status")["phase"], "検証")
+        self.complete(at="2026-01-01T09:00:00+09:00")
+
+    def test_reapproval_preserves_first_approval_priority(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        path, child = self.add_child_test()
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].extend([self.review(extra["revision"]),
+                                 *self.approval(extra["revision"], "2026-01-02T00:00:00Z")])
+        self.write(path, child)
+        self.assertIn("完了待ち（count）", self.run_cli("next")["changes"][1]["stop_reasons"][0])
+        self.write(self.req, {**self.read(self.req), "title": "再承認"})
+        parent, extra = self.run_cli("status")["changes"]
+        self.assertEqual(parent["phase"], "作成")
+        child["records"].extend([self.review(extra["revision"]),
+                                 *self.approval(extra["revision"], "2026-01-03T00:00:00Z")])
+        self.write(path, child)
+        self.append(*({"type": "impact", "target": key, "revision": parent["revision"],
+                       "basis": basis, "actor": "依頼者",
+                       "action": "defer", "reason": "別の変更で扱う"} for key, basis in parent["impact_basis"].items()),
+                    self.review(parent["revision"], parent["impact_basis"]),
+                    *self.approval(parent["revision"], "2026-01-04T00:00:00Z"))
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertEqual((parent["phase"], extra["phase"]), ("実装", "承認"))
+        self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+        before = path.read_bytes()
+        blocked = self.complete("extra", expected=1)
+        self.assertIn("完了待ち（count）", blocked["stop_reasons"][0])
+        self.assertEqual(before, path.read_bytes())
+
+    def test_waiting_approval_reserves_its_entire_scope(self):
+        self.sample()
+        base = self.read(self.change)
+        self.change.unlink()
+        policy = self.req.with_name("POL-COUNT-001.yaml")
+        extra = "POL-COUNT-002"
+        self.write(policy.with_name(f"{extra}.yaml"), {**self.read(policy), "id": extra})
+        for day, (ident, targets) in enumerate((("first", [TEST]), ("middle", [TEST, extra]),
+                                                ("last", [extra])), 1):
+            self.change = self.change.with_name(f"{ident}.yaml")
+            self.write(self.change, {**base, "id": ident, "targets": {**base["targets"], "add": targets}})
+            unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == ident)
+            self.append(self.review(unit["revision"]), *self.approval(unit["revision"], at=f"2026-01-0{day}T00:00:00Z", ident=ident))
+        for phase in ("承認", "聞き取り"):
+            units = {u["id"]: u for u in self.run_cli("next")["changes"]}
+            self.assertEqual(units["first"]["phase"], "実装")
+            self.assertEqual(units["middle"]["phase"], phase)
+            self.assertEqual(units["last"]["phase"], "承認")
+            self.assertIn("完了待ち（middle）", units["last"]["stop_reasons"][0])
+            if phase == "承認":
+                self.assertIn("完了待ち（first）", units["middle"]["stop_reasons"][0])
+                self.change = self.change.with_name("middle.yaml")
+                self.append({"type": "question", "topic": "追加の確認"})
+
+    def test_semantic_requires_independent_actor_in_live_and_frozen_verification(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        preview = self.ready()
+        self.append({**semantic, "target": R2, "actor": "作成者"})
+        self.append_completion_record(preview)
+        for result in (self.run_cli("status"), self.complete(expected=1)):
+            self.assertEqual(result["phase"], "検証")
+            self.assertIn(R2, result["stop_reasons"][0])
+            self.assertIn("別の判定者", result["stop_reasons"][0])
+            self.assertNotIn("completion_template", result)
+        self.append({**semantic, "target": R2})
+        self.complete()
+
+    def test_semantic_coverage_and_exceptions(self):
+        change = self.sample()
+        self.assertEqual(change["semantic_targets"], [R1, R2])
+        for command in ("status", "next"):
+            output = self.run_cli(command, human=True)
+            self.assertIn("意味的チェックの受入条件 2件", output)
+            self.assertNotIn(R1, output)
+            self.assertNotIn(R2, output)
+            self.assertEqual(self.run_cli(command)["changes"][0]["semantic_targets"], [R1, R2])
+        revision = change["revision"]
+        semantic = self.start_verification(revision)
+        for command in ("status", "next"):
+            output = self.run_cli(command, human=True)
+            self.assertIn("意味的チェックの受入条件 2件", output)
+            self.assertIn(R1, output)
+            self.assertIn(R2, output)
+        waiver = {**self.exception(revision, R2), "implementation": semantic["implementation"]}
+        self.append({**semantic, "target": R1}, {**semantic, "target": "空文字"}, waiver)
+        result = self.run_cli("status")
+        self.assertEqual(result["phase"], "検証")
+        self.assertIn(R2, result["stop_reasons"][0])
+        for outcome in ("partial", "fail", "unknown"):
+            with self.subTest(outcome=outcome):
+                self.append({**semantic, "target": R2, "result": outcome})
+                self.ready()
+        for invalid in ({"expires": "2000-01-01"}, {"revision": "0" * 64}):
+            self.append({**waiver, **invalid})
+            self.assertEqual(self.run_cli("status")["phase"], "検証")
+        self.append(waiver, {**semantic, "target": R2, "result": "error"})
+        self.assertEqual(self.run_cli("status")["phase"], "検証")
+        self.append({**semantic, "target": R2}, {**semantic, "target": R1, "result": "fail"})
+        self.assertEqual(self.run_cli("status")["phase"], "検証")
+
+    def test_semantic_exception_after_code_change(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        waiver = self.exception(revision, R2)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2, "result": "fail"}, waiver)
+        self.assertEqual(self.run_cli("status")["phase"], "検証")
+        self.append({**waiver, "implementation": semantic["implementation"]})
+        self.ready()
+
+        (self.root / "code.py").write_text("# Implements: SPEC-COUNT-001\npass\n")
+        new = self.record_verification(revision)
+        self.assertNotEqual(new["implementation"], semantic["implementation"])
+        self.append({**new, "target": R1}, {**new, "target": R2, "result": "partial"})
+        result = self.run_cli("status")
+        self.assertEqual(result["phase"], "検証")
+        self.assertIn(R2, result["stop_reasons"][0])
+        self.append({**waiver, "implementation": new["implementation"]})
+        self.ready()
+
+    def test_semantic_scope_and_fallback(self):
+        self.sample()
+        data = self.read(self.change)
+        data["targets"]["add"] = [TEST]
+        self.write(self.change, data)
+        with_spec = self.run_cli("status")
+        self.assertEqual(with_spec["semantic_targets"], [R1, R2])
+        self.write(self.change, {**data, "proposal": "提案の変更"})
+        self.assertEqual(self.run_cli("status")["revision"], with_spec["revision"])
+        data["targets"]["add"] = ["POL-COUNT-001"]
+        self.write(self.change, data)
+        result = self.run_cli("status")
+        self.assertEqual(result["semantic_targets"], ["count"])
+        self.defer_impacts(result)
+        semantic = self.start_verification(result["revision"], result["semantic_targets"], impact_basis=result["impact_basis"])
+        self.append({**semantic, "target": R1})
+        self.assertEqual(self.run_cli("status")["phase"], "検証")
+        self.append({**semantic, "target": "count"})
+        self.complete()
+
+    def test_proposal_change_requires_new_approval_and_semantic_pass_without_spec(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = ["POL-COUNT-001"]
+        self.write(self.change, change)
+        original = self.run_cli("status")
+        self.defer_impacts(original)
+        passed = self.start_verification(original["revision"], ["count"], impact_basis=original["impact_basis"])
+        self.append({**passed, "target": "count"})
+        self.ready()
+        inputs = self.run_cli("status")["test_inputs"]
+
+        proposal = "空文字の入力を拒否する。"
+        self.write(self.change, {**self.read(self.change), "proposal": proposal})
+        changed = self.run_cli("status")
+        self.assertNotEqual(changed["revision"], original["revision"])
+        self.defer_impacts(changed)
+        self.assertIn("再レビュー", self.run_cli("status")["stop_reasons"][0])
+        self.run_cli("request", "count", expected=1)
+        self.complete(expected=1)
+
+        request = self.request()
+        shown = request["record"]
+        self.assertEqual(request["delta"]["proposal"], proposal)
+        for ref in [shown["digest"], *shown["detail"]]:
+            self.assertIn(proposal, (self.root / ref["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(self.run_cli("status")["phase"], "承認")
+        self.complete(at=None, expected=1)
+        self.approve(shown)
+        revision = changed["revision"]
+        self.append(self.boundary(revision),
+                    {"type": "implementation", "revision": revision, "files": ["code.py"], "tests": [TEST],
+                     "bindings": self.bindings("POL-COUNT-001"), "semantic_targets": ["count"]})
+        renewed = self.record_verification(revision)
+        self.assertEqual(renewed["implementation"], passed["implementation"])
+        self.assertEqual(self.run_cli("status")["test_inputs"], inputs)
+        material = self.run_cli("semantic", "count")["material"]
+        self.assertEqual(material["conditions"], {"count": {"proposal": proposal}})
+        self.assertIn("count の意味的チェック", self.complete(at=None, expected=1)["stop_reasons"][0])
+        self.append({**renewed, "target": "count"})
+        self.complete(at=None)
+        self.write(self.change, {**self.read(self.change), "proposal": "完了後の変更"})
+        self.run_cli("build")
+        for path in [self.specs / "spec.html", *self.specs.glob("markdown/changes/*.md")]:
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("受入条件（変更提案）", content)
+            self.assertIn(proposal, content)
+            self.assertNotIn("完了後の変更", content)
+
+    def test_duplicate_rule_ids(self):
+        self.sample()
+        path = self.req.with_name(f"{SPEC}.yaml")
+        item = self.read(path)
+        item["rules"][1]["id"] = item["rules"][0]["id"]
+        self.write(path, item)
+        result = self.run_cli("validate", expected=1)
+        self.assertEqual(result["phase"], "作成")
+        self.assertIn("規則ID", result["errors"][0]["message"])
+
+    def test_exception_keeps_questions_open(self):
+        revision = self.sample()["revision"]
+        self.append({"type": "interview", "agreed": [], "unresolved": ["対象"]},
+                    {"type": "question", "topic": "単位"},
+                    self.exception(revision, "対象"), self.exception(revision, "単位"))
+        result = self.run_cli("status")
+        self.assertEqual(result["phase"], "聞き取り")
+        self.assertCountEqual(result["human_decisions"], ["対象", "単位"])
+        self.append(*({"type": "decision", "topic": topic, "actor": "依頼者",
+                       "outcome": "resolved", "reason": "確定"} for topic in ("対象", "単位")),
+                    {"type": "recheck", "topic": "上限"})
+        self.assertEqual(self.run_cli("status")["phase"], "作成")
+        self.append(self.exception(revision, "上限"))
+        self.assertEqual(self.run_cli("status")["phase"], "レビュー")
+        self.append({"type": "recheck", "topic": "上限"})
+        self.assertEqual(self.run_cli("status")["phase"], "作成")
+
+    def test_impact_basis(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [REQ]
+        self.write(self.change, change)
+        result = self.run_cli("status")
+        self.assertEqual(result["impact_basis"], self.run_cli("next")["impact_basis"])
+        self.assertIn(result["impact_basis"][SPEC], self.run_cli("next", human=True))
+        for command in ("status", "next"):
+            output = self.run_cli(command, human=True)
+            for key in (SPEC, TEST):
+                self.assertIn(f"影響候補 {key}", output)
+            self.assertIn("次の行動 停止理由にある確認・判断", output)
+        decisions = [{"type": "impact", "actor": "依頼者", "target": key, "action": "defer",
+                      "revision": result["revision"], "reason": "変更なし", "basis": basis} for key, basis in result["impact_basis"].items()]
+        self.append(*decisions)
+        self.assertEqual(self.run_cli("status")["phase"], "レビュー")
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        self.write(spec, {**self.read(spec), "title": "候補の変更"})
+        changed = self.run_cli("status")
+        self.assertEqual(changed["revision"], result["revision"])
+        self.assertEqual(changed["phase"], "作成")
+        self.assertIn("要再確認", changed["stop_reasons"][0])
+        self.assertEqual(changed["impact_basis"][TEST], result["impact_basis"][TEST])
+        self.append({**decisions[0], "basis": changed["impact_basis"][SPEC]})
+        self.assertEqual(self.run_cli("status")["phase"], "レビュー")
+        self.write(self.req, {**self.read(self.req), "title": "対象の変更"})
+        changed = self.run_cli("status")
+        self.assertEqual(changed["phase"], "作成")
+        self.assertEqual(len(changed["stop_reasons"]), 2)
+        self.assertTrue(all("要再確認" in reason for reason in changed["stop_reasons"]))
+
+    def test_review_does_not_waive_existing_impact_decisions(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [REQ]
+        self.write(self.change, change)
+        unit = self.run_cli("status")
+        review = self.review(unit["revision"], unit["impact_basis"])
+        self.append(review, *self.approval(unit["revision"]))
+        blocked = self.run_cli("next")
+        self.assertEqual(blocked["phase"], "作成")
+        for key in (SPEC, TEST):
+            self.assertTrue(any(key in reason for reason in blocked["human_decisions"]))
+        self.req.with_name(f"{TEST}.yaml").unlink()
+        blocked = self.run_cli("status")
+        self.assertIn(TEST, blocked["impact_candidates"])
+        self.assertTrue(any(TEST in reason for reason in blocked["human_decisions"]))
+        decisions = {key: {"type": "impact", "target": key, "basis": basis, "actor": "依頼者",
+                           "revision": unit["revision"], "action": "defer", "reason": "影響なし"}
+                     for key, basis in unit["impact_basis"].items()}
+        self.append(*decisions.values())
+        self.assertEqual(self.run_cli("status")["phase"], "作成")
+        self.append({**decisions[TEST], "basis": blocked["impact_basis"][TEST]})
+        self.assertEqual(self.run_cli("status")["phase"], "実装")
+
+    def test_removed_impact_basis_through_completion(self):
+        completion = self.check_removed_impact(after_review=False)
+        change = self.read(self.change)
+        incomplete = {**completion, "impact_candidates": [], "impact_basis": {}}
+        self.assertIn("影響候補", completion_problem(change["records"][:-1], incomplete, change))
+
+    def test_removed_impact_decided_after_review(self):
+        self.check_removed_impact(after_review=True)
+
+    def test_legacy_impact_rejected_even_after_child_deletion(self):
+        self.sample()
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        child = "TEST-COUNT-002"
+        path = self.req.with_name(f"{child}.yaml")
+        self.write(path, {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": child})
+        unit = self.run_cli("status")
+        self.assertEqual(unit["revision"], revision)
+        decision = {"type": "impact", "target": child, "actor": "依頼者", "action": "defer",
+                    "reason": "影響なし", "revision": revision, "basis": unit["impact_basis"][child]}
+        verified = self.read(self.change)
+        for missing in (("revision",), ("basis",), ("revision", "basis")):
+            with self.subTest(missing=missing):
+                self.write(self.change, verified)
+                self.append({key: value for key, value in decision.items() if key not in missing})
+                error = self.run_cli("validate", expected=1)["errors"][0]
+                self.assertEqual(error["category"], "structure")
+                self.assertIn(missing[0], error["message"])
+                self.assertIn("現行形式", error["message"])
+        self.write(self.change, verified)
+        self.append({key: value for key, value in decision.items() if key != "revision"})
+        path.unlink()
+        for result in (self.run_cli("status", expected=1), self.run_cli("next", expected=1),
+                       self.complete(expected=1)):
+            self.assertIn("revision", result["errors"][0]["message"])
+            self.assertNotIn("completion_template", result["changes"][0])
+
+    def test_legacy_impact_decisions_rejected_inside_completion(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [SPEC]
+        self.write(self.change, change)
+        unit = self.run_cli("status")
+        decision = {"type": "impact", "target": TEST, "actor": "依頼者", "action": "defer",
+                    "reason": "影響なし", "revision": unit["revision"], "basis": unit["impact_basis"][TEST]}
+        self.append(decision)
+        semantic = self.start_verification(unit["revision"], impact_basis=unit["impact_basis"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        completion = self.ready()
+        change = self.read(self.change)
+        for field in ("basis", "revision"):
+            with self.subTest(field=field):
+                self.write(self.change, change)
+                incomplete = decision.copy()
+                del incomplete[field]
+                self.append_completion_record({**completion, "impact_decisions": {TEST: incomplete}})
+                error = self.run_cli("validate", expected=1)["errors"][0]
+                self.assertIn(f"impact_decisions.{TEST}", error["message"])
+                self.assertIn(field, error["message"])
+                self.assertIn("complete", error["message"])
+
+    def check_removed_impact(self, *, after_review):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [SPEC, TEST]
+        self.write(self.change, change)
+        child = "TEST-COUNT-002"
+        path = self.req.with_name(f"{child}.yaml")
+        item = {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": child}
+        if after_review:
+            revision = self.run_cli("status")["revision"]
+            semantic = self.start_verification(revision)
+            self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+            self.ready()
+        self.write(path, item)
+        unit = self.run_cli("status")
+        decision = {"type": "impact", "target": child, "revision": unit["revision"],
+                    "basis": unit["impact_basis"][child],
+                    "actor": "依頼者", "action": "defer", "reason": "影響なし"}
+        if after_review:
+            self.assertEqual(unit["revision"], revision)
+        self.append(decision)
+        if after_review:
+            self.append(self.plan(self.run_cli("status")["changes"][0]))
+        if not after_review:
+            semantic = self.start_verification(unit["revision"], impact_basis=unit["impact_basis"])
+            self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.ready()
+        self.write(path, {**item, "upstream": [{"relation": "verifies", "id": REQ}]})
+        for state in ("リンク解除", "削除"):
+            if state == "削除":
+                path.unlink()
+            blocked = self.run_cli("status")
+            self.assertEqual(blocked["phase"], "作成")
+            self.assertEqual(blocked["revision"], unit["revision"])
+            self.assertIn(child, blocked["impact_candidates"])
+            basis = blocked["impact_basis"][child]
+            self.assertNotEqual(basis, decision["basis"])
+            self.assertEqual(blocked["impact_removed"][child], state)
+            self.assertIn(state, blocked["stop_reasons"][0])
+            next_unit = self.run_cli("next")["changes"][0]
+            self.assertEqual(next_unit["impact_basis"][child], basis)
+            self.assertEqual(next_unit["impact_removed"][child], state)
+            for command in ("status", "next"):
+                self.assertIn(basis, self.run_cli(command, human=True))
+            self.complete(expected=1)
+            decision = {**decision, "basis": basis}
+            self.append(decision)
+            self.append(self.plan(self.run_cli("status")["changes"][0]))
+            self.assertEqual(self.ready()["impact_basis"][child], basis)
+        completion = self.complete()
+        self.assertEqual(completion["impact_basis"][child], basis)
+        self.assertEqual(completion["impact_decisions"][child], decision)
+        completed = self.run_cli("status")["changes"][0]
+        self.assertEqual(completed["phase"], "完了")
+        self.assertEqual(completed["impact_decisions"][child], decision)
+        return completion
+
+    def test_include_through_completion(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [SPEC]
+        self.write(self.change, change)
+        unit = self.run_cli("status")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        decision = {"type": "impact", "target": TEST, "actor": "依頼者", "action": "include",
+                    "revision": unit["revision"], "basis": unit["impact_basis"][TEST], "reason": "対象に追加"}
+        self.append(decision)
+        self.assertIn("変更対象に加えて", self.run_cli("status")["stop_reasons"][0])
+        change = self.read(self.change)
+        change["targets"]["add"].append(TEST)
+        self.write(self.change, change)
+        revision = self.run_cli("status")["revision"]
+        self.assertNotEqual(revision, unit["revision"])
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        preview = self.ready()
+        self.assertEqual(preview["impact_candidates"], [])
+        self.assertEqual(preview["impact_decisions"], {TEST: decision})
+        self.complete()
+        completed = self.run_cli("status")["changes"][0]
+        self.assertEqual(completed["phase"], "完了")
+        self.assertEqual(completed["impact_decisions"], {TEST: decision})
+
+    def test_legacy_records_rejected_even_in_completed_history(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        change = self.read(self.change)
+        for kind, fields in (("review", ("impact_candidates", "impact_basis")),
+                             ("implementation", ("semantic_targets", "bindings")),
+                             ("test_plan", ("version", "inputs")), ("test", ("input",)),
+                             ("completion", ("test_plan_version",)),
+                             ("completion", ("implementation_files", "implementation_bindings",
+                                             "completion_digest", "revision"))):
+            for field in fields:
+                with self.subTest(kind=kind, field=field):
+                    records = [record.copy() for record in change["records"]]
+                    record = next(r for r in records if r["type"] == kind)
+                    del record[field]
+                    self.write(self.change, {**change, "records": records})
+                    error = self.run_cli("validate", expected=1)["errors"][0]
+                    self.assertEqual(error["category"], "structure")
+                    self.assertIn(field, error["message"])
+                    if kind == "completion":
+                        self.assertIn("不正な完了記録を取り除き、完了条件を確認して complete で追記してください", error["message"])
+                        self.assertNotIn("旧形式", error["message"])
+                    else:
+                        self.assertIn("現行形式", error["message"])
+
+    def test_review_rejects_inconsistent_candidate_snapshot(self):
+        revision = self.sample()["revision"]
+        self.append({**self.review(revision), "impact_candidates": [TEST]})
+        error = self.run_cli("validate", expected=1)["errors"][0]
+        self.assertIn("影響候補", error["message"])
+
+    def test_changed_impact_after_review(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [REQ]
+        self.write(self.change, change)
+        result = self.run_cli("status")
+        decisions = {key: {"type": "impact", "actor": "依頼者", "target": key, "action": "defer",
+                           "revision": result["revision"], "reason": "影響なし", "basis": basis}
+                     for key, basis in result["impact_basis"].items()}
+        self.append(*decisions.values(), self.review(result["revision"], result["impact_basis"]))
+        self.assertEqual(self.run_cli("next")["phase"], "承認")
+        test = self.req.with_name(f"{TEST}.yaml")
+        child = "TEST-COUNT-002"
+        self.write(test.with_name(f"{child}.yaml"), {**self.read(test), "id": child})
+        self.assertEqual(self.run_cli("next")["phase"], "承認")
+
+        self.write(test, {**self.read(test), "title": "既存のテストを変更"})
+        changed = self.run_cli("next")
+        self.assertEqual(changed["revision"], result["revision"])
+        self.assertNotEqual(changed["impact_basis"][TEST], decisions[TEST]["basis"])
+        self.assertEqual(changed["phase"], "作成")
+        self.assertEqual(len(changed["stop_reasons"]), 1)
+        self.assertIn(TEST, changed["stop_reasons"][0])
+        self.assertIn("要再確認", changed["stop_reasons"][0])
+        self.append({**decisions[TEST], "basis": changed["impact_basis"][TEST]})
+        self.assertEqual(self.run_cli("next")["phase"], "承認")
+
+    def test_deleted_target_history(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        change = self.read(self.change)
+        draft = {**change, "id": "draft", "targets": {"add": [], "update": [TEST], "delete": []},
+                 "records": change["records"][:1]}
+        self.write(self.change.with_name("draft.yaml"), draft)
+        self.req.with_name(f"{TEST}.yaml").unlink()
+        self.run_cli("build", expected=1)
+        deletion = {**draft, "id": "remove", "targets": {"add": [], "update": [], "delete": [TEST]}}
+        self.write(self.change.with_name("remove.yaml"), deletion)
+        result = self.run_cli("build")
+        units = {unit["id"]: unit for unit in result["changes"]}
+        self.assertEqual(units["count"]["phase"], "作成")
+        self.assertIn(TEST, units["count"]["stop_reasons"][0])
+        self.assertIn("完了記録", units["count"]["stop_reasons"][0])
+        self.assertEqual(units["draft"]["phase"], "作成")
+        self.assertIn(TEST, units["draft"]["stop_reasons"][0])
+        self.assertEqual(units["remove"]["phase"], "レビュー")
+        self.assertFalse((self.specs / f"markdown/items/{TEST}.md").exists())
+        for path in ("spec.html", "markdown/_project/changes.md"):
+            content = (self.specs / path).read_text()
+            self.assertIn(TEST, content)
+            self.assertIn("対象削除のため未確定", content)
+
+    def test_completed_history_after_deletion(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2, "result": "partial"},
+                    {**self.exception(revision, R2), "implementation": semantic["implementation"]})
+        self.complete()
+        change = self.read(self.change)
+        removal = {**change, "id": "remove", "targets": {"add": [], "update": [], "delete": [TEST, SPEC]},
+                   "records": change["records"][:1]}
+        self.write(self.change.with_name("remove.yaml"), removal)
+        for key in (TEST, SPEC):
+            self.req.with_name(f"{key}.yaml").unlink()
+        (self.root / "code.py").unlink()
+        result = self.run_cli("build")
+        old, deletion = result["changes"]
+        self.assertEqual(old["phase"], "完了")
+        self.assertEqual(old["revision"], revision)
+        self.assertEqual(old["semantic_targets"], [R1, R2])
+        self.assertEqual(deletion["phase"], "レビュー")
+        for kind in ("review", "implementation", "test", "semantic", "implementation_review", "exception"):
+            with self.subTest(missing=kind):
+                records = [r for r in change["records"] if r["type"] != kind]
+                self.write(self.change, {**change, "records": records})
+                self.assertEqual(self.run_cli("status")["changes"][0]["phase"], "作成")
+
+    def test_completed_history_after_update(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        change = self.read(self.change)
+        update = {**change, "id": "update", "targets": {"add": [], "update": [SPEC], "delete": []},
+                  "records": change["records"][:1]}
+        self.write(self.change.with_name("update.yaml"), update)
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        item = self.read(spec)
+        item["rules"].append({**item["rules"][0], "id": "R3"})
+        self.write(spec, item)
+        (self.root / "code.py").write_text("pass\n")
+        old, new = self.run_cli("next")["changes"]
+        self.assertEqual(old["phase"], "完了")
+        self.assertEqual(old["revision"], revision)
+        self.assertEqual(old["semantic_targets"], [R1, R2])
+        self.assertIn(f"{SPEC}/R3", new["semantic_targets"])
+        self.assertIn(TEST, new["impact_basis"])
+
+    def test_successor_approval_clears_changed_until_unapproved_edit(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        base = self.run_cli("build")["project_revision"]
+        change = self.read(self.change)
+        self.change = self.change.with_name("update.yaml")
+        self.write(self.change, {**change, "id": "update", "kind": "change", "base_revision": base,
+                                 "targets": {"add": [], "update": [TEST], "delete": []},
+                                 "records": change["records"][:1]})
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "title": "後続で承認するテスト"})
+        unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == "update")
+        semantic = self.start_verification(unit["revision"], at="2026-01-02T00:00:00Z")
+
+        def assert_current_approved():
+            self.run_cli("build")
+            digest = (self.specs / "markdown/_project/digest.md").read_text()
+            self.assertIn("承認後に変わった項目 0件", digest)
+            matrix = (self.specs / "markdown/_project/matrix.md").read_text()
+            self.assertIn("承認済みあり", matrix)
+            self.assertNotIn("未承認のみ", matrix)
+            item = (self.specs / f"markdown/items/{TEST}.md").read_text()
+            self.assertNotIn("承認後に変更", item)
+
+        # 完了→後続承認、完了→後続完了のどちらでも「承認後に変わった項目」に残らない。
+        assert_current_approved()
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        assert_current_approved()
+        # 完了後の未承認編集への警告は残る。
+        self.write(test, {**self.read(test), "title": "未承認の編集"})
+        self.run_cli("build")
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        self.assertIn("承認後に変わった項目 1件", digest)
+        self.assertIn(TEST, digest)
+        matrix = (self.specs / "markdown/_project/matrix.md").read_text()
+        self.assertIn("未承認のみ", matrix)
+        item = (self.specs / f"markdown/items/{TEST}.md").read_text()
+        self.assertIn("承認後に変更", item)
+
+    def test_pending_history_blocks_update(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        completion = self.ready()
+        verified = self.read(self.change)
+        path = self.change.with_name("update.yaml")
+        update = {**verified, "id": "update", "kind": "change", "base_revision": revision,
+                  "targets": {"add": [], "update": [TEST], "delete": []}, "records": verified["records"][:1]}
+        test = self.req.with_name(f"{TEST}.yaml")
+        original = self.read(test)
+        for kind, phase in (("question", "聞き取り"), ("confirmation", "作成"), ("recheck", "作成")):
+            with self.subTest(kind=kind):
+                self.write(self.change, verified)
+                self.write(test, original)
+                path.unlink(missing_ok=True)
+                pending = {"type": kind, "topic": "境界値"}
+                if kind == "confirmation":
+                    pending.update(owner="依頼者", evidence="回答")
+                self.append(pending)
+                self.append_completion_record(completion)
+                self.assertEqual(self.run_cli("status")["phase"], phase)
+                self.write(path, update)
+                self.write(test, {**original, "title": "境界値の確認"})
+                new = self.run_cli("status")["changes"][1]
+                self.write(path, {**update, "records": update["records"] + [self.review(new["revision"])]})
+                parent, successor = self.run_cli("next")["changes"]
+                self.assertEqual(parent["phase"], phase)
+                self.assertNotEqual(parent["revision"], revision)
+                self.assertIn("境界値", parent["human_decisions"][0])
+                self.assertIn("完了待ち（count）", successor["stop_reasons"][0])
+                self.assertIn("完了を待ち", successor["next_actions"][0])
+                self.write(self.change, verified)
+                self.write(test, original)
+                self.complete()
+                self.append(pending)
+                self.write(test, {**original, "title": "境界値の確認"})
+                parent, successor = self.run_cli("next")["changes"]
+                self.assertEqual(parent["phase"], "完了")
+                self.assertEqual(parent["revision"], revision)
+                self.assertIn("提示", successor["next_actions"][0])
+
+    def test_latest_of_two_updates_checks_current_state(self):
+        self.sample()
+        base = self.run_cli("build")["revision"]
+        change = self.read(self.change)
+        self.change.unlink()
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        for ident, day in (("z-first", 1), ("a-second", 2)):
+            self.change = self.change.with_name(f"{ident}.yaml")
+            self.write(self.change, {**change, "id": ident, "kind": "change", "base_revision": base,
+                                     "targets": {"add": [], "update": [SPEC], "delete": []}})
+            self.write(spec, {**self.read(spec), "title": ident})
+            unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == ident)
+            base = unit["revision"]
+            self.append({"type": "impact", "target": TEST, "revision": base, "basis": unit["impact_basis"][TEST],
+                         "actor": "依頼者", "action": "defer", "reason": "影響なし"})
+            semantic = self.start_verification(base, at=f"2026-01-0{day}T00:00:00Z", impact_basis=unit["impact_basis"])
+            self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+            if day == 1:
+                self.complete()
+
+        def current():
+            units = {u["id"]: u for u in self.run_cli("next")["changes"]}
+            self.assertEqual(units["z-first"]["phase"], "完了")
+            return units["a-second"]
+
+        self.assertIn("completion_template", current())
+        verified = self.read(self.change)
+        (self.root / "code.py").write_text("pass\n")
+        latest = current()
+        self.assertEqual(latest["phase"], "検証")
+        self.assertNotEqual(latest["implementation_version"], semantic["implementation"])
+        self.append({"type": "question", "topic": "追加の仕様"})
+        self.assertEqual(current()["phase"], "聞き取り")
+        self.append({"type": "decision", "topic": "追加の仕様", "actor": "依頼者",
+                     "outcome": "resolved", "reason": "確定"},
+                    {"type": "confirmation", "topic": "動作確認", "owner": "依頼者", "evidence": "結果"})
+        self.assertIn("動作確認", current()["stop_reasons"][0])
+        self.write(self.change, verified)
+        self.complete(expected=1)
+        (self.root / "code.py").write_text("# Implements: SPEC-COUNT-001\n")
+        self.complete()
+        self.assertEqual(current()["phase"], "完了")
+
+    def test_completed_history_after_dependency_update(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [TEST]
+        self.write(self.change, change)
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        update = {**change, "id": "update", "targets": {"add": [], "update": [REQ], "delete": []}}
+        self.write(self.change.with_name("update.yaml"), update)
+        self.write(self.req, {**self.read(self.req), "title": "要件の変更"})
+        old = self.run_cli("status")["changes"][0]
+        self.assertEqual(old["phase"], "完了")
+        self.assertEqual(old["revision"], revision)
+
+    def add_child_test(self, ident="extra"):
+        child_id = "TEST-COUNT-002"
+        test = self.read(self.req.with_name(f"{TEST}.yaml"))
+        self.write(self.req.with_name(f"{child_id}.yaml"), {**test, "id": child_id})
+        change = self.read(self.change)
+        child = {**change, "id": ident, "targets": {"add": [child_id], "update": [], "delete": []},
+                 "records": change["records"][:1]}
+        path = self.change.with_name(f"{ident}.yaml")
+        self.write(path, child)
+        return path, child
+
+    def test_include_after_approval_hands_off_to_child(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        path, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        next_unit, parent = self.run_cli("status")["changes"]
+        decision = {"type": "impact", "target": target, "revision": revision,
+                    "basis": parent["impact_basis"][target], "action": "include",
+                    "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "child"}
+        self.append(decision, self.plan(parent))
+        child["records"].append(self.review(next_unit["revision"]))
+        self.write(path, child)
+        next_unit, parent = self.run_cli("status")["changes"]
+        self.assertEqual(parent["revision"], revision)
+        self.assertEqual(parent["completion_template"]["impact_decisions"][target], decision)
+        self.assertIn("完了待ち（count）", next_unit["stop_reasons"][0])
+        self.run_cli("request", "child", expected=1)
+        completion = self.complete()
+        self.assertEqual(completion["impact_decisions"][target], decision)
+        self.run_cli("request", "child")
+        path.unlink()
+        parent = self.run_cli("status")
+        self.assertEqual(parent["phase"], "完了")
+        self.assertEqual(parent["impact_decisions"][target], decision)
+
+    def test_build_with_uncreated_successor(self):
+        self.sample()
+        self.request()
+        _, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        parent = self.run_cli("status")["changes"][1]
+        self.append({"type": "impact", "target": target, "revision": parent["revision"],
+                     "basis": parent["impact_basis"][target], "action": "include",
+                     "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "missing"})
+        self.run_cli("build")
+        page = (self.specs / "markdown/changes/change-count.md").read_text()
+        self.assertIn("| missing |", page)
+        self.assertNotIn("change-missing", page)
+        self.assertNotIn("#change-missing", (self.specs / "spec.html").read_text())
+
+    def test_build_after_completed_successor_deleted(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        path, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        next_unit, parent = self.run_cli("status")["changes"]
+        decision = {"type": "impact", "target": target, "revision": revision,
+                    "basis": parent["impact_basis"][target], "action": "include",
+                    "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "child"}
+        self.append(decision, self.plan(parent))
+        child["records"].append(self.review(next_unit["revision"]))
+        self.write(path, child)
+        self.complete()
+        path.unlink()
+        self.run_cli("build")
+        page = (self.specs / "markdown/changes/change-count.md").read_text()
+        self.assertIn("| child |", page)
+        self.assertNotIn("change-child", page)
+        self.assertNotIn("#change-child", (self.specs / "spec.html").read_text())
+
+    def test_include_after_presentation_requires_matching_successor(self):
+        self.sample()
+        self.request()
+        path, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        parent = self.run_cli("status")["changes"][1]
+        decision = {"type": "impact", "target": target, "revision": parent["revision"],
+                    "basis": parent["impact_basis"][target], "action": "include",
+                    "actor": "依頼者", "reason": "追加テストを引き継ぐ"}
+        self.append(decision)
+        self.assertIn("successor", self.run_cli("status")["changes"][1]["stop_reasons"][0])
+        for ident in ("count", "missing"):
+            self.append({**decision, "successor": ident})
+            self.assertIn(ident, self.run_cli("status")["changes"][1]["stop_reasons"][0])
+        self.append({**decision, "successor": "child"})
+        self.assertTrue(self.run_cli("status")["changes"][1]["can_approve"])
+        child["targets"]["add"].clear()
+        self.write(path, child)
+        blocked = self.run_cli("status")["changes"][1]
+        self.assertIn(target, blocked["stop_reasons"][0])
+        self.assertNotIn("can_approve", blocked)
+
+    def test_handoff_waits_during_recheck_after_unlink(self):
+        self.sample()
+        self.approve(self.request()["record"])
+        path, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        parent = self.run_cli("status")["changes"][1]
+        decision = {"type": "impact", "target": target, "revision": parent["revision"],
+                    "basis": parent["impact_basis"][target], "action": "include",
+                    "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "child"}
+        self.append(decision)
+        other = "REQ-OTHER-001"
+        self.write(self.req.with_name(f"{other}.yaml"), {**self.read(self.req), "id": other,
+                   "upstream": [], "uses_terms": [], "uses_params": []})
+        test = self.req.with_name(f"{target}.yaml")
+        self.write(test, {**self.read(test), "upstream": [{"relation": "verifies", "id": other}]})
+        next_unit, parent = self.run_cli("status")["changes"]
+        child["records"].append(self.review(next_unit["revision"]))
+        self.write(path, child)
+        next_unit, parent = self.run_cli("next")["changes"]
+        self.assertIn("リンク解除", parent["stop_reasons"][0])
+        self.assertIn("要再確認", parent["stop_reasons"][0])
+        self.assertNotIn("can_request", next_unit)
+        self.assertIn("完了待ち（count）", next_unit["stop_reasons"][0])
+        self.run_cli("request", "child", expected=1)
+        self.write(path.with_name("other.yaml"), {**child, "id": "other"})
+        decision["basis"] = parent["impact_basis"][target]
+        self.append({**decision, "successor": "other"})
+        next_unit, parent, replacement = self.run_cli("status")["changes"]
+        self.assertTrue(next_unit["can_request"])
+        self.assertIn("完了待ち（count）", replacement["stop_reasons"][0])
+        self.assertNotIn("can_request", replacement)
+        decision.pop("successor")
+        self.append({**decision, "action": "defer", "reason": "別の要件に移したため"})
+        self.run_cli("request", "child")
+
+    def test_handoff_waits_after_candidate_deletion(self):
+        self.sample()
+        self.approve(self.request()["record"])
+        path, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        built = self.run_cli("build")
+        parent = built["changes"][1]
+        decision = {"type": "impact", "target": target, "revision": parent["revision"],
+                    "basis": parent["impact_basis"][target], "action": "include",
+                    "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "child"}
+        self.append(decision)
+        self.req.with_name(f"{target}.yaml").unlink()
+        child.update(kind="change", base_revision=built["project_revision"],
+                     targets={"add": [], "update": [], "delete": [target]})
+        self.write(path, child)
+        next_unit, parent = self.run_cli("status")["changes"]
+        self.assertIn("要再確認", parent["stop_reasons"][0])
+        self.append({**decision, "basis": parent["impact_basis"][target], "reason": "テストを削除"})
+        child["records"].append(self.review(next_unit["revision"]))
+        self.write(path, child)
+        next_unit, parent = self.run_cli("status")["changes"]
+        self.assertEqual(parent["phase"], "実装")
+        self.assertIn("完了待ち（count）", next_unit["stop_reasons"][0])
+        self.assertNotIn("can_request", next_unit)
+
+    def test_child_implementation_preserves_verified_parent(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        path, child = self.add_child_test()
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].append(self.review(extra["revision"]))
+        self.write(path, child)
+        self.assertIn("提示", self.run_cli("next")["changes"][1]["next_actions"][0])
+        child["records"].extend(self.approval(extra["revision"], "2026-01-02T00:00:00Z"))
+        self.write(path, child)
+        parent, extra = self.run_cli("status")["changes"]
+        self.assertEqual((parent["phase"], extra["phase"]), ("完了", "実装"))
+        (self.root / "code.py").write_text("pass\n")
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertEqual((parent["phase"], extra["phase"]), ("完了", "実装"))
+        self.assertEqual(parent["revision"], revision)
+        self.assertEqual(parent["implementation_version"], semantic["implementation"])
+        self.append({"type": "question", "topic": "追加の仕様"})
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertEqual((parent["phase"], extra["phase"]), ("完了", "実装"))
+        # 完了記録より前のテストが欠けると、現物の版で再検証が必要になる。
+        change = self.read(self.change)
+        change["records"] = [r for r in change["records"] if r["type"] not in ("test", "question")]
+        self.write(self.change, change)
+        parent, extra = self.run_cli("status")["changes"]
+        self.assertEqual(parent["phase"], "検証")
+        self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+
+    def test_child_handoff_survives_reapproval_and_later_update(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        path, child = self.add_child_test()
+        child_id = child["targets"]["add"][0]
+        test = self.req.with_name(f"{child_id}.yaml")
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].extend([self.review(extra["revision"]),
+                                 *self.approval(extra["revision"], "2026-01-02T00:00:00Z")])
+        self.write(path, child)
+        self.assertEqual(self.run_cli("status")["changes"][1]["phase"], "実装")
+        (self.root / "code.py").write_text("pass\n")
+        self.write(test, {**self.read(test), "title": "追加の確認"})
+        parent, extra = self.run_cli("status")["changes"]
+        self.assertEqual((parent["phase"], extra["phase"]), ("完了", "作成"))
+        child["records"].extend([self.review(extra["revision"]),
+                                 *self.approval(extra["revision"], "2026-01-03T00:00:00Z")])
+        self.write(path, child)
+        parent, extra = self.run_cli("status")["changes"]
+        self.assertEqual((parent["phase"], extra["phase"]), ("完了", "実装"))
+        self.assertEqual(parent["implementation_version"], semantic["implementation"])
+        (self.root / "code.py").write_text("# Implements: SPEC-COUNT-001\n")
+        child["records"].append(self.boundary(extra["revision"]))
+        child["records"].append({"type": "implementation", "revision": extra["revision"],
+                                 "files": ["code.py"], "bindings": self.bindings(), "tests": [child_id], "semantic_targets": [R1, R2]})
+        self.write(path, child)
+        unit = self.run_cli("status")["changes"][1]
+        version = unit["implementation_version"]
+        outcome = {**semantic, "revision": extra["revision"], "implementation": version}
+        child["records"].extend([self.plan(unit), {**outcome, "target": R1}, {**outcome, "target": R2},
+                                 {**outcome, "type": "test", "target": child_id, "acceptance": "pass",
+                                  "input": unit["test_inputs"][child_id]},
+                                 self.implementation_review({"revision": extra["revision"], "implementation": version})])
+        self.write(path, child)
+        self.complete("extra")
+        self.assertEqual(self.run_cli("status")["changes"][1]["phase"], "完了")
+        update = {**child, "id": "update", "kind": "change", "base_revision": extra["revision"],
+                  "targets": {"add": [], "update": [child_id], "delete": []}, "records": child["records"][:1]}
+        self.write(path.with_name("update.yaml"), update)
+        self.write(test, {**self.read(test), "title": "次の確認"})
+        parent, extra, successor = self.run_cli("status")["changes"]
+        self.assertEqual((parent["phase"], extra["phase"]), ("完了", "完了"))
+        update["records"].append(self.review(successor["revision"]))
+        self.write(path.with_name("update.yaml"), update)
+        self.assertIn("提示", self.run_cli("next")["changes"][2]["next_actions"][0])
+
+    def test_unverified_implementation_blocks_update_and_deletion(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.ready()
+        change = self.read(self.change)
+        path = self.change.with_name("update.yaml")
+        test = self.req.with_name(f"{TEST}.yaml")
+        for action in ("update", "delete"):
+            with self.subTest(action=action):
+                targets = {"add": [], "update": [], "delete": [], action: [TEST]}
+                update = {**change, "id": "update", "kind": "change", "base_revision": revision,
+                          "targets": targets, "records": change["records"][:1]}
+                self.write(path, update)
+                (self.root / "code.py").write_text("pass\n")
+                if action == "update":
+                    self.write(test, {**self.read(test), "title": "変更"})
+                else:
+                    test.unlink()
+                successor = self.run_cli("status")["changes"][1]
+                update["records"].append(self.review(successor["revision"]))
+                self.write(path, update)
+                parent, successor = self.run_cli("next")["changes"]
+                self.assertEqual(parent["phase"], "作成")
+                self.assertNotEqual(parent["revision"], revision)
+                self.assertEqual(successor["phase"], "承認")
+                self.assertIn("完了待ち（count）", successor["stop_reasons"][0])
+                update["records"].extend(self.approval(successor["revision"], "2026-01-02T00:00:00Z"))
+                self.write(path, update)
+                self.assertEqual(self.run_cli("status")["changes"][1]["phase"], "承認")
+
+    def test_exception_expiration_before_and_after_completion(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        waiver = {**self.exception(revision, R1), "implementation": semantic["implementation"]}
+        self.append({**semantic, "target": R1, "result": "partial"}, {**semantic, "target": R2}, waiver)
+        completion = self.ready()
+        change = self.read(self.change)
+        self.assertEqual(completion["exceptions"], [{
+            "topic": R1, "implementation": semantic["implementation"], "revision": revision, "expires": "2099-01-01"
+        }])
+        self.append({**waiver, "expires": "2000-01-01"})
+        self.append_completion_record(completion)
+        parent = self.run_cli("next")
+        self.assertEqual(parent["phase"], "検証")
+        self.assertIn("期限切れ", parent["stop_reasons"][0])
+        self.write(self.change, change)
+        path = self.change.with_name("update.yaml")
+        update = {**change, "id": "update", "kind": "change", "base_revision": revision,
+                  "targets": {"add": [], "update": [TEST], "delete": []}, "records": change["records"][:1]}
+        self.write(path, update)
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "title": "変更"})
+        successor = self.run_cli("status")["changes"][1]
+        update["records"].extend([self.review(successor["revision"]),
+                                  *self.approval(successor["revision"], "2026-01-02T00:00:00Z")])
+        self.write(path, update)
+        parent, successor = self.run_cli("next")["changes"]
+        self.assertEqual(parent["phase"], "作成")
+        self.assertNotEqual(parent["revision"], revision)
+        self.assertIn("完了待ち（count）", successor["stop_reasons"][0])
+        self.write(self.change, change)
+        self.write(test, self.read(ROOT / "examples/sample/specs/yaml/items/TEST-COUNT-001.yaml"))
+        self.complete()
+        self.append({**waiver, "expires": "2000-01-01"})
+        self.write(test, {**self.read(test), "title": "変更"})
+        parent, successor = self.run_cli("status")["changes"]
+        self.assertEqual((parent["phase"], successor["phase"]), ("完了", "実装"))
+
+    def test_child_approval_requires_current_parent_verification(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.ready()
+        path, child = self.add_child_test()
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].append(self.review(extra["revision"]))
+        self.write(path, child)
+        (self.root / "code.py").write_text("pass\n")
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertEqual(parent["phase"], "検証")
+        self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+        child["records"].extend(self.approval(extra["revision"], "2026-01-02T00:00:00Z"))
+        self.write(path, child)
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertEqual(parent["phase"], "検証")
+        self.assertEqual(extra["phase"], "承認")
+        self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+
+    def test_child_waits_for_parent_decision_before_presentation(self):
+        self.sample()
+        self.append({"type": "question", "topic": "対象範囲"})
+        path, child = self.add_child_test()
+        child["id"] = "a-child"
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].append(self.review(extra["revision"]))
+        self.write(path, child)
+        for command in ("status", "next"):
+            parent, extra = self.run_cli(command)["changes"]
+            self.assertEqual(parent["phase"], "聞き取り")
+            self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+            self.assertIn("count の完了を待ち", extra["next_actions"][0])
+            self.assertNotIn("承認を求める", self.run_cli(command, human=True))
+        self.change.unlink()
+        self.assertIn("提示", self.run_cli("next")["changes"][0]["next_actions"][0])
+
+    def test_invalid_parent_blocks_child_using_valid_approval_prefix(self):
+        revision = self.sample()["revision"]
+        path, child = self.add_child_test()
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].append(self.review(extra["revision"]))
+        base = self.read(self.change)
+        bad = {"type": "approval", "actor": "依頼者"}
+        approved = [self.review(revision), *self.approval(revision)]
+        for child_approved in (False, True):
+            if child_approved:
+                child["records"].extend(self.approval(extra["revision"], "2026-01-02T00:00:00Z"))
+            self.write(path, child)
+            for parent_approved in (False, True):
+                with self.subTest(child_approved=child_approved, parent_approved=parent_approved):
+                    history = [*approved, bad] if parent_approved else [bad, *approved]
+                    self.write(self.change, {**base, "records": base["records"] + history})
+                    for command in ("validate", "status", "next"):
+                        result = self.run_cli(command, expected=1)
+                        parent, extra = result["changes"]
+                        self.assertEqual(result["errors"][0]["category"], "approval")
+                        self.assertEqual(parent["phase"], "作成")
+                        self.assertIn("検証エラー", extra["stop_reasons"][0])
+                        self.assertEqual("完了待ち（count）" in extra["stop_reasons"][-1], parent_approved)
+                        self.assertNotIn("completion_template", extra)
+                        self.assertNotIn("提示", "".join(extra["next_actions"]))
+                        self.assertNotIn("実装", "".join(extra["next_actions"]))
+
+    def test_shared_spec_error_preserves_wait_for_approved_parent(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        path, child = self.add_child_test()
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].append(self.review(extra["revision"]))
+        self.write(path, child)
+        spec_path = self.req.with_name(f"{SPEC}.yaml")
+        spec = self.read(spec_path)
+        spec["upstream"][0]["id"] = "REQ-COUNT-999"
+        self.write(spec_path, spec)
+        for command in ("validate", "status", "next"):
+            parent, extra = self.run_cli(command, expected=1)["changes"]
+            self.assertEqual(parent["phase"], "作成")
+            self.assertEqual(extra["phase"], "作成")
+            self.assertIn("検証エラー", extra["stop_reasons"][0])
+            self.assertIn("完了待ち（count）", extra["stop_reasons"][-1])
+            actions = "".join(extra["next_actions"])
+            self.assertIn("再検証", actions)
+            self.assertIn("count の完了を待ち", actions)
+            self.assertNotIn("提示", actions)
+            self.assertNotIn("実装", actions)
+            self.assertNotIn("completion_template", extra)
+
+    def test_child_waits_for_approved_parent(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        self.assertEqual(self.run_cli("status")["phase"], "実装")
+        path, child = self.add_child_test()
+        child_id = child["targets"]["add"][0]
+        parent, extra = self.run_cli("status")["changes"]
+        self.assertEqual(parent["phase"], "実装")
+        self.assertEqual(parent["revision"], revision)
+        self.assertIn(child_id, parent["impact_candidates"])
+        self.assertIn(child_id, parent["impact_basis"])
+        child["records"].append(self.review(extra["revision"]))
+        self.write(path, child)
+        for approved in (False, True):
+            if approved:
+                child["records"].extend(self.approval(extra["revision"], "2026-01-02T00:00:00Z"))
+                self.write(path, child)
+            parent, extra = self.run_cli("next")["changes"]
+            self.assertEqual(parent["phase"], "実装")
+            self.assertEqual(extra["phase"], "承認")
+            self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+
+    def test_completion_confirmation_blocks_child_and_overlapping_update(self):
+        self.sample()
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        pending = {"what": "最終確認", "owner": "依頼者", "evidence": "回答", "blocks": "完了"}
+        self.write(spec, {**self.read(spec), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        child = "TEST-COUNT-002"
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test.with_name(f"{child}.yaml"), {**self.read(test), "id": child})
+        self.append(self.plan(self.run_cli("status")["changes"][0]))
+        change = self.read(self.change)
+        for ident, targets in (("extra", {"add": [child], "update": [], "delete": []}),
+                               ("update", {"add": [], "update": [SPEC], "delete": []})):
+            path = self.change.with_name(f"{ident}.yaml")
+            unit = {**change, "id": ident, "targets": targets, "records": change["records"][:1]}
+            if ident == "update":
+                unit["base_revision"] = revision
+            self.write(path, unit)
+            units = {u["id"]: u for u in self.run_cli("status")["changes"]}
+            current = units[ident]
+            for key, basis in current["impact_basis"].items():
+                unit["records"].append({"type": "impact", "target": key, "revision": current["revision"],
+                                        "basis": basis, "action": "defer", "actor": "依頼者", "reason": "別件"})
+            unit["records"].append(self.review(current["revision"], current["impact_basis"]))
+            self.write(path, unit)
+            units = {u["id"]: u for u in self.run_cli("next")["changes"]}
+            self.assertEqual(units["count"]["phase"], "検証")
+            self.assertIn("最終確認", units["count"]["stop_reasons"][0])
+            for key in units.keys() - {"count"}:
+                self.assertIn("完了待ち（count）", units[key]["stop_reasons"][0])
+        unit["records"].extend(self.approval(units["update"]["revision"], "2026-01-02T00:00:00Z"))
+        self.write(path, unit)
+        parent, extra, update = self.run_cli("next")["changes"]
+        self.assertEqual(parent["phase"], "検証")
+        self.assertIn("最終確認", parent["stop_reasons"][0])
+        self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+        self.assertIn("完了待ち（count）", update["stop_reasons"][0])
+        self.write(path, {**unit, "records": unit["records"][:-2]})
+        self.append(self.exception(revision, "最終確認"))
+        parent, extra, _ = self.run_cli("next")["changes"]
+        self.assertIn("TEST-COUNT-002", parent["stop_reasons"][0])
+        self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+        self.append({"type": "impact", "target": child, "revision": revision, "basis": parent["impact_basis"][child],
+                     "action": "defer", "actor": "依頼者", "reason": "別の変更単位で扱う"})
+        completion = self.ready()
+        self.assertEqual(completion["impact_candidates"], [child])
+        self.assertEqual(completion["impact_decisions"][child]["basis"], parent["impact_basis"][child])
+        verified = self.read(self.change)
+        for invalid in ({"impact_decisions": {}}, {"impact_basis": {child: "0" * 64}}):
+            self.write(self.change, verified)
+            self.append_completion_record({**completion, **invalid})
+            self.ready()
+        self.write(self.change, verified)
+        include = {**completion["impact_decisions"][child], "action": "include"}
+        self.append(include)
+        self.append_completion_record({**completion, "impact_decisions": {child: include}})
+        self.assertIn("successor", self.run_cli("status")["changes"][0]["stop_reasons"][0])
+        self.write(self.change, verified)
+        self.complete()
+        self.append(include)
+        parent, extra, _ = self.run_cli("next")["changes"]
+        self.assertEqual(parent["phase"], "完了")
+        self.assertIn("提示", extra["next_actions"][0])
+
+    def test_completion_uses_recorded_date_for_confirmation_and_semantic_exceptions(self):
+        self.sample()
+        pending = {"what": "最終確認", "owner": "依頼者", "evidence": "回答", "blocks": "完了"}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2, "result": "partial"})
+        waivers = [self.exception(revision, pending["what"]),
+                   {**self.exception(revision, R2), "implementation": semantic["implementation"]}]
+        self.append(*waivers)
+        completion = self.ready()
+        self.assertEqual(completion["pending_confirmations"], [pending])
+        self.assertCountEqual([e["topic"] for e in completion["exceptions"]], [pending["what"], R2])
+        verified = self.read(self.change)
+        verified["records"] = [r for r in verified["records"] if r["type"] != "exception"]
+        for topic in (pending["what"], R2):
+            with self.subTest(topic=topic):
+                self.write(self.change, verified)
+                expires = max(date.today(), date(2026, 1, 10))
+                self.append(*({**w, "expires": expires.isoformat()} if w["topic"] == topic else w for w in waivers))
+                after = expires + timedelta(days=1)
+                self.complete(at=f"{after}T00:00:00+09:00", expected=1)
+                self.assertEqual(self.run_cli("status")["phase"], "検証")
+                self.complete(at=f"{expires}T23:59:59+09:00")
+                self.append({**self.exception(revision, topic), "expires": "2000-01-01"})
+                self.write(self.req, {**self.read(self.req), "pending_confirmations": [
+                    {**pending, "what": "新しい確認"}]})
+                self.assertEqual(self.run_cli("next")["phase"], "完了")
+                self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+
+    def test_complete_uses_local_date_even_when_expired_on_execution_day(self):
+        revision = self.sample()["revision"]
+        expires = date.today() - timedelta(days=1)
+        semantic = self.start_verification(revision, at=f"{expires}T00:00:00Z")
+        self.append({**semantic, "target": R1, "result": "partial"}, {**semantic, "target": R2},
+                    {**self.exception(revision, R1), "implementation": semantic["implementation"],
+                     "expires": expires.isoformat()})
+        for command in ("status", "next"):
+            self.assertIn("期限切れ", self.run_cli(command)["stop_reasons"][0])
+        blocked = self.complete(at=f"{expires + timedelta(days=1)}T00:00:00+09:00", expected=1)
+        self.assertIn("期限切れ", blocked["stop_reasons"][0])
+        completion = self.complete(at=f"{expires}T15:00:00Z")
+        self.assertEqual(completion["exceptions"][0]["topic"], R1)
+
+    def test_serialization_priority(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision))
+        base = self.read(self.change)
+        second = self.change.with_name("z.yaml")
+        self.write(second, {**base, "id": "z"})
+        shown, approved = self.approval(revision, ident="z")
+        self.write(second, {**base, "id": "z", "records": base["records"] + [shown]})
+        result = self.run_cli("next")
+        self.assertIn("z", result["changes"][0]["next_actions"][0])
+        self.assertIn("提示された版", result["changes"][1]["next_actions"][0])
+        own, own_approval = self.approval(revision, ident="count")
+        self.append(own)
+        result = self.run_cli("next")
+        self.assertIn("count", result["changes"][1]["next_actions"][0])
+        self.write(second, {**base, "id": "z", "records": base["records"] + [shown, approved]})
+        result = self.run_cli("next")
+        self.assertEqual(result["changes"][1]["phase"], "実装")
+        self.assertIn("完了", result["changes"][0]["next_actions"][0])
+        self.assertIn("再開", result["changes"][0]["next_actions"][0])
+        self.append({**own_approval, "at": "2026-01-02T00:00:00Z"})
+        (self.root / "code.py").write_text("pass\n")
+        data = self.read(second)
+        data["records"].append(self.boundary(revision))
+        data["records"].append({"type": "implementation", "revision": revision,
+                                "files": ["code.py"], "bindings": [], "tests": [TEST], "semantic_targets": [R1, R2]})
+        self.write(second, data)
+        for name in ("z.yaml", "a.yaml"):
+            second = second.rename(second.with_name(name))
+            units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+            self.assertEqual(units["z"]["phase"], "検証")
+            self.assertIn("z", units["count"]["stop_reasons"][0])
+
+    def test_confirmation_blocks(self):
+        self.sample()
+        item = self.read(self.req)
+        pending = {"what": "表示上限", "owner": "依頼者", "evidence": "回答メール", "blocks": "承認"}
+        self.write(self.req, {**item, "pending_confirmations": [pending]})
+        result = self.run_cli("status")
+        self.assertEqual(result["phase"], "レビュー")
+        revision = result["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        result = self.run_cli("next")
+        self.assertEqual(result["phase"], "承認")
+        for value in ("表示上限", "依頼者", "回答メール"):
+            self.assertIn(value, result["stop_reasons"][0])
+        waiver = self.exception(revision, "表示上限")
+        for invalid in ({"topic": "別件"}, {"revision": "0" * 64}, {"expires": "2000-01-01"}):
+            self.append({**waiver, **invalid})
+            self.assertEqual(self.run_cli("status")["phase"], "承認")
+        self.append(waiver)
+        self.assertEqual(self.run_cli("status")["phase"], "実装")
+        self.assertEqual(self.run_cli("validate")["warnings"], [])
+        self.write(self.req, {**item, "pending_confirmations": [{**pending, "blocks": "不明"}]})
+        result = self.run_cli("status", expected=1)
+        self.assertEqual(result["phase"], "作成")
+        self.assertIn("blocks", result["errors"][0]["message"])
+
+    def checked(self):
+        self.sample()
+        shown = self.request()["record"]
+        self.approve(shown)
+        before = self.run_cli("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        self.assertIn("DEC-COUNT-001", before["items"])
+        (self.root / "code.py").write_text(f"# Implements: {SPEC} @count\ndef count(text):\n    return len(text)\n")
+        state = self.run_cli("check", "count", "--after")
+        self.assertEqual(state["phase"], "検証")
+        return state
+
+    def outcome(self, unit, target, result="pass", acceptance="pass", actor="判定者", expected=0, human=False):
+        args = ["count", "--revision", unit["revision"], "--implementation", unit["implementation_version"],
+                "--target", target, "--actor", actor, "--evidence", "実行ログ", "--result", result]
+        if target.startswith("TEST-"):
+            return self.run_cli("record-test", *args, "--acceptance", acceptance,
+                                "--input", unit["test_inputs"][target], expected=expected, human=human)
+        return self.run_cli("semantic", *args, expected=expected, human=human)
+
+    def map_tests(self, *args, expected=0):
+        return self.run_cli("record-test", "count", "--plan", "--actor", "確認者", "--evidence", "網羅性確認",
+                            *args, expected=expected)
+
+    def test_outcome_human_summary(self):
+        state = self.checked()
+        self.map_tests()
+        for acceptance, label in (("pass", "合格"), ("fail", "不合格"), ("unknown", "不明")):
+            with self.subTest(acceptance=acceptance):
+                output = self.outcome(state, TEST, acceptance=acceptance, human=True)
+                self.assertIn(f"判定対象 {TEST} 結果 pass 受入判定 {label} 判定者 判定者", output.splitlines())
+        output = self.outcome(state, R1, human=True)
+        self.assertIn(f"判定対象 {R1} 結果 pass 判定者 判定者", output.splitlines())
+
+    def test_record_commands_return_current_workflow(self):
+        self.sample()
+        shown = self.request()
+        self.assertTrue(shown["can_approve"])
+        approved = self.approve(shown["record"])
+        self.assertTrue(approved["can_implement"])
+        for key in ("can_approve", "can_request", "presentation"):
+            self.assertNotIn(key, approved)
+        self.run_cli("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        (self.root / "code.py").write_text(f"# Implements: {SPEC}\n")
+        state = self.run_cli("check", "count", "--after")
+        self.map_tests()
+        self.outcome(state, TEST)
+        self.outcome(state, R1)
+        self.append(self.implementation_review({"revision": state["revision"],
+                                                "implementation": state["implementation_version"]}))
+        ready = self.outcome(state, R2)
+        self.assertIn("completion_template", ready)
+        invalidated = self.outcome(state, TEST, "fail", "fail")
+        self.assertNotIn("completion_template", invalidated)
+        self.outcome(state, TEST)
+        completed = self.run_cli("complete", "count", "--actor", "担当者", "--evidence", "完了確認")
+        self.assertNotIn("can_implement", completed)
+        self.assertNotIn("boundary", completed)
+        self.assertNotIn("test_inputs", completed)
+        self.assertNotIn("completion_template", completed)
+        self.assertEqual(completed["changes"], self.run_cli("status")["changes"])
+
+    def test_human_check_before_shows_items_and_bindings_when_recording_boundary(self):
+        self.sample()
+        self.approve(self.request()["record"])
+        (self.root / "code.py").write_text(f"# Implements: {SPEC} @count\ndef count(text):\n    return len(text)\n")
+        output = self.run_cli("check", "count", "--before", "--file", "code.py", "--author", "作成者", human=True)
+        self.assertIn("正本:", output)
+        self.assertIn(self.read(self.req)["description"], output)
+        self.assertIn("- path: code.py", output)
+        self.assertIn(f"  id: {SPEC}", output)
+        self.assertIn("anchor: count", output)
+
+    def test_human_record_commands_summarize_writes_and_show_inspection_material(self):
+        unit = self.checked()
+        output = self.run_cli("check", "count", "--after", human=True)
+        self.assertIn("束縛", output)
+        self.assertNotIn("anchor: count", output)
+        self.assertNotIn("bindings:", output)
+        self.assertNotIn(self.read(self.req)["description"], output)
+        output = self.run_cli("record-test", "count", "--plan", "--actor", "確認者",
+                              "--evidence", "網羅性確認", human=True)
+        self.assertIn("テストの対応付けの版", output)
+        self.assertNotIn("網羅性確認", output)
+        self.outcome(unit, TEST)
+        self.assertIn("判定材料", self.run_cli("semantic", "count", human=True))
+        output = self.run_cli("semantic", "count", "--revision", unit["revision"],
+                              "--implementation", unit["implementation_version"], "--target", R1,
+                              "--actor", "判定者", "--evidence", "実行ログ", "--result", "pass", human=True)
+        self.assertIn(R1, output)
+        self.assertIn("pass", output)
+        self.assertNotIn("判定材料", output)
+        self.assertNotIn("実行ログ", output)
+
+    def test_failed_semantic_record_keeps_material(self):
+        unit = self.checked()
+        self.map_tests()
+        self.outcome(unit, TEST)
+        material = self.run_cli("semantic", "count")["material"]
+        for target, actor, expected in ((R1, "作成者", 1), ("unknown", "判定者", 2)):
+            with self.subTest(target=target):
+                result = self.outcome(unit, target, actor=actor, expected=expected)
+                self.assertEqual(result["material"], material)
+                self.assertNotIn("record", result)
+
+    def test_end_to_end_cli(self):
+        self.subprocess_cli = True
+        unit = self.checked()
+        self.map_tests()
+        material = self.run_cli("semantic", "count")["material"]
+        self.assertEqual(set(material["conditions"]), {R1, R2})
+        self.assertEqual(material["files"], unit["implementation_files"])
+        self.assertEqual(material["author"], "作成者")
+        self.outcome(unit, TEST)
+        self.outcome(unit, R1)
+        self.outcome(unit, R2)
+        current = {"revision": unit["revision"], "implementation": unit["implementation_version"]}
+        self.append(self.implementation_review(current))
+        preview = self.ready()
+        self.assertEqual(self.complete(at=None)["test_plan_version"], preview["test_plan_version"])
+        self.assertEqual(self.run_cli("validate")["phase"], "完了")
+
+    def test_request_and_approve_human_count_purpose_only_change(self):
+        self.sample()
+        base = self.run_cli("build")["project_revision"]
+        self.run_cli("init", "--purpose", "入力の長さを確認する。")
+        change = self.read(self.change)
+        change.update(kind="change", base_revision=base,
+                      targets={"add": [], "update": [TEST], "delete": []})
+        self.write(self.change, change)
+
+        unit = self.run_cli("status")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        output = self.run_cli("request", "count", human=True)
+        shown = self.read(self.change)["records"][-1]
+        delta = json.loads((self.root / shown["digest"]["path"]).read_text())
+        self.assertEqual(delta["changes"], [])
+        self.assertIn("purpose_change", delta)
+        self.assertIn("差分 1件", output)
+
+        output = self.run_cli("approve", "count", "--request-id", shown["request_id"],
+                              "--actor", "依頼者", human=True)
+        self.assertIn("差分 1件", output)
+
+    def test_request_human_summary_and_json_delta(self):
+        self.sample()
+        unit = self.run_cli("status")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        original = self.change.read_bytes()
+        output = self.run_cli("request", "count", human=True)
+        shown = self.read(self.change)["records"][-1]
+        delta = json.loads((self.root / shown["digest"]["path"]).read_text())
+        for value in (shown["request_id"], shown["revision"], "承認", "確認ダイジェスト",
+                      shown["digest"]["path"], *(ref["path"] for ref in shown["detail"])):
+            self.assertIn(value, output)
+        self.assertIn("purpose_change", delta)
+        self.assertIn(f"差分 {len(delta['changes']) + len(delta['setting_changes'])}件", output)
+        for value in (self.read(self.req)["description"], "after:", "before:", "hash:", "記録\n"):
+            self.assertNotIn(value, output)
+        self.change.write_bytes(original)
+        request = self.run_cli("request", "count")
+        self.assertEqual(request["delta"], delta)
+        self.assertEqual(request["record"], self.read(self.change)["records"][-1])
+        self.assertEqual(next(row["after"] for row in delta["changes"] if row["id"] == REQ),
+                         self.read(self.req))
+
+    def test_approve_human_summary_and_json_delta(self):
+        self.sample()
+        request = self.request()
+        shown = request["record"]
+        output = self.run_cli("approve", "count", "--request-id", shown["request_id"],
+                              "--actor", "依頼者", human=True)
+        for value in (shown["request_id"], shown["revision"], "依頼者", "実装",
+                      shown["digest"]["path"], *(ref["path"] for ref in shown["detail"])):
+            self.assertIn(value, output)
+        delta = request["delta"]
+        self.assertIn("purpose_change", delta)
+        self.assertIn(f"差分 {len(delta['changes']) + len(delta['setting_changes'])}件", output)
+        self.assertNotIn(self.read(self.req)["description"], output)
+        self.assertNotIn("after:", output)
+        self.assertNotIn(R1, output)
+
+        change = self.read(self.change)
+        self.assertEqual(change["records"].pop()["type"], "approval")
+        self.write(self.change, change)
+        approved = self.approve(shown)
+        self.assertEqual(approved["delta"], request["delta"])
+        self.assertEqual(approved["record"]["detail"], shown["detail"])
+        self.assertEqual(approved["semantic_targets"], [R1, R2])
+
+    def test_request_reports_presentation_if_build_fails(self):
+        unit = self.sample()
+        self.append(self.review(unit["revision"]))
+        (self.specs / "previous").mkdir()
+        (self.specs / "markdown").symlink_to("previous")
+        result = self.run_cli("request", "count", expected=2)
+        self.assertIn("追記済み", result["message"])
+        self.assertIn("build", result["message"])
+        self.assertIn(result["record"]["request_id"], result["message"])
+        (self.specs / "markdown").unlink()
+        self.run_cli("build")
+        self.approve(result["record"])
+
+    def test_request_archive_and_reapproval(self):
+        unit = self.sample()
+        self.append(self.review(unit["revision"]))
+        self.run_cli("build")
+        result = self.run_cli("request", "count", "--reuse")
+        shown = result["record"]
+        self.assertEqual(result["delta"]["revision"], result["revision"])
+        self.assertEqual({row["action"] for row in result["delta"]["changes"]}, {"追加"})
+        for ref in [shown["digest"], *shown["detail"]]:
+            content = (self.root / ref["path"]).read_bytes()
+            self.assertIn(result["revision"].encode(), content)
+            self.assertEqual(hashlib.sha256(content).hexdigest(), ref["hash"])
+        detail = (self.root / shown["detail"][0]["path"]).read_text()
+        for term in ("確認ダイジェスト", "承認対象と影響範囲", "差分", "未決事項",
+                     "承認するとどうなるか"):
+            self.assertIn(term, detail)
+        approved = self.approve(shown)
+        self.assertEqual(approved["phase"], "実装")
+        self.assertEqual(approved["record"]["detail"], shown["detail"])
+        self.assertEqual(approved["record"]["digest"], shown["digest"])
+        self.approve(shown, expected=1)
+        self.run_cli("build")
+        self.assertEqual(self.run_cli("status")["phase"], "実装")
+        self.write(self.req, {**self.read(self.req), "title": "新しい要件"})
+        state = self.run_cli("next")
+        self.assertEqual(state["phase"], "作成")
+        self.assertIn("失効", state["stop_reasons"][0])
+        self.run_cli("request", "count", expected=1)
+        self.run_cli("check", "count", "--before", expected=1)
+        self.append(self.review(state["revision"]))
+        self.run_cli("request", "count", "--reuse", expected=2)
+        new = self.run_cli("request", "count")["record"]
+        self.assertNotEqual(new["request_id"], shown["request_id"])
+        self.approve(shown, expected=1)
+        self.assertEqual(self.approve(new)["phase"], "実装")
+
+    def test_request_update_deletion_and_dependency(self):
+        self.sample()
+        base = self.run_cli("build")["project_revision"]
+        change = self.read(self.change)
+        change.update(base_revision=base, kind="change",
+                      targets={"add": [], "update": [SPEC], "delete": [TEST]})
+        self.write(self.change, change)
+        self.req.with_name(f"{TEST}.yaml").unlink()
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        self.write(spec, {**self.read(spec), "title": "新しい仕様"})
+        result = self.request()
+        rows = {entry["id"]: entry for entry in result["delta"]["changes"]}
+        self.assertEqual(rows[TEST]["action"], "削除")
+        self.assertIsNone(rows[TEST]["after"])
+        self.assertEqual(rows[SPEC]["action"], "更新")
+        self.write(self.req, {**self.read(self.req), "title": "上流の要件変更"})
+        before = self.change.read_bytes()
+        rejected = self.approve(result["record"], expected=1)
+        self.assertIn("新しい差分", rejected["message"])
+        self.assertEqual(before, self.change.read_bytes())
+        renewed = self.request()
+        self.assertIn("依存変更", [row["action"] for row in renewed["delta"]["changes"]])
+        self.approve(renewed["record"])
+
+    def test_withdraw_releases_overlapping_change_and_preserves_history(self):
+        self.sample()
+        shown = self.request()["record"]
+        self.approve(shown)
+        path, child = self.add_child_test()
+        parent, extra = self.run_cli("next")["changes"]
+        child["records"].append(self.review(extra["revision"]))
+        self.write(path, child)
+        self.assertIn("完了待ち（count）", self.run_cli("request", "extra", expected=1)["message"])
+        self.assertTrue(parent["can_withdraw"])
+        self.assertIn("withdraw count", self.run_cli("status", human=True))
+        old = self.read(self.change)
+        args = ("withdraw", "count", "--request-id", shown["request_id"], "--actor", "依頼者",
+                "--reason", "対象範囲を見直す")
+        result = self.run_cli(*args)
+        parent, extra = result["changes"]
+        self.assertEqual(parent["phase"], "取り下げ")
+        self.assertEqual(parent["withdrawal"], result["record"])
+        self.assertEqual(parent["withdrawal"]["actor"], "依頼者")
+        self.assertEqual(parent["withdrawal"]["reason"], "対象範囲を見直す")
+        self.assertEqual(self.read(self.change), {**old, "records": old["records"] + [result["record"]]})
+        self.assertTrue(extra["can_request"])
+        self.run_cli("request", "extra")
+        for command in ("status", "next", "validate"):
+            parent = self.run_cli(command)["changes"][0]
+            self.assertEqual(parent["phase"], "取り下げ")
+            self.assertFalse({"can_request", "can_approve", "can_implement", "can_withdraw",
+                              "completion_template"} & parent.keys())
+        before = self.change.read_bytes()
+        for command in (args, ("request", "count"), ("check", "count", "--before"),
+                        ("check", "count", "--after"), ("complete", "count")):
+            self.assertIn("取り下げ", self.run_cli(*command, expected=1)["message"])
+        self.assertIn("取り下げ", self.approve(shown, expected=1)["message"])
+        self.assertEqual(before, self.change.read_bytes())
+
+    def test_approve_after_unrelated_pack_enable(self):
+        self.sample()
+        shown = self.request()["record"]
+        self.run_cli("pack", "enable", "design")
+        self.assertEqual(self.approve(shown)["phase"], "実装")
+
+    def test_approve_rejects_tampered_presentation(self):
+        self.sample()
+        shown = self.request()["record"]
+        detail = self.root / shown["detail"][0]["path"]
+        detail.write_bytes(detail.read_bytes() + b"tamper")
+        self.assertIn("新しい差分", self.approve(shown, expected=1)["message"])
+
+    def test_withdraw_deletion_preserves_missing_target_history(self):
+        self.sample()
+        base = self.run_cli("build")["project_revision"]
+        test = self.req.with_name(f"{TEST}.yaml")
+        original = test.read_bytes()
+        test.unlink()
+        change = {**self.read(self.change), "kind": "change", "base_revision": base}
+        self.change.unlink()
+        draft = {**change, "id": "draft", "targets": {"add": [], "update": [TEST], "delete": []}}
+        self.change = self.change.with_name("draft.yaml")
+        self.write(self.change, draft)
+        removal = {**change, "id": "remove", "targets": {"add": [], "update": [], "delete": [TEST]}}
+        path = self.change.with_name("remove.yaml")
+        self.write(path, removal)
+        unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == "remove")
+        removal["records"].append(self.review(unit["revision"]))
+        self.write(path, removal)
+        shown = self.run_cli("request", "remove")["record"]
+        result = self.run_cli("withdraw", "remove", "--request-id", shown["request_id"],
+                              "--actor", "依頼者", "--reason", "削除を中止")
+        self.assertEqual(result["errors"], [])
+        draft, removed = self.run_cli("validate")["changes"]
+        self.assertEqual(removed["phase"], "取り下げ")
+        self.assertIn("変更対象が削除", draft["stop_reasons"][0])
+        test.write_bytes(original)
+        draft = self.run_cli("status")["changes"][0]
+        self.assertEqual(draft["phase"], "レビュー")
+        self.append(self.review(draft["revision"]))
+        self.run_cli("request", "draft")
+
+    def test_withdraw_reports_errors_after_append(self):
+        self.sample()
+        shown = self.request()["record"]
+        workflow = tora.workflow
+
+        def fail_after_withdrawal(project, **kwargs):
+            if project.changes["count"]["records"][-1]["type"] == "withdrawal":
+                project.issue("reference", "draft", "参照エラー")
+            return workflow(project, **kwargs)
+
+        with patch.object(tora, "workflow", fail_after_withdrawal):
+            result = self.run_cli("withdraw", "count", "--request-id", shown["request_id"],
+                                  "--actor", "依頼者", "--reason", "中止", expected=1)
+        self.assertEqual(self.read(self.change)["records"][-1], result["record"])
+        self.assertIn("追記済み", result["message"])
+        self.assertIn("validate", result["message"])
+        self.assertIn("参照エラー", result["errors"][0]["message"])
+
+    def test_withdraw_requires_latest_presentation_and_human_decision(self):
+        self.sample()
+        args = ("withdraw", "count", "--actor", "依頼者", "--reason", "中止", "--request-id")
+        self.run_cli(*args, "0" * 32, expected=1)
+        first = self.request()["record"]
+        shown = self.run_cli("request", "count")["record"]
+        self.run_cli(*args, first["request_id"], expected=2)
+        self.run_cli(*args, shown["request_id"], "--reason", "  ", expected=2)
+        self.run_cli("withdraw", "count", "--actor", "  ", "--reason", "中止",
+                     "--request-id", shown["request_id"], expected=2)
+        self.run_cli(*args, shown["request_id"], "--at", "2026-01-01T00:00:00", expected=2)
+        self.run_cli(*args, shown["request_id"])
+        closed = self.read(self.change)
+        self.append({**shown, "type": "approval", "actor": "依頼者", "at": "2026-01-01T00:00:00Z"})
+        self.assertIn("取り下げ", self.run_cli("validate", expected=1)["errors"][0]["message"])
+        self.write(self.change, {**closed, "targets": {"add": [REQ], "update": [], "delete": []}})
+        self.assertIn("初回の提示", self.run_cli("validate", expected=1)["errors"][0]["message"])
+        closed["records"][-1]["reason"] = "後から変更"
+        self.write(self.change, closed)
+        self.assertIn("履歴", self.run_cli("validate", expected=1)["errors"][0]["message"])
+
+    def test_completed_change_cannot_be_withdrawn(self):
+        semantic = self.start_verification(self.sample()["revision"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        before = self.change.read_bytes()
+        shown = next(r for r in self.read(self.change)["records"] if r["type"] == "presentation")
+        result = self.run_cli("withdraw", "count", "--actor", "依頼者", "--reason", "中止",
+                              "--request-id", shown["request_id"], expected=1)
+        self.assertIn("完了", result["message"])
+        self.assertEqual(before, self.change.read_bytes())
+
+    def test_request_locks_targets_at_first_presentation(self):
+        self.sample()
+        base = self.run_cli("build")["project_revision"]
+        change = self.read(self.change)
+        change.update(base_revision=base, kind="change", targets={"add": [], "update": [SPEC, TEST], "delete": []})
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        self.write(spec, {**self.read(spec), "title": "新しい仕様"})
+        self.write(self.change, change)
+        revision = self.run_cli("status")["revision"]
+        change["targets"]["update"].remove(TEST)
+        self.write(self.change, change)
+        unit = self.run_cli("status")
+        self.append({"type": "impact", "target": TEST, "actor": "依頼者", "action": "defer",
+                     "reason": "変更なし", "revision": unit["revision"], "basis": unit["impact_basis"][TEST]})
+        self.request()
+        original = self.read(self.change)
+        change["targets"]["update"].append(TEST)
+        self.write(self.change, {**original, "targets": change["targets"],
+                                 "records": original["records"] + [self.review(revision)]})
+        before = self.change.read_bytes()
+        for command in (("status",), ("next",), ("validate",), ("request", "count")):
+            result = self.run_cli(*command, expected=1)
+            self.assertIn("新しい変更単位", result["errors"][0]["message"])
+            self.assertNotIn("can_request", result["changes"][0])
+            self.assertEqual(self.change.read_bytes(), before)
+
+        # 後続の提示が現在の対象と一致していても、初回の提示との違いを検出する。
+        shown, _ = self.approval(revision)
+        self.append(shown)
+        self.assertIn("新しい変更単位", self.run_cli("validate", expected=1)["errors"][0]["message"])
+        self.write(self.change, {**original, "records": original["records"] + [shown]})
+        self.assertIn("新しい変更単位", self.run_cli("validate", expected=1)["errors"][0]["message"])
+        self.write(self.change, {**original, "targets": {"add": [], "update": [], "delete": [SPEC]}})
+        self.assertIn("新しい変更単位", self.run_cli("validate", expected=1)["errors"][0]["message"])
+
+    def test_approval_survives_unrelated_definition(self):
+        self.sample()
+        shown = self.request()["record"]
+        self.approve(shown)
+        skill = self.root / "skill"
+        shutil.copytree(SKILL, skill)
+        definitions = skill / "definitions/items.yaml"
+        data = self.read(definitions)
+        data["items"]["SCR"] = data["items"]["POL"].copy()
+        definitions.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        subprocess.run([sys.executable, "-B", skill / "scripts/generate.py"], check=True, capture_output=True)
+        config = self.specs / "tora.yaml"
+        from tora_lib.definitions import load_definitions
+        from tora_lib.revision import digest
+        self.write(config, {**self.read(config), "definitions_version": digest(load_definitions(skill / "definitions"))})
+        state = self.run_cli("status", cli=skill / "scripts/tora.py")
+        self.assertEqual(state["phase"], "実装")
+        self.assertEqual(state["revision"], shown["revision"])
+
+    def test_request_and_approval_common_stops(self):
+        self.sample()
+        shown = self.request()["record"]
+        initial = self.read(self.change)
+        for item in ({"type": "question", "topic": "確認"},
+                     {**self.review(shown["revision"]), "findings": ["要修正"]},
+                     {**self.review(shown["revision"]), "reviewer": "作成者"},
+                     {"type": "recheck", "topic": "期限"}):
+            with self.subTest(item=item):
+                self.write(self.change, initial)
+                self.append(item)
+                if item["type"] == "recheck":
+                    self.append({**self.exception(shown["revision"], "期限"), "expires": "2000-01-01"})
+                before = self.change.read_bytes()
+                self.run_cli("request", "count", expected=1)
+                self.approve(shown, expected=1)
+                self.run_cli("check", "count", "--before", expected=1)
+                self.assertEqual(before, self.change.read_bytes())
+        self.write(self.change, initial)
+        (self.root / shown["detail"][0]["path"]).write_text("古い生成物")
+        self.approve(shown, expected=1)
+
+    def test_test_and_review_stops(self):
+        state = self.checked()
+        self.map_tests()
+        self.outcome(state, R1)
+        self.outcome(state, R2)
+        current = {"revision": state["revision"], "implementation": state["implementation_version"]}
+        missing = self.outcome(state, TEST)
+        self.assertEqual(missing["stop_reasons"], ["実装レビューの記録がありません。"])
+        self.assertNotIn("completion_template", missing)
+        self.append(self.implementation_review(current))
+        change = self.read(self.change)
+        change["records"] = [r for r in change["records"] if r["type"] != "test"]
+        self.write(self.change, change)
+        self.assertIn("実行記録", self.run_cli("status")["stop_reasons"][0])
+        for result, acceptance, reason in (("error", "unknown", "実行エラー"), ("fail", "pass", "テストが未合格"),
+                                           ("pass", "fail", "受入判定")):
+            with self.subTest(result=result, acceptance=acceptance):
+                unit = self.outcome(state, TEST, result, acceptance)
+                self.assertIn(reason, unit["stop_reasons"][0])
+                self.assertNotIn("completion_template", unit)
+        self.outcome(state, TEST)
+        self.append({**self.implementation_review(current), "findings": ["修正必須"]})
+        self.assertIn("必須指摘", self.run_cli("status")["stop_reasons"][0])
+        self.append(self.implementation_review(current))
+        self.ready()
+        (self.root / "code.py").write_text(f"# Implements: {SPEC} @count\ndef count(text):\n    return 0\n")
+        changed = self.run_cli("status")
+        self.assertNotEqual(changed["implementation_version"], state["implementation_version"])
+        self.assertIn("実装レビューの記録がありません。", changed["stop_reasons"])
+        self.outcome(state, TEST, expected=1)
+
+    def test_semantic_stops_and_exceptions(self):
+        state = self.checked()
+        self.map_tests()
+        self.outcome(state, TEST)
+        self.outcome(state, R1, actor="作成者", expected=1)
+        self.outcome(state, R1)
+        current = {"revision": state["revision"], "implementation": state["implementation_version"]}
+        self.append(self.implementation_review(current))
+        for result in ("partial", "fail", "unknown"):
+            with self.subTest(result=result):
+                unit = self.outcome(state, R2, result)
+                self.assertIn(result, unit["stop_reasons"][0])
+                self.assertNotIn("completion_template", unit)
+        self.append({**self.exception(state["revision"], R2), "implementation": state["implementation_version"],
+                     "reason": "空文字の表示を確認できない"})
+        self.ready()
+
+    def test_plan_rechecks_coverage_and_reuses_results(self):
+        state = self.checked()
+        self.map_tests()
+        self.outcome(state, TEST)
+        self.outcome(state, R1)
+        self.outcome(state, R2)
+        self.append(self.implementation_review({"revision": state["revision"],
+                                                "implementation": state["implementation_version"]}))
+        old = self.ready()
+        path = self.req.with_name(f"{TEST}.yaml")
+        child = path.with_name("TEST-COUNT-002.yaml")
+        self.write(child, {**self.read(path), "id": child.stem, "kind": "regression"})
+        new = self.run_cli("status")
+        self.assertIn("網羅性", new["stop_reasons"][0])
+        self.map_tests(expected=2)
+        self.map_tests("--regression", child.stem)
+        self.assertIn(child.stem, self.run_cli("status")["stop_reasons"][0])
+        self.map_tests("--exclude", f"{child.stem}=対象外の条件")
+        unit = self.run_cli("status")
+        self.assertNotEqual(unit["test_plan_version"], old["test_plan_version"])
+        self.assertEqual(unit["tests"], [TEST])
+        self.assertNotIn("実行記録", "".join(unit["stop_reasons"]))
+        self.assertIn(child.stem, unit["stop_reasons"][0])
+        self.append({"type": "impact", "target": child.stem, "revision": unit["revision"],
+                     "basis": unit["impact_basis"][child.stem], "action": "defer", "actor": "依頼者", "reason": "別件"})
+        self.assertNotEqual(self.ready()["test_plan_version"], old["test_plan_version"])
+        self.map_tests("--exclude", f"{child.stem}=別の理由")
+        self.assertNotEqual(self.ready()["test_plan_version"], unit["test_plan_version"])
+
+    def test_record_test_rejects_input_from_before_regression_change(self):
+        self.checked()
+        path = self.req.with_name("TEST-COUNT-002.yaml")
+        item = {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": path.stem, "kind": "regression"}
+        self.write(path, item)
+        executed = self.map_tests("--regression", path.stem)
+        item["steps"][0]["expected"] = "空文字の結果が表示される"
+        self.write(path, item)
+        current = self.map_tests("--regression", path.stem)
+        for key in ("revision", "implementation_version"):
+            self.assertEqual(executed[key], current[key])
+        version = current["test_inputs"][path.stem]
+        self.assertNotEqual(executed["test_inputs"][path.stem], version)
+        for command in ("status", "next"):
+            self.assertIn(f"{path.stem} 入力版 {version}", self.run_cli(command, human=True))
+        before = self.change.read_bytes()
+        missing = self.run_cli("record-test", "count", "--target", path.stem, "--revision", current["revision"],
+                               "--implementation", current["implementation_version"], "--actor", "実行者",
+                               "--evidence", "実行ログ", "--result", "pass", "--acceptance", "pass", expected=2)
+        self.assertIn("--input", missing["message"])
+        rejected = self.outcome(executed, path.stem, expected=1)
+        self.assertIn("入力版", rejected["message"])
+        self.assertEqual(self.change.read_bytes(), before)
+        self.assertIn(f"{path.stem} のテスト実行記録がありません。", self.run_cli("status")["stop_reasons"])
+        self.assertEqual(self.outcome(current, path.stem)["record"]["input"], version)
+
+    def test_restored_regression_input_reuses_latest_matching_result(self):
+        self.checked()
+        path = self.req.with_name("TEST-COUNT-002.yaml")
+        original = {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": path.stem, "kind": "regression"}
+        self.write(path, original)
+        first = self.map_tests("--regression", path.stem)
+        self.outcome(first, path.stem, "fail")
+        passed = self.outcome(first, path.stem)["record"]
+        self.outcome(first, TEST)
+        self.outcome(first, R1)
+        self.outcome(first, R2)
+        self.append(self.implementation_review({"revision": first["revision"],
+                                                "implementation": first["implementation_version"]}))
+        self.write(path, {**original, "title": "変更後の確認"})
+        changed = self.map_tests("--regression", path.stem)
+        self.assertNotEqual(changed["test_inputs"][path.stem], passed["input"])
+        self.outcome(changed, path.stem, "fail")
+        self.write(path, original)
+        self.defer_impacts(self.map_tests("--regression", path.stem))
+        self.ready()
+        material = self.run_cli("semantic", "count")["material"]
+        self.assertIn(passed, material["tests"])
+        self.complete(at=None)
+        self.assertEqual(self.run_cli("validate")["phase"], "完了")
+
+    def automated_regression(self):
+        self.checked()
+        path = self.req.with_name("TEST-COUNT-002.yaml")
+        item = self.read(self.req.with_name(f"{TEST}.yaml"))
+        self.write(path, {**item, "id": path.stem, "kind": "regression",
+                          "automation": "automated", "code_ref": "code.py"})
+        self.map_tests("--regression", path.stem)
+        return path
+
+    def test_check_after_accepts_planned_regression_without_test_option(self):
+        path = self.automated_regression()
+        code = self.root / "code.py"
+        code.write_text(code.read_text() + f"# Verifies: {path.stem}\n")
+        recorded = self.run_cli("check", "count", "--after")["record"]
+        self.assertEqual(recorded["tests"], [TEST])
+        self.assertIn(path.stem, [binding["id"] for binding in recorded["bindings"]])
+
+    def test_check_after_requires_same_regression_binding_as_status(self):
+        path = self.automated_regression()
+        reason = f"{path.stem} の code.py に Verifies がありません。"
+        self.assertIn(reason, self.run_cli("status")["stop_reasons"])
+        blocked = self.run_cli("check", "count", "--after", expected=1)
+        self.assertIn(reason, blocked["message"])
+
+    def test_check_after_rerecords_added_regression_binding_only_with_current_plan(self):
+        path = self.automated_regression()
+        code = self.root / "code.py"
+        code.write_text(code.read_text() + f"# Verifies: {path.stem}\n")
+        self.assertIn("check --after", self.run_cli("status")["stop_reasons"][0])
+        item = self.read(path)
+        self.write(path, {**item, "title": "入力の変更"})
+        self.assertIn("境界違反", self.run_cli("check", "count", "--after", expected=1)["message"])
+        self.write(path, item)
+        extra = path.with_name("TEST-COUNT-003.yaml")
+        self.write(extra, {**item, "id": extra.stem})
+        self.assertIn("境界違反", self.run_cli("check", "count", "--after", expected=1)["message"])
+        self.map_tests("--regression", path.stem, "--exclude", f"{extra.stem}=対象外")
+        recorded = self.run_cli("check", "count", "--after", "--test", TEST)["record"]
+        state = self.run_cli("status")
+        self.assertEqual(state["bindings"], recorded["bindings"])
+        self.assertEqual(state["tests"], [TEST, path.stem])
+        self.assertNotIn("check --after", "".join(state["stop_reasons"]))
+
+    def test_shared_file_preserves_only_existing_unrelated_bindings(self):
+        self.sample()
+        other_spec = "SPEC-OTHER-001"
+        other_test = "TEST-OTHER-001"
+        self.write(self.req.with_name("REQ-OTHER-001.yaml"),
+                   {key: value for key, value in self.read(self.req).items()
+                    if key not in ("upstream", "uses_terms", "uses_params")} | {"id": "REQ-OTHER-001"})
+        for key in (SPEC, TEST):
+            original = self.req.with_name(f"{key}.yaml")
+            new = original.with_name(original.name.replace("COUNT", "OTHER"))
+            new.write_text(original.read_text().replace("COUNT", "OTHER"))
+        self.approve(self.request()["record"])
+        code = self.root / "code.py"
+        shared = (f"# Implements: {other_spec} @other\n# Verifies: {other_test}\n"
+                  "def other(): pass\ndef count(text): return len(text)\n")
+        code.write_text(shared)
+        before = ("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        after = ("check", "count", "--after")
+        self.run_cli(*before)
+        valid = f"# Implements: {SPEC} @count\n" + shared
+        for content, reason in (
+                (valid + f"# Implements: {other_spec} @count\n", "境界違反"),
+                (valid.replace("@other", "@count"), "境界違反"),
+                (valid.replace(f"# Verifies: {other_test}\n", ""), "消失"),
+                (valid + f"# Verifies: {other_test} @count\n", "境界違反")):
+            with self.subTest(content=content):
+                code.write_text(content)
+                self.assertIn(reason, self.run_cli(*after, expected=1)["message"])
+        self.run_cli(*before)
+        self.assertIn("境界違反", self.run_cli(*after, expected=1)["message"])
+        code.write_text(valid)
+        unit = self.run_cli(*after)
+        self.assertEqual(unit["tests"], [TEST])
+        self.assertEqual({b["id"] for b in unit["bindings"]}, {SPEC, other_spec, other_test})
+        semantic = self.record_verification(unit["revision"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.assertEqual(self.complete(at=None)["implementation_bindings"], unit["bindings"])
+
+    def test_approved_deletion_requires_removing_only_deleted_bindings(self):
+        self.sample()
+        base = self.run_cli("build")["project_revision"]
+        new_test = "TEST-COUNT-002"
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test.with_name(f"{new_test}.yaml"), {**self.read(test), "id": new_test,
+                   "upstream": [{"relation": "verifies", "id": REQ}]})
+        test.unlink()
+        self.req.with_name(f"{SPEC}.yaml").unlink()
+        change = self.read(self.change)
+        change.update(base_revision=base, kind="change",
+                      targets={"add": [new_test], "update": [], "delete": [SPEC, TEST]})
+        self.write(self.change, change)
+        self.approve(self.request()["record"])
+        code = self.root / "code.py"
+        original = f"# Implements: {SPEC} / {REQ}\n# Verifies: {TEST}\n"
+        code.write_text(original)
+        self.run_cli("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        after = ("check", "count", "--after")
+        rejected = self.run_cli(*after, expected=1)
+        self.assertIn(SPEC, rejected["message"])
+        self.assertIn(TEST, rejected["message"])
+        code.write_text("pass\n")
+        self.assertIn(f"{REQ} が消失", self.run_cli(*after, expected=1)["message"])
+        remaining = f"# Implements: {REQ}\n"
+        code.write_text(remaining)
+        unit = self.run_cli(*after)
+        self.assertEqual(unit["record"]["bindings"], self.bindings(REQ))
+        code.write_text(original)
+        blocked = self.run_cli("status")
+        self.assertTrue(any(SPEC in reason for reason in blocked["stop_reasons"]))
+        code.write_text(remaining)
+        self.map_tests()
+        self.outcome(unit, new_test)
+        self.outcome(unit, "count")
+        self.append(self.implementation_review({"revision": unit["revision"],
+                                                "implementation": unit["implementation_version"]}))
+        self.complete(at=None)
+        code.unlink()
+        self.assertEqual(self.run_cli("validate")["phase"], "完了")
+        change = self.read(self.change)
+        records = change["records"]
+        impl = next(r for r in records if r["type"] == "implementation")
+        for bindings in ([], self.bindings(REQ) + self.bindings(SPEC)):
+            impl["bindings"] = bindings
+            self.assertIn("束縛", completion_problem(records[:-1], records[-1], change))
+
+    def test_boundary_rerecord_preserves_bindings_before_first_implementation(self):
+        self.sample()
+        self.approve(self.request()["record"])
+        code = self.root / "code.py"
+        original = f"# Implements: {SPEC} / {REQ}\n"
+        code.write_text(original)
+        before = ("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        after = ("check", "count", "--after")
+        self.run_cli(*before)
+        code.write_text(f"# Implements: {SPEC}\n")
+        self.assertIn(f"{REQ} が消失", self.run_cli(*after, expected=1)["message"])
+        self.run_cli(*before)
+        history = self.change.read_bytes()
+        self.assertIn(f"{REQ} が消失", self.run_cli(*after, expected=1)["message"])
+        self.assertEqual(history, self.change.read_bytes())
+        code.write_text(original)
+        unit = self.run_cli(*after)
+        self.assertEqual(unit["record"]["bindings"], self.bindings() + self.bindings(REQ))
+        semantic = self.record_verification(unit["revision"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete(at=None)
+        change = self.read(self.change)
+        records = change["records"]
+        impl = next(r for r in records if r["type"] == "implementation")
+        impl["bindings"] = records[-1]["implementation_bindings"] = self.bindings()
+        self.assertIn(f"{REQ} が消失", completion_problem(records[:-1], records[-1], change))
+
+    def test_added_binding_requires_rerecord_before_completion(self):
+        unit = self.checked()
+        code = self.root / "code.py"
+        code.write_text(code.read_text() + f"# Implements: {REQ}\n")
+        semantic = self.record_verification(unit["revision"])
+        self.assertNotEqual(semantic["implementation"], unit["implementation_version"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        blocked = self.run_cli("status")
+        self.assertNotIn("completion_template", blocked)
+        self.assertIn("check --after", blocked["stop_reasons"][0])
+        self.complete(at=None, expected=1)
+        recorded = self.run_cli("check", "count", "--after")["record"]
+        self.assertEqual(self.ready()["implementation_bindings"], recorded["bindings"])
+        completion = self.complete(at=None)
+        self.assertEqual(completion["implementation_bindings"], recorded["bindings"])
+        code.unlink()
+        self.assertEqual(self.run_cli("validate")["phase"], "完了")
+        change = self.read(self.change)
+        history = change["records"][:-1]
+        reordered = {**completion, "implementation_bindings": recorded["bindings"][::-1]}
+        self.assertIsNone(completion_problem(history, reordered, change))
+        self.write(self.change, {**change, "records": history})
+        self.append_completion_record({**completion, "implementation_bindings": recorded["bindings"][:1]})
+        self.assertNotEqual(self.run_cli("status")["phase"], "完了")
+
+    def test_boundary_rerecord_preserves_implementation_bindings(self):
+        self.checked()
+        path = self.root / "code.py"
+        original = path.read_text()
+        path.write_text(original.replace(" @count", ""))
+        self.assertIn("消失", self.run_cli("check", "count", "--after", expected=1)["message"])
+        self.run_cli("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        before = self.change.read_bytes()
+        rejected = self.run_cli("check", "count", "--after", expected=1)
+        self.assertIn(f"{SPEC} @count が消失", rejected["message"])
+        self.assertEqual(self.change.read_bytes(), before)
+        path.write_text(original)
+        self.run_cli("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        self.run_cli("check", "count", "--after")
+
+    def test_multiline_string_cannot_satisfy_required_binding(self):
+        self.sample()
+        self.approve(self.request()["record"])
+        code = self.root / "code.py"
+        code.write_text(f'example = """\n# Implements: {SPEC}\n"""\n')
+        boundary = self.run_cli("check", "count", "--before", "--file", code.name, "--author", "作成者")
+        self.assertEqual(boundary["record"]["bindings"], [])
+        rejected = self.run_cli("check", "count", "--after", expected=1)
+        self.assertIn(f"{SPEC} の Implements がありません", rejected["message"])
+        code.write_text(f"# Implements: {SPEC}\n" + code.read_text())
+        self.assertEqual(self.run_cli("check", "count", "--after")["phase"], "検証")
+
+    def test_binding_moves_preserve_history_through_completion(self):
+        self.checked()
+        code = self.root / "code.py"
+        util = self.root / "util.py"
+        check = ("check", "count", "--after")
+        decision = ("--actor", "依頼者", "--reason", "関数を分離")
+        rename = ("--move", "Implements", SPEC, "code.py", "count", "code.py", "length")
+        code.write_text(code.read_text().replace("count", "length"))
+        self.assertIn("消失", self.run_cli(*check, expected=1)["message"])
+        self.assertIn("--move", self.run_cli("next", human=True))
+        self.run_cli(*check, *rename, expected=2)
+        record = self.run_cli(*check, *rename, *decision)["record"]
+        self.assertEqual(record["moves"], [{
+            "from": {**self.bindings()[0], "anchor": "count"},
+            "to": {**self.bindings()[0], "anchor": "length"},
+            "actor": "依頼者", "reason": "関数を分離"}])
+        self.run_cli("check", "count", "--before", "--file", "code.py", "--file", "util.py", "--author", "作成者")
+        util.write_text(code.read_text())
+        code.write_text("pass\n")
+        move = ("--move", "Implements", SPEC, "code.py", "length", "util.py", "length")
+        self.assertIn("消失", self.run_cli(*check, expected=1)["message"])
+        self.run_cli(*check, *move, *decision)
+        unit = self.run_cli(*check)
+        self.assertEqual(unit["bindings"][0]["path"], "util.py")
+        semantic = self.record_verification(unit["revision"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete(at=None)
+        util.unlink()
+        self.assertEqual(self.run_cli("status")["phase"], "完了")
+
+    def test_missing_historical_move_blocks_validation_and_completion(self):
+        self.checked()
+        code = self.root / "code.py"
+        code.write_text(code.read_text().replace("count", "length"))
+        check = ("check", "count", "--after")
+        self.run_cli(*check, "--move", "Implements", SPEC, "code.py", "count", "code.py", "length",
+                     "--actor", "依頼者", "--reason", "改名")
+        unit = self.run_cli(*check)
+        semantic = self.record_verification(unit["revision"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.ready()
+        data = self.read(self.change)
+        next(record for record in data["records"] if "moves" in record).pop("moves")
+        self.write(self.change, data)
+        for command in ("validate", "status", "next"):
+            result = self.run_cli(command, expected=1)
+            self.assertIn("@count が消失", result["errors"][0]["message"])
+            self.assertNotIn("completion_template", result["changes"][0])
+        self.complete(at=None, expected=1)
+
+    def test_binding_move_requires_code_definition_on_append_and_verification(self):
+        self.checked()
+        code = self.root / "code.py"
+        renamed = code.read_text().replace("count", "length")
+        fake = f'# Implements: {SPEC} @length\nexample = """\ndef length(text): pass\n"""\n'
+        move = ("check", "count", "--after", "--move", "Implements", SPEC,
+                "code.py", "count", "code.py", "length", "--actor", "依頼者", "--reason", "改名")
+        code.write_text(fake)
+        before = self.change.read_bytes()
+        self.assertIn("@length の定義がありません", self.run_cli(*move, expected=1)["message"])
+        self.assertEqual(self.change.read_bytes(), before)
+        code.write_text(renamed)
+        unit = self.run_cli(*move)
+        semantic = self.record_verification(unit["revision"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.ready()
+        code.write_text(fake)
+        result = self.run_cli("status")
+        self.assertIn("@length の定義がありません", " ".join(result["stop_reasons"]))
+        self.assertNotIn("completion_template", result)
+
+    def test_binding_move_rejects_missing_definition_and_unmatched_loss(self):
+        self.checked()
+        code = self.root / "code.py"
+        other = f"# Implements: {SPEC} @extra\ndef extra(): pass\n"
+        original = code.read_text() + other
+        code.write_text(original)
+        self.run_cli("check", "count", "--after")
+        check = ("check", "count", "--after", "--actor", "依頼者", "--reason", "関数名を変更")
+        move = ("--move", "Implements", SPEC, "code.py", "count", "code.py", "other")
+        before = self.change.read_bytes()
+        code.write_text(original.replace("@count", "@other"))
+        self.assertIn("定義がありません", self.run_cli(*check, *move, expected=1)["message"])
+        code.write_text(original.replace("count", "other").replace(other, ""))
+        self.assertIn("@extra が消失", self.run_cli(*check, *move, expected=1)["message"])
+        code.write_text(original.replace("count", "other"))
+        self.assertIn("一対一", self.run_cli(*check, *move, *move, expected=1)["message"])
+        self.assertIn("消失", self.run_cli(*check, *move[:-1], "missing", expected=1)["message"])
+        self.assertEqual(before, self.change.read_bytes())
+        self.run_cli(*check, *move)
+        code.write_text(original)
+        self.assertIn("消失", self.run_cli("check", "count", "--after", expected=1)["message"])
+        self.assertIn("@other が消失", self.run_cli("next", human=True))
+        data = self.read(self.change)
+        data["records"][-1]["moves"][0]["to"]["anchor"] = "missing"
+        self.write(self.change, data)
+        self.assertIn("一対一", self.run_cli("validate", expected=1)["errors"][0]["message"])
+        data["records"][-1]["moves"][0]["to"]["anchor"] = "not an anchor"
+        self.write(self.change, data)
+        self.assertIn("anchor", self.run_cli("validate", expected=1)["errors"][0]["message"])
+
+    def test_tsx_type_parameter_names_with_dollar_and_comment(self):
+        tail = f"\n// Implements: {SPEC} @g\nfunction g() {{}}\n"
+        for head in ("const f = <$T extends string>(x: $T) => x",
+                     "const f = <$T>(x: $T) => x",
+                     "const f = <const /*c*/ T>(x: T) => x"):
+            bindings, names = scan_bindings(Path("x.tsx"), (head + tail).encode(), anchors=True)
+            self.assertEqual([row[0] for row in bindings], [1], head)
+            self.assertIn("g", names)
+
+    def test_existing_anchor_after_jsx_or_go_raw_string(self):
+        self.sample()
+        self.approve(self.request()["record"])
+        files = {
+            "View.tsx": f"// Implements: {SPEC} @View\n"
+                        "export const Spinner = () => <span />\n"
+                        "export function View() { return <div /> }\n",
+            "count.go": f"// Implements: {SPEC} @length\n"
+                        "const label = `count`\nvar length = 3\n",
+        }
+        for name, content in files.items():
+            (self.root / name).write_text(content)
+        self.run_cli("check", "count", "--before", "--file", "View.tsx", "--file", "count.go",
+                     "--author", "作成者")
+        self.assertEqual(self.run_cli("check", "count", "--after")["phase"], "検証")
+
+    def test_binding_anchors_and_boundary(self):
+        self.checked()
+        path = self.root / "code.py"
+        original = path.read_text()
+        self.run_cli("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        for content, reason in ((original.replace("def count", "def other"), "アンカー"),
+                                (original.replace(" @count", ""), "消失"),
+                                (original + f"# Verifies: {SPEC}\n", "境界違反"),
+                                (original + "# Implements: SPEC-COUNT-999\n", "束縛先")):
+            with self.subTest(reason=reason):
+                path.write_text(content)
+                self.assertIn(reason, self.run_cli("check", "count", "--after", expected=1)["message"])
+        path.write_text(original)
+        (self.root / "extra.py").write_text(f"# Verifies: {TEST}\n")
+        self.assertIn("境界違反", self.run_cli("check", "count", "--after", "--file", "code.py",
+                                               "--file", "extra.py", expected=1)["message"])
+
+    def test_automated_test_requires_verifies_at_code_ref(self):
+        self.sample()
+        path = self.req.with_name(f"{TEST}.yaml")
+        self.write(path, {**self.read(path), "automation": "automated", "code_ref": "test_count.py"})
+        self.approve(self.request()["record"])
+        self.run_cli("check", "count", "--before", "--author", "作成者", "--file", "code.py",
+                     "--file", "test_count.py")
+        (self.root / "code.py").write_text(f"# Implements: {SPEC}\n")
+        test = self.root / "test_count.py"
+        test.write_text("def test_count():\n    pass\n")
+        blocked = self.run_cli("check", "count", "--after", expected=1)
+        self.assertIn("Verifies", blocked["message"])
+        test.write_text(f"# Verifies: {TEST} @test_count\n" + test.read_text())
+        state = self.run_cli("check", "count", "--after")
+        self.assertEqual(state["phase"], "検証")
+        self.assertEqual(state["record"]["bindings"][1]["anchor"], "test_count")
+        test.write_text("def test_count():\n    pass\n")
+        blocked = self.run_cli("status")
+        self.assertIn("消失", blocked["stop_reasons"][1])
+        self.assertNotIn("completion_template", blocked)
+        test.write_text(f"# Verifies: {TEST} @test_length\ndef test_length(): pass\n")
+        state = self.run_cli("check", "count", "--after", "--move", "Verifies", TEST,
+                             "test_count.py", "test_count", "test_count.py", "test_length",
+                             "--actor", "依頼者", "--reason", "テスト名を変更")
+        self.assertEqual(state["record"]["moves"][0]["to"]["anchor"], "test_length")
+
+    def test_operation_settings(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        original = self.read(config)
+        self.assertEqual(original["review_limit"], 2)
+        self.assertEqual(original["intake_exclude"], [])
+        shown = self.request()["record"]
+        approved = self.approve(shown)
+        for settings in ({"review_limit": 0, "intake_exclude": ["dist", "build/cache"]},
+                         {"review_limit": 5}, {}):
+            self.write(config, {**original, **settings})
+            state = self.run_cli("next")
+            self.assertEqual(state["project_revision"], approved["project_revision"])
+            self.assertEqual(state["revision"], shown["revision"])
+            self.assertTrue(state["can_implement"])
+        for key, invalid in (("review_limit", [True, -1, 1.0, "2", None]),
+                             ("intake_exclude", [None, "dist", [1], [False], [" "], ["."], ["/tmp"],
+                                                 ["../out"], ["src/../out"], ["C:\\cache"], ["*.log"],
+                                                 ["dist", "dist/"]])):
+            for value in invalid:
+                with self.subTest(key=key, value=value):
+                    self.write(config, {**original, key: value})
+                    error = self.run_cli("validate", expected=2)
+                    self.assertIn("specs/tora.yaml", error["message"])
+                    self.assertIn(key, error["message"])
+        self.write(config, {**original, "review_limit": 1, "intake_exclude": ["out"]})
+        self.run_cli("pack", "enable", "design")
+        self.assertEqual(self.read(config)["review_limit"], 1)
+        self.assertEqual(self.read(config)["intake_exclude"], ["out"])
+
+    def test_spec_review_limit_and_resume(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        settings = self.read(config)
+        del settings["review_limit"], settings["intake_exclude"]
+        self.write(config, settings)
+        for count in range(1, 4):
+            self.write(self.req, {**self.read(self.req), "title": f"文字数の表示 {count}"})
+            revision = self.run_cli("status")["revision"]
+            self.append({**self.review(revision), "findings": ["用語", "根拠"]})
+            state = self.run_cli("status")
+            self.assertEqual(state["phase"], "作成")
+            if count < 3:
+                self.assertEqual(state["human_decisions"], [])
+        for command in ("status", "next"):
+            state = self.run_cli(command)
+            for key in ("stop_reasons", "human_decisions"):
+                self.assertIn("仕様レビューで必須指摘が 3 回連続", " ".join(state[key]))
+            self.assertIn("review_continue", state["next_actions"][0])
+            guidance = state["next_actions"][1]
+            self.assertIn("specs/tora.yaml の review_policy", guidance)
+            self.assertIn("個人情報・認証情報・金銭・法規制の確認は全範囲で必須", guidance)
+            self.assertEqual(state["changes"][0]["next_actions"], state["next_actions"])
+            output = self.run_cli(command, human=True)
+            self.assertLess(output.index("review_continue"), output.index(guidance))
+            self.assertNotIn("can_request", state)
+        self.run_cli("request", "count", expected=1)
+        decision = {"type": "review_continue", "review": "review", "actor": "依頼者", "reason": "方針を変更"}
+        self.append(decision)
+        state = self.run_cli("next")
+        self.assertEqual(state["human_decisions"], [])
+        self.assertIn("必須指摘", state["stop_reasons"][0])
+        self.assertNotIn("can_request", state)
+        self.append({**self.review(revision), "findings": ["要修正"]})
+        self.assertEqual(self.run_cli("status")["human_decisions"], [])
+        self.assertTrue(self.request()["can_approve"])
+
+    def test_review_limit_uses_policy_and_resets_on_clear_review(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "review_limit": 1, "review_policy": "personal"})
+        review = self.review(self.run_cli("status")["revision"])
+        required = {**review, "assessment": [{"category": "legal", "finding": "要修正", "reason": "根拠"}]}
+        optional = {**review, "assessment": [{"category": "abuse", "finding": "提案", "reason": "根拠"}]}
+        self.append(required, optional, required)
+        self.assertEqual(self.run_cli("next")["human_decisions"], [])
+        self.append(required)
+        self.assertIn("2 回連続", self.run_cli("status")["human_decisions"][0])
+        self.append(review)
+        self.assertTrue(self.run_cli("status")["can_request"])
+        self.write(config, {**self.read(config), "review_limit": 0})
+        self.append(required)
+        self.assertIn("1 回連続", self.run_cli("next")["human_decisions"][0])
+        self.append({"type": "review_continue", "review": "review", "actor": "依頼者", "reason": " "})
+        self.assertIn("空白", self.run_cli("validate", expected=1)["errors"][0]["message"])
+
+    def test_implementation_review_limit_across_versions(self):
+        state = self.checked()
+        revision = state["revision"]
+        code = self.root / "code.py"
+        for count in range(1, 4):
+            code.write_text(f"# Implements: {SPEC} @count\ndef count(text):\n    return {count}\n")
+            current = {"revision": revision, "implementation": self.run_cli("status")["implementation_version"]}
+            self.append({**self.implementation_review(current), "findings": ["修正必須"]})
+            if count < 3:
+                self.assertTrue(self.run_cli("status")["can_implement"])
+        for command in ("status", "next"):
+            blocked = self.run_cli(command)
+            self.assertEqual(blocked["phase"], "検証")
+            self.assertIn("実装レビューで必須指摘が 3 回連続", " ".join(blocked["stop_reasons"]))
+            self.assertIn("人の判断", blocked["human_decisions"][0])
+            self.assertIn("implementation_review", blocked["next_actions"][0])
+            self.assertNotIn("can_implement", blocked)
+            self.assertNotIn("completion_template", blocked)
+        self.run_cli("check", "count", "--before", expected=1)
+        self.complete(expected=1)
+        decision = {"type": "review_continue", "review": "review", "actor": "依頼者", "reason": "再確認"}
+        self.append(decision)
+        self.assertNotIn("can_implement", self.run_cli("next"))
+        self.append({**decision, "review": "implementation_review"})
+        resumed = self.run_cli("next")
+        self.assertTrue(resumed["can_implement"])
+        self.assertIn("必須指摘", " ".join(resumed["stop_reasons"]))
+        self.assertEqual(resumed["human_decisions"], [])
+
+    def test_review_policy_guidance_for_authoring_and_implementation(self):
+        self.sample()
+        for policy, focus in (
+            ("personal", ("個人", "通常利用")),
+            ("limited", ("限定", "権限", "データの取り違え")),
+            ("public", ("公開", "悪用", "権限", "入力検証", "認証情報の扱い", "最初から")),
+        ):
+            revision = self.run_cli("init", "--review-policy", policy)["revision"]
+            self.append({**self.review(revision), "findings": ["受入条件を補う"]})
+            for phase in ("作成", "実装"):
+                if phase == "実装":
+                    self.append(self.review(revision), *self.approval(revision))
+                for command in ("status", "next"):
+                    with self.subTest(policy=policy, phase=phase, command=command):
+                        unit = self.run_cli(command)["changes"][0]
+                        self.assertEqual(unit["phase"], phase)
+                        self.assertEqual(unit["review_policy"], policy)
+                        guidance = unit["next_actions"][-1]
+                        for term in (*focus, policy, "specs/tora.yaml", "review_policy",
+                                     "個人情報・認証情報・金銭・法規制", "全範囲で必須"):
+                            self.assertIn(term, guidance)
+                        self.assertIn(guidance, self.run_cli(command, human=True))
+
+    def test_review_policy_guidance_before_creating_added_target(self):
+        self.sample()
+        self.run_cli("init", "--review-policy", "limited")
+        change = self.read(self.change)
+        missing = "REQ-COUNT-002"
+        change["targets"]["add"].append(missing)
+        self.write(self.change, change)
+
+        for command in ("status", "next"):
+            with self.subTest(command=command):
+                result = self.run_cli(command, expected=1)
+                error = f"変更対象 {missing} がありません。"
+                self.assertIn(error, [issue["message"] for issue in result["errors"]])
+                for state in (result, result["changes"][0]):
+                    self.assertEqual(state["phase"], "作成")
+                    actions = "\n".join(state["next_actions"])
+                    for term in ("検証エラーを修正して再検証する", "specs/tora.yaml の review_policy",
+                                 "限定（limited）", "権限とデータの取り違え", "全範囲で必須"):
+                        self.assertIn(term, actions)
+                output = self.run_cli(command, expected=1, human=True)
+                self.assertIn(error, output)
+                self.assertIn("検証エラーを修正して再検証する", output)
+                self.assertIn("権限とデータの取り違え", output)
+
+    def test_review_policy(self):
+        self.sample()
+        for policy, categories in (("personal", {"normal"}), ("limited", {"normal", "access"}),
+                                   ("public", {"normal", "access", "abuse"})):
+            revision = self.run_cli("init", "--review-policy", policy)["revision"]
+            for category in ("normal", "access", "abuse", "credentials", "privacy", "money", "legal"):
+                with self.subTest(policy=policy, category=category):
+                    self.append({**self.review(revision), "assessment": [
+                        {"category": category, "finding": "確認事項", "reason": "想定される影響"}]})
+                    expected = "作成" if category in categories | {"credentials", "privacy", "money", "legal"} else "承認"
+                    self.assertEqual(self.run_cli("status")["phase"], expected)
+
+    def test_parent_judgment_after_question_resolution(self):
+        self.sample()
+        self.append({"type": "question", "topic": "未決"})
+        path, child = self.add_child_test()
+        child["id"] = "a-child"
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].append(self.review(extra["revision"]))
+        self.write(path, child)
+        self.append({"type": "decision", "topic": "未決", "actor": "依頼者", "outcome": "resolved", "reason": "確定"})
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertIn("判断待ち", extra["stop_reasons"][0])
+        self.assertNotIn("完了待ち", extra["stop_reasons"][0])
+        key = child["targets"]["add"][0]
+        self.append({"type": "impact", "target": key, "revision": parent["revision"],
+                     "basis": parent["impact_basis"][key], "action": "defer", "actor": "依頼者", "reason": "別件"})
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertEqual(parent["phase"], "レビュー")
+        self.assertTrue(extra["can_request"])
+
+    def test_guidance_for_children_and_unrelated_errors(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision))
+        path, child = self.add_child_test()
+        child["id"] = "a-child"
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].append(self.review(extra["revision"]))
+        self.write(path, child)
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertTrue(parent["can_request"])
+        self.assertNotIn("can_request", extra)
+        for command in ("status", "next"):
+            child_state = self.run_cli(command)["changes"][1]
+            self.assertIn("親の提示を優先", child_state["stop_reasons"][0])
+            self.assertIn("count", child_state["stop_reasons"][0])
+            self.assertIn("影響判断", child_state["next_actions"][0])
+            self.assertIn("工程を再確認", child_state["next_actions"][0])
+            self.assertNotIn("完了待ち", child_state["stop_reasons"][0])
+        self.run_cli("request", "a-child", expected=1)
+        self.append({"type": "question", "topic": "親の未決"})
+        self.append({"type": "decision", "topic": "親の未決", "actor": "依頼者", "reason": "解決", "outcome": "resolved"})
+        parent, extra = self.run_cli("next")["changes"]
+        self.assertTrue(parent["can_request"])
+        self.assertNotIn("can_request", extra)
+        path.unlink()
+        self.req.with_name("TEST-COUNT-002.yaml").unlink()
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.ready()
+        self.write(path, {"id": "broken"})
+        self.assertNotIn("tora complete", self.run_cli("next", expected=1, human=True))
+        self.assertNotIn("completion_template", self.run_cli("next", expected=1)["changes"][0])

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "ログ登録簿",
+  "type": "object",
+  "properties": {
+    "events": {
+      "title": "ログイベント",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "title": "イベント名",
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "title": "重大度",
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error",
+              "critical"
+            ]
+          },
+          "trigger": {
+            "title": "契機",
+            "type": "string",
+            "minLength": 1
+          },
+          "fields": {
+            "title": "記録項目",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "event",
+          "severity",
+          "trigger",
+          "fields"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "events"
+  ],
+  "additionalProperties": false
+}
