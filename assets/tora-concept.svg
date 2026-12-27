@@ -1,6 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="744" height="408" viewBox="0 0 744 408" xml:lang="ja" role="img" aria-labelledby="title description">
   <title id="title">TORAの仕様駆動開発</title>
   <desc id="description">人とAIが対話し、AIが仕様の正本であるYAMLを更新します。人はYAMLから生成した仕様書を確認し、判断・承認します。ワークフローCLIは記録から工程を判定し、AIに次の作業を案内します。未決事項があれば承認・完了への進行を止めます。AIは承認済みの仕様に沿って実装します。</desc>
+  <style>
+    @media print, (prefers-reduced-motion: reduce) {
+      #flow { display: none; }
+    }
+  </style>
   <rect width="744" height="408" fill="#fff"/>
   <g font-family="Noto Sans CJK JP, Hiragino Sans, Yu Gothic, Meiryo, sans-serif" text-anchor="middle" fill="#24374b" font-size="15">
     <!-- 人とAIの対話 -->
@@ -49,5 +54,63 @@
     <text x="138" y="364">Markdown・HTML</text>
     <text x="561" y="350">工程判定・次にやることの案内</text>
     <text x="561" y="374" fill="#974619" font-weight="bold">未決事項があれば承認・完了の前で停止</text>
+  </g>
+
+  <!-- 14秒の流れ。点は矢印の中心線をたどり、到着先の枠を強調する。 -->
+  <g id="flow" pointer-events="none">
+    <g fill="#174a80" stroke="#fff" stroke-width="1.5">
+      <!-- 人とAIの対話 -->
+      <circle r="5" opacity="0">
+        <animate id="dialogue" attributeName="opacity" begin="0s;dialogue.end" dur="14s"
+                 values="0;1;1;0;0" keyTimes="0;0.015;0.24;0.26;1"/>
+        <animateMotion begin="dialogue.begin" dur="3.64s" path="M268 64H476"
+                       calcMode="linear" keyPoints="0;1;0;1" keyTimes="0;0.33;0.66;1"/>
+      </circle>
+
+      <!-- 仕様書の確認とAIへの案内 -->
+      <g opacity="0">
+        <animate attributeName="opacity" begin="dialogue.begin+9s" dur="2.6s" values="0;1;1;0" keyTimes="0;0.1;0.9;1"/>
+        <circle r="5">
+          <animateMotion begin="dialogue.begin+9s" dur="2.6s" path="M138 288V118"/>
+        </circle>
+        <circle r="5">
+          <animateMotion begin="dialogue.begin+9s" dur="2.6s" path="M606 288V118"/>
+        </circle>
+      </g>
+    </g>
+
+    <g fill="#10665d" stroke="#fff" stroke-width="1.5">
+      <!-- AIによる更新 -->
+      <circle r="5" opacity="0">
+        <animate attributeName="opacity" begin="dialogue.begin+3.6s" dur="2s" values="0;1;1;0" keyTimes="0;0.1;0.9;1"/>
+        <animateMotion begin="dialogue.begin+3.6s" dur="2s" path="M526 106V202H502"/>
+      </circle>
+
+      <!-- 正本から仕様書と工程判定へ -->
+      <g opacity="0">
+        <animate attributeName="opacity" begin="dialogue.begin+6s" dur="2.2s" values="0;1;1;0" keyTimes="0;0.1;0.9;1"/>
+        <circle r="5">
+          <animateMotion begin="dialogue.begin+6s" dur="2.2s" path="M310 246V268H214V288"/>
+        </circle>
+        <circle r="5">
+          <animateMotion begin="dialogue.begin+6s" dur="2.2s" path="M434 246V268H530V288"/>
+        </circle>
+      </g>
+    </g>
+
+    <g fill="none" stroke="#10665d" stroke-width="2">
+      <rect x="248" y="154" width="248" height="96" rx="16" opacity="0">
+        <animate attributeName="opacity" begin="dialogue.begin+5.3s" dur="1.5s" values="0;0.8;0.8;0"/>
+      </rect>
+      <g opacity="0">
+        <animate attributeName="opacity" begin="dialogue.begin+7.9s" dur="1.8s" values="0;0.8;0.8;0"/>
+        <rect x="20" y="298" width="236" height="92" rx="12"/>
+        <rect x="398" y="298" width="326" height="92" rx="12"/>
+      </g>
+      <!-- 未決事項がある場合の停止条件 -->
+      <path d="M426 380H696" stroke="#974619" stroke-linecap="round" opacity="0">
+        <animate attributeName="opacity" begin="dialogue.begin+11.6s" dur="2.2s" values="0;1;1;0"/>
+      </path>
+    </g>
   </g>
 </svg>
