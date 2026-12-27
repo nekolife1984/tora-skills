@@ -17,7 +17,7 @@ from .revision import digest
 
 
 SKILL = Path(__file__).resolve().parents[2]
-CLI_VERSION = "3.0.0"
+CLI_VERSION = "3.1.0"
 FORMAT_VERSION = 4
 CONFIG = Path("specs/tora.yaml")
 SOURCE = Path("specs/yaml")
@@ -159,6 +159,14 @@ class Project:
             if not isinstance(self.config, dict):
                 raise ValueError("specs/tora.yaml の構造が不正です。")
             for key, value in self.versions.items():
+                if key == "cli_version":
+                    recorded = self.config.get(key)
+                    # 同じメジャー版の記録は互換とし、init で現在の版へ更新する。
+                    # 形式や定義の不一致は format_version と definitions_version で止める。
+                    if not (isinstance(recorded, str)
+                            and re.fullmatch(rf"{re.escape(CLI_VERSION.split('.')[0])}\.\d+\.\d+", recorded)):
+                        raise migration(f"{key} が一致しません（記録値 {recorded}、対応値 {value}）")
+                    continue
                 if self.config.get(key) != value or type(self.config[key]) is not type(value):
                     raise migration(f"{key} が一致しません（記録値 {self.config.get(key)}、対応値 {value}）")
         if review_policy:
@@ -208,7 +216,9 @@ class Project:
             for folder in (SOURCE / "items", CHANGES):
                 (self.root / folder).mkdir(parents=True, exist_ok=True)
             self.install(init, set(self.enabled) - set(selected))
-            if not path.exists() or review_policy or purpose is not None or title is not None or domains or set(selected) != set(self.enabled):
+            if (not path.exists() or review_policy or purpose is not None or title is not None or domains
+                    or set(selected) != set(self.enabled) or self.config.get("cli_version") != CLI_VERSION):
+                self.config["cli_version"] = CLI_VERSION
                 path.write_text(yaml.safe_dump(self.config, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
     def install(self, init, added):
