@@ -1,0 +1,13 @@
+id: SPEC-COUNT-001
+title: 文字数の計算
+description: 送信時に入力の文字数を表示する。
+rationale: 送信した内容を確認できるようにする。
+upstream:
+  - {relation: satisfies, id: REQ-COUNT-001}
+rules:
+  - id: R1
+    pattern: event-driven
+    text: 送信された文字列のUnicodeコードポイント数を十進数で表示する。
+  - id: R2
+    pattern: event-driven
+    text: 空文字の送信時は0を表示する。

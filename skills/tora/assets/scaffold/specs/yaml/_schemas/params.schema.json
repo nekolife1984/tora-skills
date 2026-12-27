@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "パラメータ",
+  "type": "object",
+  "properties": {
+    "parameters": {
+      "title": "パラメータ",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "title": "名前",
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "title": "値"
+          },
+          "unit": {
+            "title": "単位",
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "title": "説明",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "parameters"
+  ],
+  "additionalProperties": false
+}

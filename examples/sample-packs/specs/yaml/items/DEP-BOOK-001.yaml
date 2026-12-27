@@ -1,0 +1,11 @@
+id: DEP-BOOK-001
+title: 予約サービスの配備
+description: 通知ジョブを稼働させる。
+rationale: 開館日の通知を自動化する。
+upstream:
+  - {relation: based_on, id: JOB-BOOK-001}
+environments: [本番]
+components:
+  - {name: 通知ジョブ, artifact: notify.py, environment: 本番}
+steps: [通知ジョブを配置する, 起動時刻を確認する]
+rollback: 旧版のジョブを再配置する。

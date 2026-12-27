@@ -1,0 +1,9 @@
+id: REQ-BOOK-001
+title: 図書の予約
+description: 利用者が図書を予約し、受取可能になったら通知を受け取る。
+rationale: 来館前に取り置きを確認できるようにする。
+priority: must
+uses_terms: [取り置き]
+uses_params: [保管日数]
+upstream:
+  - {relation: governed_by, id: POL-BOOK-001}

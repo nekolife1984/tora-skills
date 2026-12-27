@@ -1,0 +1,20 @@
+id: legacy-count
+source:
+  locator: docs/legacy-count.md
+  path: docs/legacy-count.md
+  digest: a464332be0ca1998717f8f1c081f4dadbfb1cfc3f540e84ca41ce229966ef344
+target: 送信時の文字数表示
+candidates:
+  - id: length
+    title: 入力の長さを確認できる
+    rationale: 送信結果を確認するという利用者の目的を一つの要件にまとめるため。
+    entries: [result]
+    item: REQ-COUNT-001
+entries:
+  - id: result
+    locator: 送信結果
+    status: mapped
+    order: 1
+    items: [REQ-COUNT-001, SPEC-COUNT-001, TEST-COUNT-001]
+    verified_at: 2026-12-25
+    verified_by: 仕様担当者

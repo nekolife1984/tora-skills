@@ -1,0 +1,41 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 項目ID（必須）
+id: NFR-COMMON-001
+# タイトル（必須）
+title: <タイトル>
+# 概要（必須）
+description: <概要>
+# 理由（必須）
+rationale: <理由>
+# 構成要素（任意）
+# component: <構成要素>
+# 担当（任意）
+# owner: <担当>
+# タグ（任意）
+# tags: []
+# 未決事項（任意）
+# open_questions: []
+# 確認待ち（任意）
+# pending_confirmations:
+# - what: <確認内容>
+#   owner: <担当>
+#   evidence: <必要な証拠>
+#   blocks: <停止する工程>
+#   due: <期限>
+# 用語（任意）
+# uses_terms: []
+# パラメータ（任意）
+# uses_params: []
+# 上流（必須、1件以上）
+upstream:
+- relation: satisfies
+  id: REQ-COMMON-001
+# 分類（必須）
+category: performance
+# 測定（必須、1件以上）
+measures:
+- indicator: <指標>
+  goal: <目標値>
+  method: <測定方法>
+# 確認方法（任意）
+# verification_method: test

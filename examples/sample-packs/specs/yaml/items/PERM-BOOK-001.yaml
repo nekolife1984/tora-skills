@@ -1,0 +1,10 @@
+id: PERM-BOOK-001
+title: 予約照会の権限
+description: 利用者による予約照会を制御する。
+rationale: 他の利用者の情報を保護する。
+upstream:
+  - {relation: governed_by, id: POL-BOOK-001}
+roles:
+  - {name: 利用者, description: 図書館の登録利用者}
+matrix:
+  - {role: 利用者, target: DATA-BOOK-001, action: 照会, effect: allow, condition: 本人の予約}

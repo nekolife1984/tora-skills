@@ -1,0 +1,7 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 指標（必須）
+metrics:
+- name: <名前>
+  unit: <単位>
+  aggregation: <集計方法>
+  source: <計測元>

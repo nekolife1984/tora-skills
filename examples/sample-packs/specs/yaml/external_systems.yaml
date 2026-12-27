@@ -1,0 +1,2 @@
+systems:
+  - {name: 配信サービス, purpose: 受取通知の配信, contact: 配信窓口}

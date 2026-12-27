@@ -1,0 +1,13 @@
+id: STATE-BOOK-001
+title: 予約の状態
+description: 予約の受付から受取までの状態を表す。
+rationale: 受取通知の契機を明確にする。
+upstream:
+  - {relation: entity, id: DATA-BOOK-001}
+states:
+  - {name: 受付済み, initial: true, final: false}
+  - {name: 受取可能, initial: false, final: false}
+  - {name: 受取済み, initial: false, final: true}
+transitions:
+  - {from: 受付済み, to: 受取可能, trigger: 取り置き, action: 通知を予約する}
+  - {from: 受取可能, to: 受取済み, trigger: 受け渡し, condition: 本人確認済み}

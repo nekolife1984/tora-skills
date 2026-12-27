@@ -1,0 +1,11 @@
+id: TEST-BOOK-001
+title: 予約の確認
+description: 予約画面から受付番号を確認する。
+rationale: 予約完了を利用者が識別できるようにする。
+upstream:
+  - {relation: verifies, id: FLOW-BOOK-001}
+  - {relation: verifies, id: SPEC-BOOK-001}
+kind: acceptance
+automation: not_yet
+steps:
+  - {action: 未予約の図書を選び予約する, expected: 受付番号が表示される}

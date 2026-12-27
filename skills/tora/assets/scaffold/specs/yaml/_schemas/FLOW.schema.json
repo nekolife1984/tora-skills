@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "定義からの生成物です。編集は definitions/ の正本で行ってください。",
+  "title": "フロー",
+  "type": "object",
+  "properties": {
+    "id": {
+      "title": "項目ID",
+      "type": "string",
+      "pattern": "^(?:FLOW)-(?:[A-Z]+)-(?:[0-9]{3})$"
+    },
+    "title": {
+      "title": "タイトル",
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "title": "概要",
+      "type": "string",
+      "minLength": 1
+    },
+    "rationale": {
+      "title": "理由",
+      "type": "string",
+      "minLength": 1
+    },
+    "component": {
+      "title": "構成要素",
+      "type": "string",
+      "minLength": 1
+    },
+    "owner": {
+      "title": "担当",
+      "type": "string",
+      "minLength": 1
+    },
+    "tags": {
+      "title": "タグ",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "open_questions": {
+      "title": "未決事項",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "pending_confirmations": {
+      "title": "確認待ち",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "title": "確認内容",
+            "type": "string",
+            "minLength": 1
+          },
+          "owner": {
+            "title": "担当",
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "title": "必要な証拠",
+            "type": "string",
+            "minLength": 1
+          },
+          "blocks": {
+            "title": "停止する工程",
+            "type": "string",
+            "minLength": 1
+          },
+          "due": {
+            "title": "期限",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "what",
+          "owner",
+          "evidence",
+          "blocks"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "uses_terms": {
+      "title": "用語",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "uses_params": {
+      "title": "パラメータ",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "upstream": {
+      "title": "上流",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "title": "満たす要件",
+            "type": "object",
+            "properties": {
+              "relation": {
+                "const": "satisfies"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^(?:REQ)-(?:[A-Z]+)-(?:[0-9]{3})$"
+              }
+            },
+            "required": [
+              "relation",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "title": "根拠",
+            "type": "object",
+            "properties": {
+              "relation": {
+                "const": "based_on"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^(?:DEC|POL)-(?:[A-Z]+)-(?:[0-9]{3})$"
+              }
+            },
+            "required": [
+              "relation",
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "steps": {
+      "title": "手順",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "手順ID",
+            "type": "string",
+            "minLength": 1
+          },
+          "actor": {
+            "title": "担当",
+            "type": "string",
+            "minLength": 1
+          },
+          "action": {
+            "title": "操作",
+            "type": "string",
+            "minLength": 1
+          },
+          "screen": {
+            "title": "画面",
+            "type": "string",
+            "pattern": "^(?:SCR)-(?:[A-Z]+)-(?:[0-9]{3})$"
+          },
+          "spec": {
+            "title": "仕様",
+            "type": "string",
+            "pattern": "^(?:SPEC)-(?:[A-Z]+)-(?:[0-9]{3})$"
+          },
+          "next": {
+            "title": "次手順",
+            "type": "string",
+            "minLength": 1
+          },
+          "condition": {
+            "title": "条件",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "branches": {
+      "title": "分岐",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "title": "分岐元",
+            "type": "string",
+            "minLength": 1
+          },
+          "condition": {
+            "title": "条件",
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "title": "分岐先",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "from",
+          "condition"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "description",
+    "rationale",
+    "upstream",
+    "steps"
+  ],
+  "additionalProperties": false
+}

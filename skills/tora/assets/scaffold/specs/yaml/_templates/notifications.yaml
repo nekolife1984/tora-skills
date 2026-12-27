@@ -1,0 +1,8 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 通知（必須）
+notifications:
+- event: <イベント名>
+  trigger: <契機>
+  channel: <通知手段>
+  recipient: <宛先>
+  message: <通知内容>

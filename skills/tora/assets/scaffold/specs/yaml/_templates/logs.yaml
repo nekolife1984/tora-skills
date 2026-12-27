@@ -1,0 +1,7 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# ログイベント（必須）
+events:
+- event: <イベント名>
+  severity: info
+  trigger: <契機>
+  fields: []

@@ -1,0 +1,21 @@
+id: count
+kind: new
+proposal: 入力の文字数を表示する。
+base_revision: empty
+targets:
+  add:
+    - POL-COUNT-001
+    - DEC-COUNT-001
+    - REQ-COUNT-001
+    - SPEC-COUNT-001
+    - TEST-COUNT-001
+    - glossary:文字数
+    - params:空文字の結果
+  update: []
+  delete: []
+references:
+  - {source: 依頼文, version: "1"}
+records:
+  - type: interview
+    agreed: [空文字も送信できるようにする。, Unicodeコードポイントを数える。]
+    unresolved: []

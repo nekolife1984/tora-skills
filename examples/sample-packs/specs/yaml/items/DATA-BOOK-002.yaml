@@ -1,0 +1,8 @@
+id: DATA-BOOK-002
+title: 蔵書
+description: 貸し出す図書を表す。
+rationale: 同じ書名の図書を区別する。
+upstream:
+  - {relation: satisfies, id: REQ-BOOK-001}
+attributes:
+  - {name: 蔵書番号, type: 文字列, required: true, key: true, description: 図書ごとの番号}

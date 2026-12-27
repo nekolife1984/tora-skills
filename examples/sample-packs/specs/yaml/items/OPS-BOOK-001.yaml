@@ -1,0 +1,14 @@
+id: OPS-BOOK-001
+title: 通知の復旧
+description: 送信に失敗した予約を確認する。
+rationale: 通知漏れを防ぐ。
+upstream:
+  - {relation: based_on, id: JOB-BOOK-001}
+  - {relation: based_on, id: DEP-BOOK-001}
+trigger: 配信失敗が記録されたとき
+steps:
+  - {actor: 運用担当, action: 配信履歴を調べる, expected: 未送信の受付番号が判明する}
+  - {actor: 運用担当, action: 未送信分を再送する, expected: 配信成功を確認できる}
+uses_logs: [配信失敗]
+uses_notifications: [受取案内]
+escalation: 再送に失敗したら配信サービスの窓口に問い合わせる。

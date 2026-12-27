@@ -1,0 +1,2 @@
+notifications:
+  - {event: 受取案内, trigger: 図書の取り置き, channel: メール, recipient: 予約者, message: 図書を受け取れます。}

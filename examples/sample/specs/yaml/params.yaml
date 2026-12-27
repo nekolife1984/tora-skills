@@ -1,0 +1,4 @@
+parameters:
+  - name: 空文字の結果
+    value: 0
+    unit: 文字

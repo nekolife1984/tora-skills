@@ -1,0 +1,10 @@
+id: DDES-BOOK-001
+title: 予約登録処理
+description: 予約を一件ずつ保存する。
+rationale: 同時に予約されたときも重複を防ぐ。
+upstream:
+  - {relation: details, id: DES-BOOK-001}
+  - {relation: uses, id: PDATA-BOOK-001}
+modules:
+  - {name: 登録, path: booking.py, responsibility: 受付番号を発行して保存する}
+processing: 同じ蔵書番号が登録済みなら重複エラーを返す。

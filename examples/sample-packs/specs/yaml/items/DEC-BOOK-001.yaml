@@ -1,0 +1,8 @@
+id: DEC-BOOK-001
+title: 予約通知の送信時刻
+description: 営業日に通知をまとめて送る。
+rationale: 休館中の来館を避ける。
+context: 図書館は毎週月曜日に休館する。
+basis: agreed
+decision: 開館日の朝に通知を送信する。
+consequences: 休館中の通知は翌開館日に送る。

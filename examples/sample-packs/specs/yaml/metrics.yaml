@@ -1,0 +1,2 @@
+metrics:
+  - {name: 受付時間, unit: 秒, aggregation: 95パーセンタイル, source: 予約受付の開始と終了時刻}

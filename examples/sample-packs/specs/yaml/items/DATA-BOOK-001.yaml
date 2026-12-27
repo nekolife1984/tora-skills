@@ -1,0 +1,11 @@
+id: DATA-BOOK-001
+title: 予約
+description: 図書の予約を表す。
+rationale: 受付番号で予約を識別する。
+upstream:
+  - {relation: satisfies, id: REQ-BOOK-001}
+attributes:
+  - {name: 受付番号, type: 文字列, required: true, key: true, description: 予約ごとに発行する番号}
+  - {name: 蔵書番号, type: 文字列, required: true, key: false, description: 予約する図書の番号}
+relationships:
+  - {target: DATA-BOOK-002, kind: 対象, cardinality: 多対一, description: 予約ごとに図書を一冊指定する。}

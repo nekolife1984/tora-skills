@@ -1,0 +1,3 @@
+terms:
+  - term: 文字数
+    definition: 入力に含まれるUnicodeコードポイントの数。

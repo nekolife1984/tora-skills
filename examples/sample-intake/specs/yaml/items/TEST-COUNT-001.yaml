@@ -1,0 +1,11 @@
+id: TEST-COUNT-001
+title: 文字数表示の確認
+description: 空文字と絵文字を含む入力で表示を確認する。
+rationale: 空文字の扱いと文字数の単位を確かめるため。
+upstream:
+  - {relation: verifies, id: SPEC-COUNT-001}
+kind: acceptance
+automation: not_yet
+steps:
+  - {action: 空文字を送信する, expected: 0が表示される}
+  - {action: 猫🐈を送信する, expected: 2が表示される}

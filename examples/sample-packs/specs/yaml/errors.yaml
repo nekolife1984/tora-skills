@@ -1,0 +1,2 @@
+errors:
+  - {code: DUPLICATE, message: 予約済みです。, severity: warning, remedy: 予約一覧を確認する。}

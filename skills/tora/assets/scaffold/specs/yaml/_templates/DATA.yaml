@@ -1,0 +1,46 @@
+# 定義からの生成物です。編集は definitions/ の正本で行ってください。
+# 項目ID（必須）
+id: DATA-COMMON-001
+# タイトル（必須）
+title: <タイトル>
+# 概要（必須）
+description: <概要>
+# 理由（必須）
+rationale: <理由>
+# 構成要素（任意）
+# component: <構成要素>
+# 担当（任意）
+# owner: <担当>
+# タグ（任意）
+# tags: []
+# 未決事項（任意）
+# open_questions: []
+# 確認待ち（任意）
+# pending_confirmations:
+# - what: <確認内容>
+#   owner: <担当>
+#   evidence: <必要な証拠>
+#   blocks: <停止する工程>
+#   due: <期限>
+# 用語（任意）
+# uses_terms: []
+# パラメータ（任意）
+# uses_params: []
+# 上流（必須、1件以上）
+upstream:
+- relation: satisfies
+  id: REQ-COMMON-001
+# 属性（必須、1件以上）
+attributes:
+- name: <名前>
+  type: <型>
+  required: true
+  key: true
+  description: <説明>
+  reference: DATA-COMMON-001
+# 関係（任意）
+# relationships:
+# - target: DATA-COMMON-001
+#   kind: <種類>
+#   cardinality: <多重度>
+#   description: <説明>

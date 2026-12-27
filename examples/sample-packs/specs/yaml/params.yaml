@@ -1,0 +1,2 @@
+parameters:
+  - {name: 保管日数, value: 7, unit: 日}

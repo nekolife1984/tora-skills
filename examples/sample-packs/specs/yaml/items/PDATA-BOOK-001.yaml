@@ -1,0 +1,12 @@
+id: PDATA-BOOK-001
+title: 予約テーブル
+description: 予約情報を保存する。
+rationale: 照会時に受付番号を使う。
+upstream:
+  - {relation: realizes, id: DATA-BOOK-001}
+table: reservations
+columns:
+  - {name: receipt, type: text, nullable: false, key: true}
+  - {name: book_id, type: text, nullable: false, key: false}
+indexes:
+  - {name: by_book, columns: [book_id], unique: true}

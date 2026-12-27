@@ -1,0 +1,6 @@
+id: POL-BOOK-001
+title: 予約情報の保護
+description: 予約情報を本人に限定して開示する。
+rationale: 読書履歴の漏えいを防ぐ。
+scope: 予約照会
+policy: 利用者には本人の予約だけを表示する。

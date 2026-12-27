@@ -1,0 +1,126 @@
+registries:
+  glossary:
+    label: 用語集
+    key: term
+    fields:
+      terms:
+        label: 用語
+        type: records
+        required: true
+        display: table
+        columns:
+          term: {label: 用語, type: string, required: true, display: inline}
+          aliases: {label: 別名, type: strings, required: false, display: list}
+          definition: {label: 定義, type: string, required: true, display: paragraph}
+  params:
+    label: パラメータ
+    key: name
+    fields:
+      parameters:
+        label: パラメータ
+        type: records
+        required: true
+        display: table
+        columns:
+          name: {label: 名前, type: string, required: true, display: inline}
+          value: {label: 値, type: value, required: true, display: inline}
+          unit: {label: 単位, type: string, required: false, display: inline}
+          description: {label: 説明, type: string, required: false, display: paragraph}
+  design:
+    label: デザイン登録簿
+    key: name
+    fields:
+      tokens:
+        label: デザイントークン
+        type: records
+        required: true
+        display: table
+        columns:
+          name: &name {label: 名前, type: string, required: true, display: inline}
+          category: {label: 分類, type: string, required: true, display: inline}
+          value: {label: 値, type: value, required: true, display: inline}
+          usage: {label: 使い方, type: string, required: true, display: paragraph}
+  errors:
+    label: エラー登録簿
+    key: code
+    fields:
+      errors:
+        label: エラー
+        type: records
+        required: true
+        display: table
+        columns:
+          code: {label: コード, type: string, required: true, display: inline}
+          message: {label: メッセージ, type: string, required: true, display: inline}
+          severity: &severity {label: 重大度, type: choice, required: true, display: inline, choices: {info: 情報, warning: 警告, error: エラー, critical: 重大}}
+          remedy: {label: 対処, type: string, required: true, display: paragraph}
+  external_systems:
+    label: 外部システム登録簿
+    key: name
+    fields:
+      systems:
+        label: 外部システム
+        type: records
+        required: true
+        display: table
+        columns:
+          name: *name
+          purpose: &purpose {label: 用途, type: string, required: true, display: paragraph}
+          contact: {label: 連絡先, type: string, required: true, display: inline}
+  logs:
+    label: ログ登録簿
+    key: event
+    fields:
+      events:
+        label: ログイベント
+        type: records
+        required: true
+        display: table
+        columns:
+          event: &event {label: イベント名, type: string, required: true, display: inline}
+          severity: *severity
+          trigger: &trigger {label: 契機, type: string, required: true, display: inline}
+          fields: {label: 記録項目, type: strings, required: true, display: list}
+  metrics:
+    label: 指標登録簿
+    key: name
+    fields:
+      metrics:
+        label: 指標
+        type: records
+        required: true
+        display: table
+        columns:
+          name: *name
+          unit: {label: 単位, type: string, required: true, display: inline}
+          aggregation: {label: 集計方法, type: string, required: true, display: inline}
+          source: {label: 計測元, type: string, required: true, display: inline}
+  calendars:
+    label: カレンダー登録簿
+    key: name
+    fields:
+      calendars:
+        label: カレンダー
+        type: records
+        required: true
+        display: table
+        columns:
+          name: *name
+          timezone: {label: タイムゾーン, type: string, required: true, display: inline}
+          business_days: {label: 営業日の規則, type: string, required: true, display: paragraph}
+          exceptions: {label: 例外日, type: strings, required: false, display: list}
+  notifications:
+    label: 通知登録簿
+    key: event
+    fields:
+      notifications:
+        label: 通知
+        type: records
+        required: true
+        display: table
+        columns:
+          event: *event
+          trigger: *trigger
+          channel: {label: 通知手段, type: string, required: true, display: inline}
+          recipient: {label: 宛先, type: string, required: true, display: inline}
+          message: {label: 通知内容, type: string, required: true, display: paragraph}

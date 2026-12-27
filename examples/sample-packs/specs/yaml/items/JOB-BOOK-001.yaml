@@ -1,0 +1,14 @@
+id: JOB-BOOK-001
+title: 受取通知
+description: 受取可能な予約を通知する。
+rationale: 利用者が来館日を決められるようにする。
+upstream:
+  - {relation: based_on, id: DEC-BOOK-001}
+  - {relation: satisfies, id: REQ-BOOK-001}
+trigger: 開館日の朝
+schedule: 毎朝9時
+uses_calendars: [開館日]
+uses_notifications: [受取案内]
+uses_logs: [配信失敗]
+steps: [未通知の予約を抽出する, 受取案内を送信する]
+retry: 送信に失敗したら5分後に一度だけ再試行する。
