@@ -810,7 +810,7 @@ class WorkflowTest(ProjectTest):
                      ">   この変更を待っていた作業は、進められるかを確認します。"):
             self.assertIn(line, template.splitlines())
         for term in ("AIが依頼IDを管理し、依頼者には返信に依頼IDを含めるよう求めない",
-                     "記録用に必要な場合だけ、提示文の末尾に依頼IDを小さく添える",
+                     "依頼IDは内部記録にだけ保持し、依頼者向けの提示文には載せない",
                      "通常は直近に提示した依頼への返信として扱う",
                      "依頼が複数ある場合、古い提示への返信の可能性がある場合、対象が曖昧な場合に限り、"
                      "提示内容の要約や日時を示してどの提示への返信かを確認する",
@@ -908,11 +908,11 @@ class WorkflowTest(ProjectTest):
         self.assertIn("specs/tora.yaml の purpose", result["next_actions"][0])
         self.assertIn("パックを提案し、合意してから有効化", result["next_actions"][0])
         self.assertEqual(result["versions"]["format_version"], 4)
-        self.assertEqual(result["versions"]["cli_version"], "3.1.0")
+        self.assertEqual(result["versions"]["cli_version"], "3.2.0")
         for sample in ("sample", "sample-packs", "sample-intake"):
             config = yaml.safe_load(
                 (ROOT / "examples" / sample / "specs/tora.yaml").read_text())
-            self.assertEqual(config["cli_version"], "3.1.0", sample)
+            self.assertEqual(config["cli_version"], "3.2.0", sample)
         self.assertIn("examples/*/specs/.tora/",
                       (ROOT / ".gitignore").read_text().splitlines())
         config = self.specs / "tora.yaml"
@@ -930,7 +930,7 @@ class WorkflowTest(ProjectTest):
         self.write(config, {**original, "cli_version": "3.0.0"})
         self.run_cli("status")
         self.run_cli("init")
-        self.assertEqual(self.read(config)["cli_version"], "3.1.0")
+        self.assertEqual(self.read(config)["cli_version"], "3.2.0")
         self.write(config, original)
         other = self.root / "updated"
         shutil.copytree(SKILL, other)
@@ -4626,6 +4626,20 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(prep["mode"], "full")
         self.assertIn("参照資料", prep["settings_changed"])
         self.assertTrue(any("機械チェック合格済み" in action for action in unit["next_actions"]))
+
+    def test_review_prep_route_change_requires_full_review(self):
+        self.sample()
+        unit = self.run_cli("status")["changes"][0]
+        self.run_cli("build")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        change = self.read(self.change)
+        change["route"] = {"mode": "light", "actor": "依頼者",
+                           "reason": "対象が1項目で、表示文言だけの変更のため"}
+        self.write(self.change, change)
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertEqual(prep["changed_items"], [])
+        self.assertEqual(prep["settings_changed"], ["工程の重さ"])
+        self.assertEqual(prep["mode"], "full")
 
     def test_review_prep_glossary_error_blocks(self):
         self.sample()

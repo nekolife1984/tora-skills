@@ -171,7 +171,7 @@ REVIEW_VIEWPOINTS = [
 ]
 MECHANICAL_CHECKS = ["構造と必須欄", "参照とリンク", "未決事項と確認待ち", "記録の形式", "受入条件の有無"]
 SETTING_LABELS = {"purpose": "目的", "title": "題名", "domains": "ドメイン名", "proposal": "提案",
-                  "preserved_behaviors": "変えない振る舞い", "review_policy": "レビュー方針",
+                  "preserved_behaviors": "変えない振る舞い", "review_policy": "レビュー方針", "route": "工程の重さ",
                   "definitions": "項目定義", "references": "参照資料", "source_maps": "原典対応表",
                   "targets": "変更対象", "base_revision": "基準版", "format": "形式の版", "id": "ID規則"}
 
