@@ -49,6 +49,13 @@ REGISTRIES = {
 
 OPERATIONS = {"add": "追加", "update": "更新", "delete": "削除"}
 CHANGE_KINDS = {"new": "新規", "feature": "機能追加", "change": "変更", "import": "取り込み"}
+
+
+def route_view(route):
+    """明示して選んだルートだけを生成物に表示する。未記録は通常ルートで表示しない。"""
+    if not route or "actor" not in route:
+        return None
+    return {**route, "label": "軽量" if route["mode"] == "light" else "通常"}
 PHASES = ("聞き取り", "作成", "レビュー", "承認", "実装", "検証", "完了")
 # 代表状態の優先順と、状態の語彙の表示順を兼ねる。追加の印
 # （承認後に変更・未決事項あり）は代表状態の後ろに並べる。
@@ -467,6 +474,7 @@ class Converter:
                 "proposal_label": "受入条件（変更提案）" if "proposal" in unit else "提案内容",
                 "preserved_behaviors": list(unit.get(
                     "preserved_behaviors", change.get("preserved_behaviors") or [])),
+                "route": route_view(unit.get("route")),
                 "kind": CHANGE_KINDS[change["kind"]],
                 "phase": unit["phase"], "state": report["state"],
                 "base_revision": change["base_revision"], "revision": revision,
@@ -496,6 +504,7 @@ class Converter:
                 "proposal": proposal,
                 "proposal_label": "受入条件（変更提案）" if "proposal" in delta else "提案内容",
                 "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
+                "route": route_view(delta.get("route")),
                 "kind": "変更", "phase": "承認", "state": "承認待ち",
                 "base_revision": delta["base_revision"], "revision": delta["revision"],
                 "shown": None, "approval": None,
@@ -614,6 +623,7 @@ class Converter:
                     "setting_changes": delta.get("setting_changes"),
                     "proposal": delta.get("proposal"),
                     "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
+                    "route": route_view(delta.get("route")),
                     "targets": self.target_rows(delta["targets"]),
                     "changes": changes, "questions": self.questions(),
                     "approval_guide": list(APPROVAL_GUIDE)}
@@ -636,6 +646,7 @@ class Converter:
                          "preserved_behaviors": list(report["unit"].get(
                              "preserved_behaviors",
                              report["change"].get("preserved_behaviors") or [])),
+                         "route": route_view(report["unit"].get("route")),
                          "phase": report["unit"]["phase"], "state": report["state"],
                          "next_actions": list(report["unit"]["next_actions"])}
                         for report in waiting],

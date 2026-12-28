@@ -96,17 +96,23 @@ RECORDS["completion"] = {
     }, optional=("successor",))},
 }
 TARGETS = object_schema({"add": STRINGS, "update": STRINGS, "delete": STRINGS})
+ROUTE = object_schema({
+    "mode": {"enum": ["standard", "light"]},
+    "actor": {"type": "string", "pattern": r"\S"},
+    "reason": {"type": "string", "pattern": r"\S"},
+})
 CHANGE = object_schema({
     "id": TEXT,
     "kind": {"enum": ["new", "feature", "change", "import"]},
     "proposal": TEXT,
+    "route": ROUTE,
     "preserved_behaviors": array({"type": "string", "pattern": r"\S"}, 1),
     "base_revision": {"type": "string", "pattern": "^(empty|[0-9a-f]{64})$"},
     "targets": TARGETS,
     "references": array(object_schema({"source": TEXT, "version": TEXT})),
     "records": {"type": "array"},
     "source_maps": array(SOURCE_MAP, 1),
-}, optional=("source_maps", "preserved_behaviors"))
+}, optional=("source_maps", "preserved_behaviors", "route"))
 CHANGE.update({
     "if": {"properties": {"kind": {"const": "import"}}},
     "then": {"required": ["source_maps"]},

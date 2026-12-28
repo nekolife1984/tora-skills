@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -48,6 +49,23 @@ class GeneratorTest(unittest.TestCase):
         result = self.generate("--check", "--json", expected=1)
         self.assertEqual(json.loads(result.stdout)["changed"], [str(path.relative_to(self.root))])
         self.assertEqual(path.read_text(encoding="utf-8"), "差分")
+
+    def test_generate_output_is_utf8_under_shift_jis_console(self):
+        env = {**os.environ, "PYTHONIOENCODING": "shift_jis"}
+        result = subprocess.run(
+            [sys.executable, "-B", self.root / "scripts/generate.py", "--check"],
+            cwd=self.root, capture_output=True, env=env,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("差分あり", result.stdout.decode("utf-8"))
+        # stderr（失敗時の日本語メッセージ）もUTF-8に固定される。
+        self.items.write_text("壊れた: [", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-B", self.root / "scripts/generate.py", "--check"],
+            cwd=self.root, capture_output=True, env=env,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("生成に失敗しました", result.stderr.decode("utf-8"))
 
     def test_renamed_item_leaves_extra_files(self):
         self.generate()

@@ -87,6 +87,27 @@ def stage(phase, reasons=(), decisions=(), back=None, *, action=None):
     }
 
 
+def route_of(change):
+    """route が無い既存の変更単位は通常ルートとして扱う。"""
+    return dict(change["route"]) if change.get("route") else {"mode": "standard"}
+
+
+def frozen_route(project, revision, change):
+    """完了・取り下げ後は、その時点のリビジョンに凍結された route を表示する。"""
+    try:
+        frozen = load_snapshot(project, revision)
+    except (OSError, ValueError):
+        # 凍結が外れたことを黙って現在の値で置き換えない。
+        project.issue("judgment", change["id"],
+                      "完了・取り下げ時点の保存済み正本を読めないため、工程の重さは現在の変更ファイルの値を表示しています。保存済み正本を確認してください。")
+        frozen = {}
+    if "route" in frozen:
+        return dict(frozen["route"])
+    if frozen:
+        return {"mode": "standard"}
+    return route_of(change)
+
+
 def preserved_targets(change):
     return [f"{change['id']}/preserved-{index}"
             for index, _ in enumerate(change.get("preserved_behaviors") or [], 1)]
@@ -314,6 +335,8 @@ def show_impact(project, change, result):
         }
         if "preserved_behaviors" in change:
             data["preserved_behaviors"] = list(change["preserved_behaviors"])
+        if "route" in change:
+            data["route"] = dict(change["route"])
         if key in project.image_hashes:
             data["image_hash"] = project.image_hashes[key]
         if key not in candidates:
@@ -507,6 +530,18 @@ def completion_guidance(change, result, topics, waived, confirmations):
     return state
 
 
+def converge(unit, errors):
+    """検証工程で機械判定できるズレを、完了前の確認として束ねる。原因の分類は行わない。"""
+    template = unit.get("completion_template")
+    ready = bool(template) and not errors
+    blockers = [] if ready else [reason for reason in unit["stop_reasons"]
+                                  if not reason.startswith("完了記録（completion）")]
+    if not ready and not blockers:
+        blockers = ["検証エラーを修正してください。"]
+    return {"ready": ready, "blockers": blockers,
+            "exceptions": [item["topic"] for item in template["exceptions"]] if ready else []}
+
+
 def apply_confirmations(items, state, waived, on_date):
     # 到達済みの工程のうち、最初に止まる工程の確認事項をまとめる。
     confirmations = {}
@@ -562,6 +597,7 @@ def evaluate(project, change, records, deleted, at, active_changes):
             **stage("完了"),
         }
         result["preserved_behaviors"] = []
+        result["route"] = frozen_route(project, completion["revision"], change)
         if ident in completion["semantic_targets"] or any(
                 target.startswith(f"{ident}/preserved-")
                 for target in completion["semantic_targets"]):
@@ -579,6 +615,7 @@ def evaluate(project, change, records, deleted, at, active_changes):
             "revision": withdrawal["revision"], "implementation_version": None,
             "intake": summarize(project, change, records, frozen=True),
             "impact_candidates": [], "impact_basis": {}, "impact_decisions": {},
+            "route": frozen_route(project, withdrawal["revision"], change),
         }
 
     targets = change["targets"]
@@ -595,6 +632,7 @@ def evaluate(project, change, records, deleted, at, active_changes):
               "review_policy": project.config["review_policy"],
               "impact_candidates": project.candidates(change), "impact_decisions": {},
               "impact_basis": {}, "semantic_targets": list(project.spec_rules(scope)),
+              "route": route_of(change),
               "preserved_behaviors": list(change.get("preserved_behaviors") or [])}
     if scope and not result["semantic_targets"]:
         result["semantic_targets"] = [ident]
@@ -700,6 +738,9 @@ def workflow(project, completion_id=None, completed_at=None):
     for key in sorted(project.nodes.keys() - covered):
         for item in project.nodes[key].get("pending_confirmations", []):
             project.issue("judgment", key, f"確認待ち（{item['what']}）")
+    for unit in units:
+        if unit["phase"] == "検証":
+            unit["converge"] = converge(unit, project.errors)
     if project.errors:
         for unit in units:
             for key in ("can_request", "can_approve", "can_implement", "completion_template"):

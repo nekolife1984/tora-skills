@@ -27,7 +27,20 @@ def extra_files(files):
     return extras
 
 
+def configure_utf8():
+    """Windowsコンソールの既定の文字コードでも日本語出力が文字化けしないようにする。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+
 def main():
+    configure_utf8()
     parser = argparse.ArgumentParser(description="全パックの定義を検査し、スキーマ、雛形、表示ラベル、ガイドを生成します。")
     parser.add_argument("--check", action="store_true", help="書き込まずに差分を検査し、差分があれば終了コード1を返します。")
     parser.add_argument("--json", action="store_true", help="結果をJSONで表示します。")

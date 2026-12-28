@@ -106,6 +106,8 @@ def presentation_files(project, change, revision):
         delta["proposal"] = data["proposal"]
     if "preserved_behaviors" in data:
         delta["preserved_behaviors"] = data["preserved_behaviors"]
+    if "route" in data:
+        delta["route"] = data["route"]
     details = render(project, revision, [], scope=set(data["content"]), changes=delta)
     files = {"digest.json": json.dumps(delta, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
              "spec.md": details["specs/spec.md"], "spec.html": details["specs/spec.html"]}

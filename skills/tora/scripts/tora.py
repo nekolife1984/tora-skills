@@ -83,11 +83,13 @@ revision は対象と上流の仕様リビジョンです。対象IDが未定の
 対象と上流に SPEC がない場合は受入条件の proposal も revision に含めます。
 提案を変更したら再レビュー、再提示、再承認、再判定が必要です。
 変更単位の preserved_behaviors（変えない振る舞い）がある場合も revision に含め、変更したら再レビュー、再提示、再承認、再判定が必要です。
+route は工程の重さの選択です。mode が standard（通常）か light（軽量）、actor は選んだ人、reason は理由です。route が無い変更単位は通常ルートとして扱い、route も revision に含めます。
 implementation_version はコード、テスト、設定等の実装の版です。
 test_inputs は個別の TEST の入力版、semantic_targets は意味的チェックの受入条件です。
 人向け表示は受入条件の件数を示し、検証工程で対象IDを表示します。全工程の一覧は --json で確認できます。
 intake は原典対応表ごとの配列です。取り込み以外では [] です。詳細は help import を参照してください。
-検証がそろうと completion_template に完了記録の雛形が出ます。完了には complete を使います。
+検証工程の変更単位には収束チェック converge が出ます。ready は機械判定できるズレが残っていないこと、blockers は残ったズレの停止理由、exceptions は ready のときに完了記録へ固定される例外の topic です。
+検証がそろうと completion_template に完了記録の雛形が出ます。完了には converge の ready を確認して complete を使います。
 提示済みで未完了の変更は can_withdraw が true なら withdraw で取り下げられます。
 取り下げた変更は工程が「取り下げ」になり、withdrawal に判断者、理由、日時と依頼IDを示します。
 重なる変更の先行順位は最初の承認日時で決まり、再承認後も維持されます。
@@ -95,6 +97,8 @@ intake は原典対応表ごとの配列です。取り込み以外では [] で
 NEXT_STATE = f"""next は次にやること専用です。phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）と、
 操作できる場合の can_request、can_approve、can_implement、can_withdraw と、確認待ちで止まっている場合の confirmation_block を示します。
+検証工程の変更単位には収束チェック converge（ready、blockers、exceptions）も示します。complete の前に ready を確認してください。
+route は工程の重さの選択（mode、選んだ人 actor、理由 reason）です。route が無い変更単位は mode が standard の通常ルートです。
 changes の各要素も同じ項目だけです。仕様リビジョン、実装の版、レビュー方針、受入条件、
 影響候補、完了記録の雛形などの全体像は status で確認します。
 review_policy の確認点と中止する場合の案内は、人向け表示では次の行動と分けて示します。
@@ -214,7 +218,7 @@ preserved_behaviors がある場合は変更ID/preserved-番号 も1件ずつ判
 判定者は実装レビューの author と別の担当者にします。pass は充足、partial は部分的、fail は未充足、unknown は不明です。
 例外の topic に受入条件、reason に未達内容、impact に影響、actor に受入者を記録してください。
 exception には revision、implementation、expires（YYYY-MM-DD）も必要です。""",
-    "complete": f"""status の completion_template は確認用です。--actor と --evidence が必要です。
+    "complete": f"""status の completion_template は確認用です。収束チェック converge の ready を確認し、例外がある場合は exceptions を確認してから実行します。--actor と --evidence が必要です。
 仕様レビュー、提示、承認、境界、実装の順に記録し、完了日時は承認日時以降にします。
 revision と implementation は完了時の仕様と実装の版です。
 implementation_files は実装ファイルの path と内容の SHA-256 hash の一覧です。
@@ -533,6 +537,13 @@ def print_guidance(unit, packs):
     for key, label in (("stop_reasons", "停止理由"), ("human_decisions", "人の判断")):
         for item in unit[key]:
             print(label, item)
+    if converge := unit.get("converge"):
+        if converge["ready"]:
+            print("収束チェック　完了可能")
+            if converge["exceptions"]:
+                print("例外として残すズレ", "、".join(converge["exceptions"]))
+        else:
+            print(f"収束チェック　ズレ{len(converge['blockers'])}件（停止理由を分類して戻す）")
     if unit["references"]:
         print("参照文書（パスはスキルフォルダ基準）")
         guides = {f"references/{name}.md" for name in packs}
@@ -546,7 +557,8 @@ def print_guidance(unit, packs):
 
 
 NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisions", "references",
-             "can_request", "can_approve", "can_implement", "can_withdraw", "confirmation_block")
+             "can_request", "can_approve", "can_implement", "can_withdraw", "confirmation_block", "converge",
+             "route")
 
 
 def slim_next(result):
@@ -590,6 +602,10 @@ def human(result):
         if not unit.get("phase"):
             continue
         print(f"工程　{unit.get('id', '')}　{unit['phase']}")
+        if route := unit.get("route"):
+            label = "軽量" if route["mode"] == "light" else "通常"
+            detail = f"（選んだ人: {route['actor']}、理由: {route['reason']}）" if "actor" in route else ""
+            print(f"工程の重さ　{label}ルート{detail}")
         if result["command"] == "next":
             print_guidance(unit, result.get("packs", []))
             continue
@@ -676,7 +692,20 @@ def human(result):
         print(yaml.safe_dump(result["material"], allow_unicode=True, sort_keys=False), end="")
 
 
+def configure_utf8():
+    """Windowsコンソールの既定の文字コードでも日本語出力が文字化けしないようにする。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+
 def main(argv):
+    configure_utf8()
     output_json = "--json" in argv
     argv = [arg for arg in argv if arg != "--json"]
     result = {

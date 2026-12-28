@@ -2256,6 +2256,12 @@ def _node_cell(key, label, items_dir, from_dir):
     return label
 
 
+def _route_lines(route):
+    if not route:
+        return []
+    return [f"{route['label']}ルート（選んだ人: {route['actor']}）", "", str(route["reason"])]
+
+
 def _digest_sections(items_dir, proj_dir):
     digest = _data.get("digest") or {}
     if digest.get("delta"):
@@ -2265,6 +2271,8 @@ def _digest_sections(items_dir, proj_dir):
         if digest.get("preserved_behaviors"):
             sections.append(("変えない振る舞い",
                              [f"- {behavior}" for behavior in digest["preserved_behaviors"]]))
+        if digest.get("route"):
+            sections.append(("工程の重さ", _route_lines(digest["route"])))
         target_rows = []
         for operation in ("追加", "更新", "削除"):
             targets = [t for t in digest.get("targets") or []
@@ -2325,6 +2333,12 @@ def _digest_sections(items_dir, proj_dir):
     if preserved_rows:
         sections.append(("変えない振る舞い", _md_table(
             ["変更ID", "変えない振る舞い"], preserved_rows)))
+    route_rows = [[_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir)),
+                   f"{w['route']['label']}（選んだ人: {w['route']['actor']}）", w["route"]["reason"]]
+                  for w in waiting if w.get("route")]
+    if route_rows:
+        sections.append(("工程の重さ", _md_table(
+            ["変更ID", "ルート", "理由"], route_rows)))
     sections.append(("未決事項", _md_table(
         ["項目・変更ID", "内容"],
         [[_question_cell(q, items_dir, proj_dir), q["text"]]
@@ -2496,6 +2510,8 @@ def _write_change_detail(change, items_dir, changes_dir):
     if tora.get("preserved_behaviors"):
         sections.append(("変えない振る舞い",
                          [f"- {behavior}" for behavior in tora["preserved_behaviors"]]))
+    if tora.get("route"):
+        sections.append(("工程の重さ", _route_lines(tora["route"])))
     sections.append(("変更の種類", [str(tora["kind"])]))
     details = [["基準リビジョン", tora["base_revision"]],
                ["仕様リビジョン", tora["revision"]]]

@@ -2242,6 +2242,9 @@ function digestPage() {
     if ((d.preserved_behaviors || []).length)
       h += `<section><h3>変えない振る舞い</h3><ul>`
         + d.preserved_behaviors.map(b => `<li>${esc(b)}</li>`).join("") + `</ul></section>`;
+    if (d.route)
+      h += `<section><h3>工程の重さ</h3><p class="body">${esc(d.route.label)}ルート（選んだ人: ${esc(d.route.actor)}）</p>`
+        + `<p class="body">${esc(d.route.reason)}</p></section>`;
     const targetRows = ["追加", "更新", "削除"].map(operation => {
       const targets = (d.targets || []).filter(t => t.operation === operation);
       return `<tr><td data-label="操作">${operation}</td>`
@@ -2301,6 +2304,14 @@ function digestPage() {
     h += `<section><h3>変えない振る舞い</h3>`
       + tableHtml("table-stack", "<th>変更ID</th><th>変えない振る舞い</th>",
                   preservedRows.join("")) + `</section>`;
+  const routeRows = waiting.filter(w => w.route).map(w =>
+    `<tr><td data-label="変更ID"><a href="#_changes/${encodeURIComponent(w.stem)}">${esc(w.id)}</a></td>`
+    + `<td data-label="ルート">${esc(w.route.label)}（選んだ人: ${esc(w.route.actor)}）</td>`
+    + `<td data-label="理由">${esc(w.route.reason)}</td></tr>`);
+  if (routeRows.length)
+    h += `<section><h3>工程の重さ</h3>`
+      + tableHtml("table-stack", "<th>変更ID</th><th>ルート</th><th>理由</th>",
+                  routeRows.join("")) + `</section>`;
   h += `<section><h3>未決事項</h3>` + tableHtml("table-stack",
     "<th>項目・変更ID</th><th>内容</th>",
     questions.map(q => `<tr><td data-label="項目・変更ID">${questionCell(q)}</td>`
@@ -2388,6 +2399,9 @@ function changePage(stem) {
   if ((t.preserved_behaviors || []).length)
     h += `<section><h3>変えない振る舞い</h3><ul>`
       + t.preserved_behaviors.map(b => `<li>${esc(b)}</li>`).join("") + `</ul></section>`;
+  if (t.route)
+    h += `<section><h3>工程の重さ</h3><p class="body">${esc(t.route.label)}ルート（選んだ人: ${esc(t.route.actor)}）</p>`
+      + `<p class="body">${esc(t.route.reason)}</p></section>`;
   h += `<section><h3>変更の種類</h3><p class="body">${esc(t.kind || "")}</p></section>`;
   const details = [["基準リビジョン", t.base_revision],
     ["仕様リビジョン", t.revision]];

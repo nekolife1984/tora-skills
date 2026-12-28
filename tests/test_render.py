@@ -1454,6 +1454,51 @@ class RenderTest(ProjectTest):
             self.assertIn(behavior, detail)
             self.assertNotIn("取り下げ後に書き換えた振る舞い。", detail)
 
+    def test_route_in_digest_detail_and_withdrawal(self):
+        self.sample()
+        route = {"mode": "light", "actor": "依頼者",
+                 "reason": "対象が1項目で、表示文言だけの変更のため"}
+        self.write(self.change, {**self.read(self.change), "route": route})
+        shown = self.request()["record"]
+        self.run_cli("build")
+        pages = self.run_routes((self.specs / "spec.html").read_text(),
+                                ["_digest", "_changes/count"])
+        project = self.specs / "markdown/_project"
+        for content in ((project / "digest.md").read_text(), pages["_digest"]["main"],
+                        (self.specs / "markdown/changes/change-count.md").read_text(),
+                        pages["_changes/count"]["main"]):
+            self.assertIn("工程の重さ", content)
+            self.assertIn("軽量", content)
+            self.assertIn(route["reason"], content)
+        self.run_cli("withdraw", "count", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", "--reason", "条件を見直す")
+        self.write(self.change, {**self.read(self.change),
+                                 "route": {"mode": "standard", "actor": "依頼者",
+                                           "reason": "取り下げ後に書き換えた理由"}})
+        self.run_cli("build")
+        pages = self.run_routes((self.specs / "spec.html").read_text(),
+                                ["_changes/count"])
+        for detail in ((self.specs / "markdown/changes/change-count.md").read_text(),
+                       pages["_changes/count"]["main"]):
+            self.assertIn(route["reason"], detail)
+            self.assertNotIn("取り下げ後に書き換えた理由", detail)
+        self.assertEqual(self.run_cli("status")["route"], route)
+        self.assertEqual(self.run_cli("next")["route"], route)
+        human = self.run_cli("status", human=True)
+        self.assertIn("工程の重さ　軽量ルート", human)
+        self.assertNotIn("取り下げ後に書き換えた理由", human)
+        # 通常経路では保存済み正本の警告は出ない。
+        for command in ("status", "next"):
+            warnings = self.run_cli(command)["warnings"]
+            self.assertNotIn("保存済み正本を読めないため", str(warnings))
+        snapshot = self.specs / ".tora/revisions" / f"{shown['revision']}.json"
+        snapshot.unlink()
+        # 正本が読めないときは、statusでもnextでも警告がちょうど1件出る。
+        for command in ("status", "next"):
+            warnings = [warning for warning in self.run_cli(command)["warnings"]
+                        if "保存済み正本を読めないため" in str(warning)]
+            self.assertEqual(len(warnings), 1, command)
+
     def test_withdrawn_change_in_history_only(self):
         self.sample()
         shown = self.request()["record"]

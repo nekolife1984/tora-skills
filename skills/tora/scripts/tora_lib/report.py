@@ -34,7 +34,8 @@ def history(project, units):
         if withdrawn:
             state = "取り下げ"
             delta = presented_delta(project, unit["id"], shown)
-            unit = {**unit, "preserved_behaviors": list(delta.get("preserved_behaviors") or [])}
+            unit = {**unit, "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
+                    "route": dict(delta["route"]) if delta.get("route") else {"mode": "standard"}}
             if "proposal" in delta:
                 unit = {**unit, "proposal": delta["proposal"]}
         elif approved:

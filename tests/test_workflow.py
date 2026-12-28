@@ -309,7 +309,7 @@ class WorkflowTest(ProjectTest):
             self.assertNotIn(key, nxt["changes"][0])
         self.assertEqual(set(nxt["changes"][0]),
                          {"id", "phase", "return_to", "next_actions", "stop_reasons",
-                          "human_decisions", "references"})
+                          "human_decisions", "references", "route"})
         human = self.run_cli("next", human=True)
         self.assertIn("次の行動", human)
         self.assertNotIn(status["revision"], human)
@@ -326,7 +326,7 @@ class WorkflowTest(ProjectTest):
             self.assertLessEqual(set(unit), {"id", "phase", "return_to", "next_actions", "stop_reasons",
                                              "human_decisions", "references", "can_request",
                                              "can_approve", "can_implement", "can_withdraw",
-                                             "confirmation_block"})
+                                             "confirmation_block", "route"})
         self.assertNotIn("revision", nxt)
         human = self.run_cli("next", human=True)
         self.assertEqual(human.count("工程　"), 2)
@@ -625,7 +625,7 @@ class WorkflowTest(ProjectTest):
 
     def test_workflow_overview_guidance(self):
         flow = ("聞き取り → 仕様作成 → 仕様レビュー → 正式承認 → 実装 → テスト（自動・手動） → "
-                "実装レビュー・意味的チェック → 完了")
+                "実装レビュー・意味的チェック → 収束チェック → 完了")
         entry = (SKILL / "SKILL.md").read_text().split("## 目的")[0]
         self.assertIn(flow, entry)
         self.assertIn("依頼者の主な出番は正式承認と実装後の受入確認", entry)
@@ -636,14 +636,15 @@ class WorkflowTest(ProjectTest):
         self.assertIn("各案で何が変わるかと推奨を示して自由記述も受け付ける", entry)
         self.assertIn("番号付き選択肢", entry)
         interview = (SKILL / "references/interview.md").read_text().split("## プロジェクトの目的")[0]
-        self.assertIn(flow.replace("実装レビュー・意味的チェック", "実装レビューと、仕様どおりにできているかの確認"),
+        self.assertIn(flow.replace("実装レビュー・意味的チェック", "実装レビューと、仕様どおりにできているかの確認")
+                      .replace("収束チェック", "仕様と実装のズレが残っていないかの最終確認"),
                       interview)
         for term in ("聞き取りの最初に", "各段階で依頼者に必要な行動", "未決事項は依頼者に判断を求める",
                      "承認、修正点の指摘、保留、取り下げ", "確認用の資料を示して", "AIが確認結果と使い方、残っている課題を依頼者に報告",
                      "作成過程を見ていない独立したサブエージェント", "依頼者は既定の担当にしない",
                      "必ず確認するものは手動テストで確かめる",
                      "手動テストの担当、試す操作、期待する結果を事前に示し",
-                     "実装過程を見ていない独立したサブエージェントが実装レビューと、仕様どおりにできているかの確認を行う",
+                     "実装過程を見ていない独立したサブエージェントが実装レビューと、仕様どおりにできているかの確認を行い、仕様と実装のズレが残っていないかの最終確認をしてから完了する",
                      "別のセッションやエージェントに実装レビューと、仕様どおりにできているかの確認を依頼",
                      "サブエージェントが仕様レビューを行います",
                      "実際の担当に合わせて予告を差し替える",
@@ -1803,6 +1804,74 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(unit["semantic_targets"], ["count", "count/preserved-1"])
         self.assertEqual(unit["proposal"], change["proposal"])
 
+    def test_route_light_revision_status_next_and_completion(self):
+        baseline = self.sample()
+        self.assertEqual(baseline["route"], {"mode": "standard"})
+        route = {"mode": "light", "actor": "依頼者",
+                 "reason": "対象が1項目で、表示文言だけの変更のため"}
+        change = self.read(self.change)
+        self.write(self.change, {**change, "route": route})
+        unit = self.run_cli("status")
+        self.assertNotEqual(unit["revision"], baseline["revision"])
+        self.assertEqual(unit["route"], route)
+        self.assertEqual(self.run_cli("next")["route"], route)
+        self.assertEqual(self.run_cli("next")["changes"][0]["route"], route)
+        self.assertIn("工程の重さ　軽量ルート", self.run_cli("status", human=True))
+        for invalid in ({"mode": "fast", "actor": "依頼者", "reason": "小さいため"},
+                        {"mode": "light", "reason": "小さいため"},
+                        {"mode": "light", "actor": "  ", "reason": "小さいため"},
+                        {"mode": "light", "actor": "依頼者", "reason": "小さいため", "extra": 1}):
+            with self.subTest(invalid=invalid):
+                self.write(self.change, {**change, "route": invalid})
+                result = self.run_cli("validate", expected=1)
+                self.assertTrue(result["errors"])
+        self.write(self.change, {**change, "route": route})
+        revision = self.run_cli("status")["revision"]
+        requested = self.request()
+        self.assertEqual(requested["delta"]["route"], route)
+        for ref in requested["record"]["detail"]:
+            detail = (self.root / ref["path"]).read_text()
+            self.assertIn("工程の重さ", detail)
+            self.assertIn("軽量", detail)
+            self.assertIn(route["reason"], detail)
+        semantic = self.start_verification(revision)
+        self.append(*({**semantic, "target": target} for target in (R1, R2)))
+        self.ready()
+        self.complete()
+        self.write(self.change, {**self.read(self.change),
+                                 "route": {"mode": "standard", "actor": "依頼者",
+                                           "reason": "完了後に書き換えた"}})
+        unit = self.run_cli("status")
+        self.assertEqual(unit["phase"], "完了")
+        self.assertEqual(unit["route"], route)
+        self.run_cli("build")
+        detail = (self.specs / "markdown/changes/change-count.md").read_text()
+        self.assertIn("## 工程の重さ", detail)
+        self.assertIn(route["reason"], detail)
+        self.assertNotIn("完了後に書き換えた", detail)
+
+    def test_cli_output_is_utf8_under_shift_jis_console(self):
+        self.sample()
+        env = {**os.environ, "PYTHONIOENCODING": "shift_jis"}
+        result = subprocess.run([sys.executable, "-B", CLI, "status"],
+                                cwd=self.root, capture_output=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = result.stdout.decode("utf-8")
+        self.assertIn("工程", output)
+        self.assertIn("工程の重さ　通常ルート", output)
+        # stderrもUTF-8に固定される（入口が増えたときの取りこぼし防止）。
+        script = ("import sys; sys.path.insert(0, sys.argv[1]); import tora; "
+                  "tora.configure_utf8(); print('標準エラーも日本語', file=sys.stderr)")
+        result = subprocess.run([sys.executable, "-B", "-c", script, str(CLI.parent)],
+                                cwd=self.root, capture_output=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("標準エラーも日本語", result.stderr.decode("utf-8"))
+        # 差し替えられたストリーム（StringIO等）でも壊れない。
+        with StringIO() as stdout, redirect_stdout(stdout):
+            tora.configure_utf8()
+            print("日本語")
+            self.assertEqual(stdout.getvalue(), "日本語\n")
+
     def test_complete_appends_to_flow_records(self):
         revision = self.sample()["revision"]
         semantic = self.start_verification(revision)
@@ -2038,6 +2107,40 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(self.run_cli("status")["phase"], "検証")
         self.append({**semantic, "target": R2}, {**semantic, "target": R1, "result": "fail"})
         self.assertEqual(self.run_cli("status")["phase"], "検証")
+
+    def test_converge_check_bundles_blockers_and_exceptions(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2, "result": "partial"})
+        result = self.run_cli("status")
+        self.assertEqual(result["phase"], "検証")
+        self.assertFalse(result["converge"]["ready"])
+        self.assertTrue(any(R2 in blocker and "未充足" in blocker
+                            for blocker in result["converge"]["blockers"]))
+        self.assertEqual(result["converge"]["exceptions"], [])
+        self.assertEqual(self.run_cli("next")["changes"][0]["converge"], result["converge"])
+        human = self.run_cli("status", human=True)
+        self.assertIn("収束チェック　ズレ1件", human)
+        self.complete(expected=1)
+
+        waiver = {**self.exception(revision, R2), "implementation": semantic["implementation"]}
+        self.append(waiver)
+        result = self.run_cli("status")
+        self.assertEqual(result["converge"], {"ready": True, "blockers": [], "exceptions": [R2]})
+        self.assertEqual(self.run_cli("next")["changes"][0]["converge"], result["converge"])
+        human = self.run_cli("status", human=True)
+        self.assertIn("収束チェック　完了可能", human)
+        self.assertIn(f"例外として残すズレ {R2}", human)
+        completion = self.complete()
+        self.assertEqual([item["topic"] for item in completion["exceptions"]], [R2])
+
+        guide = (SKILL / "references" / "verification.md").read_text()
+        for term in ("完了前の収束チェック（converge）", "仕様側のズレ", "実装側の未追随", "証拠不足",
+                     "判断・確認の残り", "例外として残す", "再承認", "check --after", "expires"):
+            self.assertIn(term, guide)
+        skill = (SKILL / "SKILL.md").read_text()
+        self.assertIn("実装レビュー・意味的チェック → 収束チェック → 完了", skill)
+        self.assertIn("仕様と実装のズレが残っていないかの最終確認", skill)
 
     def test_semantic_exception_after_code_change(self):
         revision = self.sample()["revision"]

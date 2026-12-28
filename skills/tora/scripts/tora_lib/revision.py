@@ -82,6 +82,9 @@ def snapshot(project, change=None):
         # 欄が無い既存の変更単位では承認済みのリビジョンを保つ。
         if "preserved_behaviors" in change:
             data["preserved_behaviors"] = list(change["preserved_behaviors"])
+        # 工程の重さの選択も承認対象に含め、承認後に勝手に軽くできないようにする。
+        if "route" in change:
+            data["route"] = dict(change["route"])
     else:
         # 登録簿の行順も全体の生成物に反映する。
         data["registries"] = project.registries
