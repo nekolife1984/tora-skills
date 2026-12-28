@@ -55,7 +55,7 @@ def snapshot(project, change=None):
     }
     data = {
         "format": project.config["format_version"],
-        # 運用設定の review_limit と intake_exclude は含めず、取り込みは対応表の記載版を使う。
+        # 運用設定の review_limit、intake_exclude、forbidden_terms は含めない。
         "review_policy": project.config["review_policy"],
         "definitions": rules,
         "id": {k: definitions["id"][k] for k in ("domain", "serial")},

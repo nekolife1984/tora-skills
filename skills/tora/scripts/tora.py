@@ -57,6 +57,7 @@ PACKS = """core（核）は常に有効です。画面があれば screen、デ�
 design と operations は単独で追加できます。任意の参照からの自動追加はありません。
 packs は有効なパック名の一覧です。"""
 VALIDATION = f"""errors は構造・参照・パック・承認記録のエラー、warnings は判断事項です。
+用語集の deprecated_synonyms と specs/tora.yaml の forbidden_terms に該当する本文の表現は警告です。
 参照先が無ければ reference、未有効の項目・登録簿の作成や参照は pack です。
 検証エラーがある間は request と approve が停止します。
 SCR の screen_image は原則必須です。省略する場合は理由を screen_image_reason に書きます。両方、またはどちらもない場合はエラーです。
@@ -124,12 +125,11 @@ RESULT = """記録には --target、--actor、--result、--evidence、--revision
 HELP = {
     "init": PACKS + """
 review_policy は personal（個人）、limited（限定）、public（公開、既定）です。
---purpose で specs/tora.yaml の purpose を設定・変更できます。省略時は現在の設定を保ち、--purpose "" で解除します。
---title でプロジェクト題名、--domain コード=題名 でドメイン名を設定できます（複数指定可、依頼者に確認してから）。
-目的・題名・ドメイン名が提示・承認時の値と異なる間は仕様リビジョンが変わり、提示と承認は失効します。元の値に戻すと同じ版です。
-未設定の既存プロジェクトの承認を保つため、未設定の間は目的を計算に含めません。
-specs/tora.yaml の review_limit はレビューの連続回数の上限です（既定 2、詳細は help status）。
-intake_exclude は原典の除外パスの一覧です（既定 []、詳細は help import）。この2項目は仕様リビジョンに含めません。""",
+--purpose で目的、--title で題名、--domain コード=題名 でドメイン名を設定します（依頼者に確認後、--domain は複数指定可）。目的は省略時に維持し、--purpose "" で解除します。
+目的・題名・ドメイン名が提示・承認時と異なる間は提示と承認が失効します。元の値に戻すと同じ版です。未設定の目的は仕様リビジョンに含めません。
+3.1.0 の旧定義はルートで init を再実行し、用語集の任意欄 deprecated_synonyms に対応する定義の版、スキーマ、雛形を更新して validate で確認します。
+承認記録は残ります。用語集を含む進行中の変更は任意欄が空でも仕様リビジョンが変わり、承認は失効します。再レビュー後に request で再提示し、人の承認を得てください。
+specs/tora.yaml の review_limit は連続レビューの上限（既定 2、詳細は help status）、intake_exclude は原典の除外パス（詳細は help import）、forbidden_terms は項目種別ごとの禁止語です。後二者は既定で指定なしです。これらの運用設定は仕様リビジョンに含めません。""",
     "pack": PACKS + "\navailable は各パックの説明、構成（項目・登録簿の日本語名を含む）と依存先を示します。",
     "validate": VALIDATION,
     "status": STATE + "\n" + REVIEW + "\n" + REVIEW_LIMIT,

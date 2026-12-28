@@ -58,6 +58,6 @@
 <details>
 <summary>生成元の仕様リビジョン</summary>
 
-8e34fd59b96c9d31f5360fd947107bd84e760dd4473780c49d2d62d1d65d0bd2
+58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
 
 </details>

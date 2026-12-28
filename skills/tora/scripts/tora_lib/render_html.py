@@ -12,7 +12,7 @@ import html as html_module
 import json
 
 from .images import data_uri, image_mime
-from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE
+from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE, glossary_columns
 
 
 TEMPLATE = '''
@@ -355,7 +355,7 @@ rejected_reason:"見送り理由",roles:"役割",role:"役割",effect:"判定",t
 table:"表名",column:"列",physical_type:"物理型",indexes:"索引",primary_key:"主キー",encoding:"文字コード",
 delimiter:"区切り文字",line_ending:"改行コード",header:"ヘッダー",trailer:"トレーラー",file_name_pattern:"ファイル名パターン",location:"配置場所",
 records:"レコード定義",engine:"DBエンジン",position:"桁位置",direction:"入出力",timing:"受け渡し",acceptance_criteria:"受け入れ条件",
-aliases:"別名",applicability:"適用方針",audit:"監査",background:"背景",binding:"拘束範囲",branches:"分岐",
+aliases:"別名",...DATA.glossary_columns,applicability:"適用方針",audit:"監査",background:"背景",binding:"拘束範囲",branches:"分岐",
 calendar_id:"カレンダーID",calendars:"カレンダー",change:"変更",changes:"変更提案",children:"子項目",code_dir:"コードフォルダ",code_ref:"テストコードの参照",
 common_fields:"共通項目",component_labels:"コンポーネント表示名",contract:"契約",counting:"数え方",definition:"定義",domains:"ドメイン",downstream:"下流",
 elements:"画面要素",event:"イベント",file:"ファイル",holidays:"休日",http_status:"HTTPステータス",id_rules:"ID規則",
@@ -1636,9 +1636,9 @@ function linkChips(ids) {
 const REG_KEY = {glossary:["terms","term"],params:["parameters","name"],errors:["errors","code"],logs:["events","event"],systems:["systems","name"],metrics:["metrics","name"],calendars:["calendars","name"],design:["tokens","name"],notifications:["notifications","event"]};
 // 登録簿ページの列。3.00の定義の欄だけを定義の順に出し、
 // Markdownの登録簿ページと同じ列にする。
-const REG_COLS = {glossary:["term","aliases","definition"],params:["name","value","unit","description"],design:["name","category","value","usage"],errors:["code","message","severity","remedy"],logs:["event","severity","trigger","fields"],systems:["name","purpose","contact"],metrics:["name","unit","aggregation","source"],calendars:["name","timezone","business_days","exceptions"],notifications:["event","trigger","channel","recipient","message"]};
+const REG_COLS = {glossary:Object.keys(DATA.glossary_columns),params:["name","value","unit","description"],design:["name","category","value","usage"],errors:["code","message","severity","remedy"],logs:["event","severity","trigger","fields"],systems:["name","purpose","contact"],metrics:["name","unit","aggregation","source"],calendars:["name","timezone","business_days","exceptions"],notifications:["event","trigger","channel","recipient","message"]};
 const REG_REF = {
-  uses_terms:{registry:"glossary",cols:[["term","用語"],["aliases","別名"],["definition","定義"]]},
+  uses_terms:{registry:"glossary",cols:Object.entries(DATA.glossary_columns)},
   uses_design:{registry:"design",cols:[["name","名前"],["category","分類"],["value","値"],["usage","使い方"]]},
   uses_calendars:{registry:"calendars",cols:[["name","名前"],["timezone","タイムゾーン"],["business_days","営業日の規則"],["exceptions","例外日"]]},
   uses_params:{registry:"params",cols:[["name","名前"],["value","値"],["unit","単位"],["description","説明"]]},
@@ -2994,6 +2994,7 @@ def render_html(data):
          "coverage": data.get("coverage") or [],
          "edges": data.get("edges") or [],
          "paths": data.get("paths") or [],
+         "glossary_columns": data.get("glossary_columns") or glossary_columns(),
          "registry_meta": data.get("registry_meta") or {},
          "revision": data.get("revision", ""),
          "single": bool(data.get("single"))},

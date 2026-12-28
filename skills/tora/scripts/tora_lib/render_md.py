@@ -16,7 +16,8 @@ import yaml
 
 from .diagrams import clean_label, merge_edges, wrap_labels
 from .images import asset_name, data_uri, image_mime
-from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE
+from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE, glossary_columns
+from .project import BARE_URL_PATTERN, term_pattern
 
 
 HEADER = "<!-- TORA build -->"
@@ -1275,7 +1276,7 @@ def render(it):
         elif k == "rationale":
             lines += [f"**理由**: {str(v).strip()}", ""]
             _flush_basic()
-        elif k in _REG_REF_TABLES and isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+        elif (k == "uses_terms" or k in _REG_REF_TABLES) and isinstance(v, list) and v and all(isinstance(x, str) for x in v):
             _rt = _reg_ref_table(k, v)
             if _rt is not None:
                 lines += [f"#### {label(k, None, itype)}", _rt, ""]
@@ -1643,8 +1644,6 @@ def _build_appendices():
 # per-item writer links it to the definition's anchor on the
 # registry page, as it does for the list form.
 _REG_REF_TABLES = {
-    "uses_terms": ("glossary.yaml", "terms", "term", ["用語", "別名", "定義"],
-                   lambda _t: [_t.get("term"), "、".join(str(x) for x in _t.get("aliases") or []), _t.get("definition", "")]),
     "uses_design": ("design.yaml", "tokens", "name", ["名前", "分類", "値", "使い方"],
                     lambda _t: [_t.get("name"), _t.get("category", ""), _fmt_cell_value(_t.get("value")), _t.get("usage", "")]),
     "uses_calendars": ("calendars.yaml", "calendars", "name", ["名前", "タイムゾーン", "営業日の規則", "例外日"],
@@ -1666,7 +1665,11 @@ def _reg_ref_table(k, keys):
     """Registry content for the entries an item references, as a
     table, or None when any key is missing from the registry (the
     caller then falls back to the plain list of names)."""
-    _fname, _section, _key, _header, _cells = _REG_REF_TABLES[k]
+    if k == "uses_terms":
+        _fname, _section, _key = "glossary.yaml", "terms", "term"
+        _header, _cells = _glossary_columns()
+    else:
+        _fname, _section, _key, _header, _cells = _REG_REF_TABLES[k]
     _by_key = {}
     for _row in _registry(_fname, _section):
         if isinstance(_row, dict) and _row.get(_key) is not None:
@@ -1692,10 +1695,11 @@ def _anchor(text):
     return s.replace(" ", "-")
 
 
-# インラインコード（バッククォートの連なりで囲む）と既存のリンクは、
-# 用語・IDの自動リンク化の対象にしない。コード中のリンク記法の例や
-# 用語を書き換えないため。
-_PROTECTED = re.compile(r"(`+)(?:(?!\1).)*?\1|\[[^\]]*\]\([^)]*\)")
+# インラインコード、既存のリンク、裸のURLは用語・IDの自動リンク化から除く。
+_PROTECTED = re.compile(
+    r"(`+)(?:(?!\1).)*?\1|\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)"
+    rf"|{BARE_URL_PATTERN}"
+)
 
 
 def _protected_split(text):
@@ -1741,13 +1745,7 @@ def _write_generated_items(items_dir) -> None:
             for _w in [_t.get("term")] + list(_t.get("aliases") or []):
                 if _w and str(_w) not in _term_anchor:
                     _term_anchor[str(_w)] = _gloss_anchors.get(str(_t["term"]), _reg_anchor(_t["term"]))
-    _terms = sorted(_term_anchor, key=len, reverse=True)
-    _gpat = None
-    if _terms:
-        # A katakana neighbour means a compound word, and an ASCII
-        # word character means a longer word (ID inside UUID);
-        # either way the match is left alone.
-        _gpat = re.compile(r"(?<![ァ-ヶー・A-Za-z0-9_])(" + "|".join(re.escape(x) for x in _terms) + r")(?![ァ-ヶー・A-Za-z0-9_])")
+    _gpat = term_pattern(_term_anchor)
     # Registry references (parameter names, error codes, log events,
     # metric names) are linked to their own definition in the
     # registry file (#580), but only inside the section that lists
@@ -2052,11 +2050,18 @@ def _write_generated_items(items_dir) -> None:
         count += 1
 
 
+def _glossary_columns():
+    columns = _data.get("glossary_columns") or glossary_columns()
+
+    def cells(row):
+        return [_join_or_str(row.get(key)) for key in columns]
+
+    return list(columns.values()), cells
+
+
 def _glossary_appendix():
     return _registry_appendix(
-        "glossary.yaml", "terms", "用語集", ["用語", "別名", "定義"],
-        lambda _t: [_t.get("term"), "、".join(str(x) for x in _t.get("aliases") or []),
-                    _t.get("definition", "")],
+        "glossary.yaml", "terms", "用語集", *_glossary_columns(),
         users_field="uses_terms", users_key="term", key_field="term")
 
 

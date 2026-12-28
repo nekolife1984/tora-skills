@@ -173,6 +173,7 @@
 | `terms` | 用語 | 行の一覧 | 必須 | 表 |  |
 | `terms[].term` | 用語 | 文字列 | 必須 | 単記 |  |
 | `terms[].aliases` | 別名 | 文字列の一覧 | 任意 | 一覧 |  |
+| `terms[].deprecated_synonyms` | 非推奨同義語 | 文字列の一覧 | 任意 | 一覧 |  |
 | `terms[].definition` | 定義 | 文字列 | 必須 | 本文 |  |
 
 ## パラメータ（params）

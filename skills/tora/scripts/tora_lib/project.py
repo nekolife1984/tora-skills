@@ -9,7 +9,7 @@ import re
 from jsonschema import Draft202012Validator
 import yaml
 
-from .definitions import (INITIAL_STATE, DefinitionLoader, available_kinds, enabled_packs,
+from .definitions import (INITIAL_STATE, NAMES, DefinitionLoader, available_kinds, enabled_packs,
                           load_definitions, versioned_definitions)
 from .generate import SCAFFOLD, SCHEMAS, TEMPLATES, fields_schema, guidance_fields, template
 from .images import read_image
@@ -19,13 +19,23 @@ from .revision import digest
 SKILL = Path(__file__).resolve().parents[2]
 CLI_VERSION = "3.1.0"
 FORMAT_VERSION = 4
+# 3.1.0 の用語集に任意欄 deprecated_synonyms を追加した前後の定義の組。
+GLOSSARY_MIGRATION = (
+    "7c68a670276ed278cf69b69562ae6f1c063a16175cc48fbc5f352ac419c47daa",
+    "68f1d44e84c2e86deea302f28eda41dc653988cd47f7cc449f65ff394f30f80a",
+)
 CONFIG = Path("specs/tora.yaml")
 SOURCE = Path("specs/yaml")
 CHANGES = Path("specs/changes")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
-def validate_operation_settings(config):
+def validate_operation_settings(config, kinds):
+    forbidden = config.get("forbidden_terms", {})
+    if (not isinstance(forbidden, dict) or not forbidden.keys() <= kinds.keys()
+            or any(not Draft202012Validator(NAMES).is_valid(words)
+                   or any(not word.strip() for word in words) for words in forbidden.values())):
+        raise ValueError("specs/tora.yaml の forbidden_terms は項目種別ごとに空白を除く文字列の一覧で指定してください。")
     limit = config.setdefault("review_limit", 2)
     if type(limit) is not int or limit < 0:
         raise ValueError("specs/tora.yaml の review_limit は 0 以上の整数で指定してください。")
@@ -43,6 +53,95 @@ def validate_operation_settings(config):
         if Path(name) in seen:
             raise ValueError(f"{field} のパスが重複しています（{name}）。")
         seen.add(Path(name))
+
+
+_URL_DELIMITERS = r"\s<>、。）」』"
+_URL_ASCII = r"[a-zA-Z0-9._~:/?#@!$&'()*+,;=%\[\]-]"
+_URL_NON_ASCII = rf"[^\x00-\x7f{_URL_DELIMITERS}]"
+_URL_CHAR = rf"(?:{_URL_ASCII}|{_URL_NON_ASCII})"
+# 区切りや文末の直前にある「の手順」は見出しの一部として扱う。
+_URL_PROSE_START = (
+    r"(?:[をにでへ](?:参照|確認|利用|使用|閲覧|開[くい]|見[るて])"
+    rf"|の手順(?![{_URL_DELIMITERS}]|$))"
+)
+
+# 日本語のパスやクエリ、フラグメントでは「を確認する」「を確認してから」も
+# URLの一部として扱う。空白なしで本文が続く「を参照して」などは区別する。
+_URL_PROSE_CONTINUATION = r"(?:[をにでへ](?:参照|確認|利用|使用|閲覧)して(?!から)|の手順に従って)"
+BARE_URL_PATTERN = (
+    rf"(?i:https?)://(?:"
+    rf"(?:(?![?#]){_URL_CHAR})+[?#]{_URL_CHAR}+(?=\s)"
+    rf"|{_URL_ASCII}+(?:(?!{_URL_PROSE_START}){_URL_NON_ASCII}|[?#])"
+    rf"(?:(?!{_URL_PROSE_CONTINUATION}){_URL_CHAR})+"
+    rf"(?=[{_URL_DELIMITERS}]|$)"
+    rf"|{_URL_ASCII}+(?:{_URL_ASCII}|(?!{_URL_PROSE_START}){_URL_NON_ASCII})*"
+    rf")"
+)
+_EXCLUDED_TEXT = re.compile(
+    r"^[ \t]*(?P<fence>(?P<marker>[`~])(?P=marker){2,})(?!(?P=marker))[^\n]*\n"
+    r"[\s\S]*?^[ \t]*(?P=fence)(?P=marker)*[ \t]*$"
+    r"|^[ \t]*>[^\n]*"
+    # インラインコードは空行の手前まで、同じ長さのバッククォートを探す。
+    r"|(?<!`)(?P<span>`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?(?<!`)(?P=span)(?!`)"
+    r"|[「」『』]|“[^”]*”|\"[^\"\n]*\""
+    r"|\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)"
+    rf"|{BARE_URL_PATTERN}",
+    re.MULTILINE,
+)
+
+
+def term_scan_body(text):
+    """引用は同じ種類の括弧の深さを追い、対応する閉じ括弧まで除く。"""
+    openings = {"「": [], "『": []}
+    closing = {"」": "「", "』": "『"}
+    body = list(text)
+    for match in _EXCLUDED_TEXT.finditer(text):
+        token = match.group()
+        start = match.start()
+        if token in openings:
+            openings[token].append(start)
+            continue
+        if token in closing:
+            stack = openings[closing[token]]
+            if not stack:
+                continue
+            start = stack.pop()
+            if stack:
+                continue
+        body[start:match.end()] = " " * (match.end() - start)
+    return "".join(body)
+
+
+def item_text(fields, item, prefix=""):
+    """本文の文字列を欄の位置とともに返す。参照や識別子は除く。"""
+    for key, value in item.items():
+        if key in ("id", "reference", "owner", "tags", "source", "component", "code", "path",
+                   "code_ref", "endpoint", "artifact"):
+            continue
+        field = fields[key]
+        path = prefix + key
+        if field["type"] == "string":
+            yield path, value
+        elif field["type"] == "strings":
+            for index, text in enumerate(value):
+                yield f"{path}[{index}]", text
+        elif field["type"] == "records":
+            for index, row in enumerate(value):
+                yield from item_text(field["columns"], row, f"{path}[{index}].")
+
+
+def term_pattern(words):
+    """英数字とカタカナの切り替わりを境界とし、同じ文字種の語の途中は拾わない。"""
+    if not words:
+        return None
+    alternatives = "|".join(re.escape(word) for word in sorted(words, key=lambda w: (-len(w), w)))
+    latin = r"[A-Za-z0-9_]"
+    kana = r"[ァ-ヶー・]"
+    return re.compile(
+        rf"(?:(?<!{latin})(?={latin})|(?<!{kana})(?={kana})|(?<![ァ-ヶー・A-Za-z0-9_]))"
+        rf"(?:{alternatives})"
+        rf"(?:(?<={latin})(?!{latin})|(?<={kana})(?!{kana})|(?![ァ-ヶー・A-Za-z0-9_]))"
+    )
 
 
 class ProjectLoader(DefinitionLoader):
@@ -150,6 +249,7 @@ class Project:
 
     def configure(self, init=False, review_policy=None, enable=(), purpose=None, title=None, domains=None):
         path = self.root / CONFIG
+        migrate = False
         if not path.exists():
             if not init:
                 raise ValueError("specs/tora.yaml がありません。プロジェクトのルートで init を実行してください。")
@@ -162,10 +262,14 @@ class Project:
                 if key == "cli_version":
                     recorded = self.config.get(key)
                     # 同じメジャー版の記録は互換とし、init で現在の版へ更新する。
-                    # 形式や定義の不一致は format_version と definitions_version で止める。
                     if not (isinstance(recorded, str)
                             and re.fullmatch(rf"{re.escape(CLI_VERSION.split('.')[0])}\.\d+\.\d+", recorded)):
                         raise migration(f"{key} が一致しません（記録値 {recorded}、対応値 {value}）")
+                    continue
+                if key == "definitions_version" and (self.config.get(key), value) == GLOSSARY_MIGRATION:
+                    if not init:
+                        raise ValueError("definitions_version が旧版です。init で用語集の定義を更新してください。")
+                    migrate = True
                     continue
                 if self.config.get(key) != value or type(self.config[key]) is not type(value):
                     raise migration(f"{key} が一致しません（記録値 {self.config.get(key)}、対応値 {value}）")
@@ -204,8 +308,10 @@ class Project:
         else:
             self.config.pop("domains", None)
         selected = self.config.get("packs")
-        validate_operation_settings(self.config)
-        if (self.config.keys() - {"purpose", "title", "domains"} != self.versions.keys() | {"review_policy", "packs", "review_limit", "intake_exclude"}
+        validate_operation_settings(self.config, self.definitions["items"])
+        optional = {"purpose", "title", "domains", "forbidden_terms"}
+        required = self.versions.keys() | {"review_policy", "packs", "review_limit", "intake_exclude"}
+        if (self.config.keys() - optional != required
                 or self.config.get("review_policy") not in ("personal", "limited", "public")
                 or not isinstance(selected, list) or not all(isinstance(name, str) for name in selected)
                 or len(set(selected)) != len(selected) or set(enabled_packs(self.packs, selected)) != set(selected)):
@@ -215,13 +321,13 @@ class Project:
         if init or enable:
             for folder in (SOURCE / "items", CHANGES):
                 (self.root / folder).mkdir(parents=True, exist_ok=True)
-            self.install(init, set(self.enabled) - set(selected))
-            if (not path.exists() or review_policy or purpose is not None or title is not None or domains
+            self.install(init, set(self.enabled) - set(selected), migrate)
+            if (migrate or not path.exists() or review_policy or purpose is not None or title is not None or domains
                     or set(selected) != set(self.enabled) or self.config.get("cli_version") != CLI_VERSION):
-                self.config["cli_version"] = CLI_VERSION
+                self.config.update(self.versions)
                 path.write_text(yaml.safe_dump(self.config, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
-    def install(self, init, added):
+    def install(self, init, added, migrate):
         files = [SCAFFOLD / "labels.json"]
         available = available_kinds(self.packs, self.enabled)
         templates = self.root / SOURCE / TEMPLATES.relative_to(SCAFFOLD)
@@ -244,7 +350,7 @@ class Project:
         for source in files:
             dest = self.root / SOURCE / source.relative_to(SCAFFOLD)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            if init and not added:
+            if init and (not added or migrate):
                 dest.write_bytes((SKILL / source).read_bytes())
             elif not dest.exists():
                 with dest.open("xb") as output:
@@ -326,20 +432,74 @@ class Project:
         self.nodes[ident] = data
         self.kinds[ident] = kind
 
-    def connect(self):
+    def check_terms(self):
         # 用語の別名が別の用語・別名と重なると、本文の用語リンクが
         # 無言で先勝ちになる。衝突は検証で弾く。
         seen_terms = {}
-        for row in (self.registries.get("glossary") or {}).get("terms", []):
+        alias_owners = {}
+        rows = (self.registries.get("glossary") or {}).get("terms", [])
+        for row in rows:
             if not isinstance(row, dict) or not row.get("term"):
                 continue
-            for word in [row["term"], *(row.get("aliases") or [])]:
+            aliases = row.get("aliases") or []
+            for word in aliases:
+                alias_owners[word] = row["term"]
+            for word in [row["term"], *aliases]:
                 owner = seen_terms.setdefault(str(word), str(row["term"]))
                 if owner != str(row["term"]):
                     self.issue(
                         "structure", "glossary",
                         f"用語「{row['term']}」の名前・別名「{word}」が"
                         f"用語「{owner}」と重複しています。")
+        deprecated = {}
+        for row in rows:
+            if not isinstance(row, dict) or not row.get("term"):
+                continue
+            for word in dict.fromkeys(row.get("deprecated_synonyms", [])):
+                owner = alias_owners.get(word)
+                if owner == row["term"]:
+                    self.issue("judgment", "glossary",
+                               f"用語「{row['term']}」の「{word}」が別名と非推奨同義語の両方にあります。"
+                               "使ってよい表現かどうかを確認してください。")
+                elif owner:
+                    self.issue("judgment", "glossary",
+                               f"「{word}」が用語「{owner}」の別名と"
+                               f"用語「{row['term']}」の非推奨同義語の両方にあります。"
+                               "使ってよい表現かどうかと置き換え先を確認してください。")
+                if word.strip():
+                    if word in deprecated and deprecated[word] != row["term"]:
+                        self.issue("judgment", "glossary",
+                                   f"非推奨同義語「{word}」が用語「{deprecated[word]}」と"
+                                   f"用語「{row['term']}」の両方にあります。"
+                                   "置き換え先を確認してください。")
+                    deprecated[word] = row["term"]
+        for word in seen_terms:
+            deprecated.pop(word, None)
+        # 長い別名の一部だけを非推奨同義語として拾わない。
+        synonyms = term_pattern(deprecated.keys() | seen_terms.keys()) if deprecated else None
+        forbidden = {kind: term_pattern(words)
+                     for kind, words in self.config.get("forbidden_terms", {}).items()}
+        for ident, item in self.nodes.items():
+            kind = self.kinds[ident]
+            if kind not in self.definitions["items"]:
+                continue
+            banned = forbidden.get(kind)
+            if not synonyms and not banned:
+                continue
+            for path, text in item_text(self.fields(kind), item):
+                body = term_scan_body(text)
+                if synonyms:
+                    for word in dict.fromkeys(synonyms.findall(body)):
+                        if word in deprecated:
+                            self.issue("judgment", ident, f"{path} に非推奨同義語「{word}」があります。"
+                                       f"「{deprecated[word]}」を使ってください。")
+                if banned:
+                    for word in dict.fromkeys(banned.findall(body)):
+                        self.issue("judgment", ident, f"{path} に {kind} の禁止語「{word}」があります。"
+                                   "項目の粒度を確認してください。")
+
+    def connect(self):
+        self.check_terms()
         for ident, item in self.nodes.items():
             kind = self.kinds[ident]
             if kind not in self.definitions["items"]:

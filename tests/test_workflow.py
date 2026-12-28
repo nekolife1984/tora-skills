@@ -36,6 +36,26 @@ R1 = f"{SPEC}/R1"
 R2 = f"{SPEC}/R2"
 
 
+PROTECTED_URL_CASES = (
+    "https://example.org/guide#予約の手順 を参照する。",
+    "https://example.org/guide#予約の手順-1 を参照する。",
+    "https://example.org/guide#予約を確認する を参照する。",
+    "https://example.org/guide#予約の手順-1",
+    "https://example.org/guide#予約を確認する。",
+    "https://example.org/guide#予約の手順-1、次の資料も参照する。",
+    "https://example.org/guide#予約を確認する\n次の資料も参照する。",
+    "https://example.org/search?q=予約を確認する を参照する。",
+    "[資料](https://example.org/spec_(v1)/SQL.pdf)",
+    "HTTPS://example.org/guide#APIキー を参照する。",
+    "Http://example.org/guide#予約の手順 を参照する。",
+    "https://example.org/guide#APIキー を参照する。",
+    "https://example.org/search?q=予約を確認する",
+    "https://example.org/search?q=予約を確認する。",
+    "https://example.org/予約を確認する を参照する。",
+    "https://example.org/guide#予約を確認してから登録。",
+)
+
+
 class ProjectTest(unittest.TestCase):
     subprocess_cli = False
 
@@ -827,6 +847,38 @@ class WorkflowTest(ProjectTest):
         self.assertIn("definitions_version", result["message"])
         self.assertFalse((self.specs / "spec.html").exists())
 
+    def test_init_migrates_glossary_definition_and_rechecks_approval(self):
+        old = self.root / "old"
+        shutil.copytree(SKILL, old)
+        definition = old / "definitions/registries.yaml"
+        definition.write_text("".join(line for line in definition.read_text().splitlines(keepends=True)
+                                      if "deprecated_synonyms:" not in line))
+        subprocess.run([sys.executable, "-B", old / "scripts/generate.py"], check=True, capture_output=True)
+        self.sample()
+        config = self.specs / "tora.yaml"
+        current = self.read(config)
+        self.write(config, {**current, "definitions_version": "7c68a670276ed278cf69b69562ae6f1c063a16175cc48fbc5f352ac419c47daa"})
+        cli = old / "scripts/tora.py"
+        state = self.run_cli("init", cli=cli)
+        self.append(self.review(state["revision"], state["impact_basis"]))
+        shown = self.run_cli("request", "count", cli=cli)["record"]
+        approved = self.run_cli("approve", "count", "--request-id", shown["request_id"], "--actor", "依頼者", cli=cli)
+        self.assertEqual(approved["phase"], "実装")
+        records = self.change.read_bytes()
+        glossary = (self.sources / "glossary.yaml").read_bytes()
+        self.assertIn("init", self.run_cli("validate", expected=2)["message"])
+        self.run_cli("init")
+        self.assertEqual(self.read(config), current)
+        for path in ("_schemas/glossary.schema.json", "_templates/glossary.yaml"):
+            self.assertIn("deprecated_synonyms", (self.sources / path).read_text())
+        self.assertEqual(self.change.read_bytes(), records)
+        self.assertEqual((self.sources / "glossary.yaml").read_bytes(), glossary)
+        state = self.run_cli("validate")
+        self.assertEqual(state["warnings"], [])
+        self.assertNotEqual(state["revision"], approved["revision"])
+        self.assertIn("失効", state["stop_reasons"][0])
+        self.assertEqual(self.approve(self.request()["record"])["phase"], "実装")
+
     def test_init_purpose(self):
         config = self.specs / "tora.yaml"
         self.run_cli("init", "--purpose", "  入力の長さを確認する。　")
@@ -1111,6 +1163,285 @@ class WorkflowTest(ProjectTest):
         data["parameters"][0]["value"] = 1
         self.write(params, data)
         self.assertNotEqual(self.run_cli("status")["revision"], original["revision"])
+
+    def test_canonical_term_takes_priority_over_deprecated_synonym(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        terms = [
+            self.read(glossary)["terms"][0],
+            {"term": "入力長", "definition": "入力の長さ。", "deprecated_synonyms": ["文字数"]},
+        ]
+        self.write(self.req, {**self.read(self.req), "description": "文字数を表示する。"})
+        for rows in (terms, terms[::-1]):
+            with self.subTest(first=rows[0]["term"]):
+                self.write(glossary, {"terms": rows})
+                result = self.run_cli("validate")
+                self.assertEqual(result["errors"], [])
+                self.assertEqual(result["warnings"], [])
+
+    def test_alias_and_deprecated_synonym_overlap_warns_once_per_term(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        self.write(glossary, {"terms": [{
+            **self.read(glossary)["terms"][0],
+            "aliases": ["字数"], "deprecated_synonyms": ["字数", "字数"],
+        }]})
+        self.write(self.req, {**self.read(self.req), "description": "字数を表示する。"})
+        result = self.run_cli("validate")
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["warnings"]), 1)
+        warning = result["warnings"][0]
+        self.assertEqual((warning["category"], warning["target"]), ("judgment", "glossary"))
+        self.assertIn("用語「文字数」の「字数」が別名と非推奨同義語の両方にあります", warning["message"])
+
+    def test_alias_and_deprecated_synonym_overlap_across_terms(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        terms = [
+            {**self.read(glossary)["terms"][0], "aliases": ["字数"]},
+            {"term": "入力長", "definition": "入力の長さ。", "deprecated_synonyms": ["字数", "字数"]},
+        ]
+        self.write(self.req, {**self.read(self.req), "description": "字数を表示する。"})
+        for rows in (terms, terms[::-1]):
+            with self.subTest(first=rows[0]["term"]):
+                self.write(glossary, {"terms": rows})
+                result = self.run_cli("validate")
+                self.assertEqual(result["errors"], [])
+                warning, = result["warnings"]
+                self.assertEqual((warning["category"], warning["target"]), ("judgment", "glossary"))
+                self.assertIn("「字数」が用語「文字数」の別名と用語「入力長」の非推奨同義語", warning["message"])
+                self.assertIn("置き換え先を確認してください", warning["message"])
+
+    def test_deprecated_synonym_conflicts_across_terms(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        terms = [
+            {**self.read(glossary)["terms"][0], "deprecated_synonyms": ["字数"]},
+            {"term": "入力長", "definition": "入力の長さ。", "deprecated_synonyms": ["字数", "字数"]},
+        ]
+        self.write(self.req, {**self.read(self.req), "description": "字数を表示する。"})
+        for rows in (terms, terms[::-1]):
+            with self.subTest(first=rows[0]["term"]):
+                self.write(glossary, {"terms": rows})
+                result = self.run_cli("validate")
+                self.assertEqual(result["errors"], [])
+                warning, body = result["warnings"]
+                self.assertEqual((warning["category"], warning["target"]), ("judgment", "glossary"))
+                for word in ("字数", "文字数", "入力長", "置き換え先を確認してください"):
+                    self.assertIn(word, warning["message"])
+                self.assertEqual(body["target"], REQ)
+                self.assertIn(f"「{rows[-1]['term']}」を使ってください", body["message"])
+
+    def test_shared_deprecated_synonym_registered_as_alias_warns_only_in_glossary(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        self.write(glossary, {"terms": [
+            {**self.read(glossary)["terms"][0], "aliases": ["字数"]},
+            {"term": "入力長", "definition": "入力の長さ。", "deprecated_synonyms": ["字数"]},
+            {"term": "表示幅", "definition": "表示に使う幅。", "deprecated_synonyms": ["字数"]},
+        ]})
+        self.write(self.req, {**self.read(self.req), "description": "字数を表示する。"})
+        result = self.run_cli("validate")
+        self.assertEqual(result["errors"], [])
+        warnings = result["warnings"]
+        self.assertEqual(len(warnings), 3)
+        for warning in warnings:
+            self.assertEqual((warning["category"], warning["target"]), ("judgment", "glossary"))
+        messages = [warning["message"] for warning in warnings]
+        for term in ("入力長", "表示幅"):
+            overlap = f"「字数」が用語「文字数」の別名と用語「{term}」の非推奨同義語"
+            self.assertTrue(any(overlap in message for message in messages))
+        conflict = "非推奨同義語「字数」が用語「入力長」と用語「表示幅」の両方にあります"
+        self.assertTrue(any(conflict in message for message in messages))
+
+    def test_distinct_aliases_and_deprecated_synonyms_across_terms(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        self.write(glossary, {"terms": [
+            {**self.read(glossary)["terms"][0], "aliases": ["字数"], "deprecated_synonyms": ["文字量"]},
+            {"term": "入力長", "definition": "入力の長さ。", "deprecated_synonyms": ["入力サイズ"]},
+        ]})
+        result = self.run_cli("validate")
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_term_warnings_allow_approval(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        self.write(glossary, {"terms": [{
+            **self.read(glossary)["terms"][0],
+            "aliases": ["字数"], "deprecated_synonyms": ["文字量"],
+        }]})
+        self.write(self.req, {**self.read(self.req), "description": "字数と文字量を表示する。文字量を確認する。",
+                              "constraints": ["SQLを使う。"]})
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"REQ": ["SQL"], "SPEC": ["予約"]}})
+        result = self.run_cli("validate")
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["warnings"]), 2)
+        for warning in result["warnings"]:
+            self.assertEqual((warning["category"], warning["target"]), ("judgment", REQ))
+        messages = [w["message"] for w in result["warnings"]]
+        self.assertTrue(any("description" in m and "非推奨同義語「文字量」" in m and "文字数" in m
+                            for m in messages))
+        self.assertTrue(any("constraints[0]" in m and "禁止語「SQL」" in m for m in messages))
+        shown = self.request()["record"]
+        self.assertTrue(self.approve(shown)["can_implement"])
+
+    def test_term_scan_excludes_quotes_code_and_external_references(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"REQ": ["SQL", "取り除く"], "POL": ["SQL"]}})
+        glossary = self.sources / "glossary.yaml"
+        self.write(glossary, {"terms": [{**self.read(glossary)["terms"][0],
+                                        "deprecated_synonyms": ["旧称"], "aliases": ["字数"]}]})
+        policy = self.sources / "items/POL-COUNT-001.yaml"
+        self.write(policy, {**self.read(policy), "reference": "SQLと旧称の仕様書"})
+        text = ("字数を表示する。SQLiteを扱う。\n"
+                "「旧称とSQL」『旧称とSQL』\n> 旧称とSQL\n"
+                "`旧称とSQL` と ``旧称とSQL``\n"
+                "```sql\nSQLと旧称\n```\n~~~\n旧称とSQL\n~~~\n"
+                "[旧称とSQL](https://example.org/SQL) と https://example.org/旧称\n"
+                "[資料](https://example.org/spec_(v1)/SQL.pdf)")
+        self.write(self.req, {**self.read(self.req), "description": text})
+        self.assertEqual(self.run_cli("validate")["warnings"], [])
+        self.write(self.req, {**self.read(self.req), "description": text + "旧称とSQLクエリを使う。"})
+        warnings = self.run_cli("validate")["warnings"]
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(any("禁止語「SQL」" in warning["message"] for warning in warnings))
+
+    def test_term_scan_excludes_test_code_ref(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"TEST": ["SQL"]}})
+        test = self.sources / f"items/{TEST}.yaml"
+        item = {**self.read(test), "automation": "automated", "code_ref": "tests/SQL/test_count.py"}
+        self.write(test, item)
+        self.assertEqual(self.run_cli("validate")["warnings"], [])
+        self.write(test, {**item, "description": "SQLを実行する。"})
+        warnings = self.run_cli("validate")["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("description に TEST の禁止語「SQL」", warnings[0]["message"])
+
+    def test_term_scan_excludes_endpoint_and_deployment_artifact(self):
+        shutil.copytree(ROOT / "examples/sample-packs/specs", self.specs)
+        self.run_cli("init")
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"IF": ["SQL"], "DEP": ["SQL"]}})
+        interface = self.sources / "items/IF-BOOK-001.yaml"
+        self.write(interface, {**self.read(interface), "endpoint": "/SQL/messages"})
+        deployment = self.sources / "items/DEP-BOOK-001.yaml"
+        item = self.read(deployment)
+        item["components"][0]["artifact"] = "SQL/notify.py"
+        self.write(deployment, item)
+        self.assertEqual(self.run_cli("validate")["warnings"], [])
+        item["components"][0]["name"] = "SQLの通知ジョブ"
+        self.write(deployment, item)
+        warnings = self.run_cli("validate")["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("components[0].name に DEP の禁止語「SQL」", warnings[0]["message"])
+
+    def test_term_scan_limits_multiline_inline_code_to_one_paragraph(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"REQ": ["SELECT", "SQL"]}})
+        for description, expected in (
+            ("例は `SELECT id\nFROM books` です。", []),
+            ("例は ``SELECT id\nFROM `books```\nWHERE id = 1`` です。SQLを使う。", ["SQL"]),
+            ("例は `SELECT id\n\nFROM books` です。", ["SELECT"]),
+            ("例は `SELECT id\n \t\nFROM books` です。", ["SELECT"]),
+            ("例は `SELECT id\nFROM books`` です。SQLを使う。", ["SELECT", "SQL"]),
+        ):
+            with self.subTest(description=description):
+                self.write(self.req, {**self.read(self.req), "description": description})
+                warnings = self.run_cli("validate")["warnings"]
+                self.assertEqual(len(warnings), len(expected))
+                for warning, word in zip(warnings, expected):
+                    self.assertIn(f"description に REQ の禁止語「{word}」", warning["message"])
+
+    def test_term_scan_resumes_after_nested_quotes(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        self.write(glossary, {"terms": [{**self.read(glossary)["terms"][0], "deprecated_synonyms": ["字数"]}]})
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"REQ": ["SQL"]}})
+        for quote in ("「利用者が「確認」を押すと字数を表示する」", "『操作は『確認』の後に字数を表示する』"):
+            with self.subTest(quote=quote):
+                self.write(self.req, {**self.read(self.req), "description": quote + "と原典に記載されている。"})
+                self.assertEqual(self.run_cli("validate")["warnings"], [])
+                self.write(self.req, {**self.read(self.req), "description": quote + "SQLを使う。"})
+                warnings = self.run_cli("validate")["warnings"]
+                self.assertEqual(len(warnings), 1)
+                self.assertIn("description に REQ の禁止語「SQL」", warnings[0]["message"])
+
+    def test_term_scan_resumes_after_bare_url_and_longer_closing_fence(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"REQ": ["API", "SQL"]}})
+        self.write(self.req, {
+            **self.read(self.req),
+            "description": "詳細はhttps://example.org/API/guideを参照してSQLを使う。",
+            "constraints": ["```sql\nSELECT SQL\n````\nAPIを使う。"],
+        })
+        warnings = self.run_cli("validate")["warnings"]
+        self.assertEqual(len(warnings), 2)
+        messages = [warning["message"] for warning in warnings]
+        self.assertTrue(any("description" in m and "禁止語「SQL」" in m for m in messages))
+        self.assertTrue(any("constraints[0]" in m and "禁止語「API」" in m for m in messages))
+
+    def test_term_scan_excludes_forbidden_terms_in_urls(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"REQ": ["手順", "確認", "API", "SQL"]}})
+        for description in PROTECTED_URL_CASES:
+            with self.subTest(description=description):
+                self.write(self.req, {**self.read(self.req), "description": description, "rationale": "文字数を把握するため。"})
+                self.assertEqual(self.run_cli("validate")["warnings"], [])
+
+    def test_term_scan_resumes_when_prose_follows_url_without_space(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"REQ": ["API", "SQL"]}})
+        for description in ("詳細はhttps://example.org/API/を参照してSQLを使う。",
+                            "詳細はhttps://example.org/API/の手順に従ってSQLを使う。",
+                            "https://example.org/guide?q=旧称を参照してSQLを使う。",
+                            "https://example.org/guide#予約を確認する\nSQLを使う。"):
+            with self.subTest(description=description):
+                self.write(self.req, {**self.read(self.req), "description": description})
+                warnings = self.run_cli("validate")["warnings"]
+                self.assertEqual(len(warnings), 1)
+                self.assertIn("description に REQ の禁止語「SQL」", warnings[0]["message"])
+
+    def test_term_scan_resumes_at_particle_before_japanese_terms(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "forbidden_terms": {"REQ": ["API", "テーブル名"]}})
+        glossary = self.sources / "glossary.yaml"
+        self.write(glossary, {"terms": [{**self.read(glossary)["terms"][0], "deprecated_synonyms": ["旧称"]}]})
+        for description, expected in (
+            ("詳細はhttps://example.org/API/guideを参照してテーブル名を決める。", "禁止語「テーブル名」"),
+            ("https://example.org/guideを参照して旧称を使う。", "非推奨同義語「旧称」"),
+        ):
+            with self.subTest(description=description):
+                self.write(self.req, {**self.read(self.req), "description": description})
+                warnings = self.run_cli("validate")["warnings"]
+                self.assertEqual(len(warnings), 1)
+                self.assertIn(expected, warnings[0]["message"])
+
+    def test_term_scan_excludes_deprecated_synonyms_in_url_query_and_fragment(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        self.write(glossary, {"terms": [{**self.read(glossary)["terms"][0], "deprecated_synonyms": ["旧称"]}]})
+        for description in ("https://example.org/guide?q=旧称 を参照する。",
+                            "https://example.org/guide#旧称 を参照する。",
+                            "https://example.org/search?q=book-旧称 を参照する。",
+                            "https://example.org/search?q=book-旧称&page=1 を参照する。",
+                            "https://example.org/guide#section-旧称 を参照する。",
+                            "https://example.org/guide#section-旧称-1 を参照する。",
+                            "https://example.org/guide#section-旧称、次の資料も参照する。"):
+            with self.subTest(description=description):
+                self.write(self.req, {**self.read(self.req), "description": description})
+                self.assertEqual(self.run_cli("validate")["warnings"], [])
 
     def test_validate_warns_only_for_open_topics(self):
         revision = self.sample()["revision"]
@@ -3723,13 +4054,15 @@ class WorkflowTest(ProjectTest):
         shown = self.request()["record"]
         approved = self.approve(shown)
         for settings in ({"review_limit": 0, "intake_exclude": ["dist", "build/cache"]},
-                         {"review_limit": 5}, {}):
+                         {"review_limit": 5}, {"forbidden_terms": {"REQ": ["表示"]}}, {}):
             self.write(config, {**original, **settings})
             state = self.run_cli("next")
             self.assertEqual(state["project_revision"], approved["project_revision"])
             self.assertEqual(state["revision"], shown["revision"])
             self.assertTrue(state["can_implement"])
         for key, invalid in (("review_limit", [True, -1, 1.0, "2", None]),
+                             ("forbidden_terms", [None, [], {"UNKNOWN": ["語"]}, {"REQ": "語"},
+                                                  {"REQ": [1]}, {"REQ": [" "]}, {"REQ": ["語", "語"]}]),
                              ("intake_exclude", [None, "dist", [1], [False], [" "], ["."], ["/tmp"],
                                                  ["../out"], ["src/../out"], ["C:\\cache"], ["*.log"],
                                                  ["dist", "dist/"]])):

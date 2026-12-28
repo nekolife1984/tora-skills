@@ -1,5 +1,5 @@
 format_version: 4
-definitions_version: 7c68a670276ed278cf69b69562ae6f1c063a16175cc48fbc5f352ac419c47daa
+definitions_version: 68f1d44e84c2e86deea302f28eda41dc653988cd47f7cc449f65ff394f30f80a
 cli_version: 3.1.0
 review_policy: public
 purpose: 利用者が図書を予約し、来館前に受け取れるかどうかを確認できるようにする。

@@ -19,7 +19,7 @@ import zlib
 
 import yaml
 
-from test_workflow import ProjectTest, ROOT, SKILL
+from test_workflow import PROTECTED_URL_CASES, ROOT, SKILL, ProjectTest
 
 sys.path.insert(0, str(SKILL / "scripts"))
 from tora_lib import build as build_lib
@@ -2162,10 +2162,17 @@ class RecommendedFixTest(RenderTest):
         self.assertNotIn("<th>別名</th>", pages["REQ-BOOK-001"]["main"])
         # 値がある行があれば列は出る。
         glossary["terms"][0]["aliases"] = ["取り置き予約"]
+        glossary["terms"][0]["deprecated_synonyms"] = ["仮押さえ"]
         self.write(self.sources / "glossary.yaml", glossary)
         md = self.build_sample()
         self.assertIn("別名", md("markdown/_project/registry-glossary.md"))
-        pages = self.run_routes(md("spec.html"), ["_registry/glossary"])
+        for path in ("markdown/_project/registry-glossary.md", "markdown/items/REQ-BOOK-001.md"):
+            self.assertIn("| 用語 | 別名 | 非推奨同義語 | 定義 |", md(path))
+            self.assertIn("仮押さえ", md(path))
+        pages = self.run_routes(md("spec.html"), ["_registry/glossary", "REQ-BOOK-001"])
+        for page in pages.values():
+            self.assertIn("<th>非推奨同義語</th>", page["main"])
+            self.assertIn("仮押さえ", page["main"])
         self.assertIn("<th>別名</th>", pages["_registry/glossary"]["main"])
 
     def test_table_references_have_titles(self):
@@ -2237,6 +2244,35 @@ class RecommendedFixTest(RenderTest):
         self.assertTrue(any(
             e["category"] == "structure" and "取り置き" in e["message"]
             for e in errors), errors)
+
+    def test_glossary_links_preserve_bare_urls(self):
+        self.load_sample()
+        glossary = self.read(self.sources / "glossary.yaml")
+        glossary["terms"].append({"term": "API", "definition": "アプリケーションの接続口。"})
+        glossary["terms"].append({"term": "手順", "definition": "作業の順序。"})
+        glossary["terms"].append({"term": "確認", "definition": "内容を確かめること。"})
+        glossary["terms"].append({"term": "SQL", "definition": "データベースの操作言語。"})
+        self.write(self.sources / "glossary.yaml", glossary)
+        req_path = self.sources / "items/REQ-BOOK-001.yaml"
+        req = self.read(req_path)
+        req["uses_terms"] = ["API", "手順", "確認", "SQL"]
+        for description in PROTECTED_URL_CASES:
+            with self.subTest(description=description):
+                req["description"] = description
+                self.write(req_path, req)
+                md = self.build_sample()
+                self.assertIn(description, md("markdown/items/REQ-BOOK-001.md"))
+
+        req["description"] = (
+            "https://example.org/API/の手順に従ってSQLを使う。"
+            "https://example.org/guide#APIキーを参照してAPIを使う。")
+        self.write(req_path, req)
+        md = self.build_sample()
+        page = md("markdown/items/REQ-BOOK-001.md")
+        self.assertIn("https://example.org/API/の[手順](../_project/registry-glossary.md#手順)に従って"
+                      "[SQL](../_project/registry-glossary.md#sql)を使う。", page)
+        self.assertIn("https://example.org/guide#APIキーを参照して"
+                      "[API](../_project/registry-glossary.md#api)を使う。", page)
 
     def test_inline_code_link_examples_are_kept(self):
         # 13: インラインコード中のリンク記法例は書き換えない。

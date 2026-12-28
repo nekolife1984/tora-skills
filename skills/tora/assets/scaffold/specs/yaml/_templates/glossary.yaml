@@ -3,4 +3,5 @@
 terms:
 - term: <用語>
   aliases: []
+  deprecated_synonyms: []
   definition: <定義>

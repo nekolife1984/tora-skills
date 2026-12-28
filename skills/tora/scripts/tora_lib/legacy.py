@@ -14,7 +14,9 @@ from collections import Counter, defaultdict
 import copy
 import re
 
+from .definitions import REGISTRIES as REGISTRY_SCHEMA, read_definition
 from .overview import overview
+from .project import SKILL
 from .report import COVERAGE_LABELS, coverage, history, item_states
 from .revision import digest
 
@@ -67,6 +69,14 @@ COVERAGE_GUIDE = {
     "TEST未接続": "この項目につながるテストがありません。",
 }
 SCOPE_COVERAGE_GUIDE = "接続ありは、対象範囲外も含めてテストにつながる項目です。"
+
+
+def glossary_columns(registries=None):
+    """直接描画する場合も、用語表の列は登録簿定義から取得する。"""
+    if registries is None:
+        registries = read_definition(SKILL / "definitions/registries.yaml", REGISTRY_SCHEMA)["registries"]
+    columns = registries["glossary"]["fields"]["terms"]["columns"]
+    return {key: field["label"] for key, field in columns.items()}
 
 
 def change_stem(ident):
@@ -677,6 +687,7 @@ class Converter:
             "single": self.single,
             "items": items,
             "registries": registries,
+            "glossary_columns": glossary_columns(self.registries_def),
             "registry_meta": registry_meta,
             "project": project,
             "overview": overview(project["project"], items, labels, self.revision),

@@ -11,6 +11,7 @@ registries:
         columns:
           term: {label: 用語, type: string, required: true, display: inline}
           aliases: {label: 別名, type: strings, required: false, display: list}
+          deprecated_synonyms: {label: 非推奨同義語, type: strings, required: false, display: list}
           definition: {label: 定義, type: string, required: true, display: paragraph}
   params:
     label: パラメータ

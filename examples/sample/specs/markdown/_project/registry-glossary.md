@@ -13,6 +13,6 @@
 <details>
 <summary>生成元の仕様リビジョン</summary>
 
-682d656dd1579403dbe910d78c1eae41af2a24ef860a76434d899983e3e376e7
+ff2cde7f8f85c82d152fc22f8000dcffba057ddb588a79d65b42dced7b568f5d
 
 </details>
