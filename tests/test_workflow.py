@@ -444,6 +444,17 @@ class WorkflowTest(ProjectTest):
             for term in terms:
                 self.assertIn(term, row)
 
+    def test_req_examples_guidance(self):
+        authoring = (SKILL / "references/authoring.md").read_text()
+        for term in ("REQの具体例（`examples`）は、正常系1件と、境界または例外1件を目安に書く",
+                     "前提（`given`）、契機（`when`）、結果（`then`）の3点をそろえる",
+                     "具体例は必須ではなく", "単純な要件では無理に作らない"):
+            self.assertIn(term, authoring)
+        review = (SKILL / "references/review.md").read_text()
+        for term in ("REQの具体例がある場合は、正常系と境界・例外を押さえているかを確認する",
+                     "目安に届かないことだけでは必須指摘にしない"):
+            self.assertIn(term, review)
+
     def test_normal_use_review_guidance(self):
         review = (SKILL / "references/review.md").read_text()
         self.assertIn("通常利用（`normal`）では", review)
