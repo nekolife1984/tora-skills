@@ -232,10 +232,10 @@ class WorkflowTest(ProjectTest):
             "request": ("承認対象と影響範囲",),
             "status": ("仕様リビジョン", "実装の版", "impact_basis", "impact_candidates", "completion_template",
                        "スキルルート（SKILL.md のあるディレクトリ）からの相対パス", "対象IDが未定"),
-            "validate": ("未リリース", "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
+            "validate": ("旧形式の記録は現行形式で書き直してください", "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
                          "許可されていないチャンクを除去したPNGを再登録"),
             "check": ("Implements:", "Verifies:", "対象外", "--move で指定した束縛の移動を認めた人"),
-            "approve": ("差分と詳細を確認して正式承認した人（承認者）",),
+            "approve": ("差分と詳細を確認して正式承認した人（承認者）", "最新の提示の request_id", "承認日時"),
             "record-test": ("test_inputs", "--acceptance", "--plan は網羅性と除外理由の確認者、結果記録はテストの実行者"),
             "semantic": ("SPEC-ID/規則ID", "別の担当者", "実装者と別に意味的チェックを行った判定者"),
             "complete": ("completion_template", "completion_digest", "検証の証拠を確認して完了記録を残す担当者"),
@@ -253,12 +253,82 @@ class WorkflowTest(ProjectTest):
                 self.assertIn("画像だけの差し替えでも現在の impact_basis で影響を判断し直します", help_text)
             if cmd in ("request", "approve"):
                 self.assertIn("同じパスで差し替えても再レビュー、再提示、再承認", help_text)
+            if cmd == "validate":
+                self.assertNotIn("未リリース", help_text)
+            if cmd == "approve":
+                source = "AIが最新の提示記録から取得した依頼ID"
+                self.assertIn(f"{source}と現在の版、提示内容を照合", help_text)
+                self.assertIn(source, help_text.split("--request-id REQUEST_ID")[-1].split("--actor")[0])
+                self.assertNotIn("人が確認した依頼ID", help_text)
+                for term in ("specs/.tora/requests/", "digest.json", "承認対象と影響範囲", "changes[].image_change"):
+                    self.assertNotIn(term, help_text)
             if cmd == "init":
                 self.assertLess(len(help_text.splitlines()), 30)
                 for term in ("completion_template", "SPEC-ID/規則ID", "impact_basis", "check --after"):
                     self.assertNotIn(term, help_text)
         self.run_cli("context", expected=2)
         self.run_cli("help", "unknown", expected=2)
+
+    def test_next_is_the_skill_entry_point(self):
+        entry = (SKILL / "SKILL.md").read_text().split("## 入口")[1].split("## 役割")[0]
+        self.assertIn("既存プロジェクトは `next` で現在地と次の行動を確認する", entry)
+        self.assertNotIn("`status`", entry)
+        self.sample()
+        status = self.run_cli("status")
+        self.assertEqual({**status, "command": "next"}, self.run_cli("next"))
+
+    def test_interview_steps_and_reference_priority(self):
+        self.run_cli("init", "--packs", "design,operations")
+        interview = (SKILL / "references/interview.md").read_text()
+        self.assertIn("既存設定を確認し、未決事項だけを聞く", interview)
+        self.assertIn("利用者範囲や目的、題名、ドメイン名が決まっていれば", interview)
+        for command in ("status", "next"):
+            output = self.run_cli(command, human=True)
+            guidance = output.split("次の行動\n")[1].split("停止理由")[0].splitlines()
+            self.assertEqual(guidance[0], "既存設定を確認し、未決事項だけを聞く")
+            steps = [line for line in guidance if line[0].isdigit()]
+            self.assertEqual(len(steps), 6)
+            for number, (line, subject) in enumerate(zip(steps, (
+                "利用者範囲を聞く", "目的を聞く", "パックを提案", "ドメイン名",
+                "review_policy", "変更提案を specs/changes/ に記録",
+            )), 1):
+                self.assertTrue(line.startswith(f"{number}. "))
+                self.assertIn(subject, line)
+            self.assertIn("init の既定値 public だけでは確認済みと扱わず、依頼者に確認してから設定する", steps[0])
+            self.assertIn("目的が未定なら未設定のまま進められる", steps[1])
+            self.assertIn("1つの成果に収まり、削除や広い更新を含まない場合", guidance[5])
+            self.assertIn("承認依頼の提示時に確認する", guidance[5])
+            self.assertIn("それ以外は項目作成前に変更単位の分け方と対象範囲を確認する", guidance[6])
+            self.assertIn("purpose", steps[4])
+            self.assertIn("未決事項", steps[5])
+            paths = self.run_cli(command)["references"]
+            self.assertEqual(paths[:2], ["references/interview.md", "references/core.md"])
+            self.assertTrue(any("combinations/" in path for path in paths))
+            self.assertEqual(output.split("参照文書（パスはスキルフォルダ基準）\n")[1].splitlines(),
+                             [f"工程 {paths[0]}", f"核 {paths[1]}", *(f"必要に応じて {path}" for path in paths[2:])])
+
+    def test_approval_guidance_and_withdrawal_label(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision))
+        for presented in (False, True):
+            if presented:
+                self.run_cli("request", "count")
+            for command in ("status", "next"):
+                state = self.run_cli(command)
+                self.assertEqual(state["phase"], "承認")
+                action = state["next_actions"][0]
+                self.assertIn("references/review.md の定型", action)
+                self.assertIn("返信に依頼IDを含めるよう求めない", action)
+                output = self.run_cli(command, human=True)
+                self.assertIn("工程 references/review.md\n核 references/core.md\n", output)
+                self.assertNotIn("必要に応じて references/core.md", output)
+                self.assertIn(f"次の行動 {action}", output)
+                self.assertNotIn("次の行動 人が中止", output)
+                if presented:
+                    self.assertIn("中止する場合 tora withdraw count --request-id", output)
+                    self.assertIn("取り下げを記録する", state["next_actions"][1])
+                else:
+                    self.assertNotIn("中止する場合", output)
 
     def test_pack_selection_guidance(self):
         root = Path(__file__).resolve().parents[1] / "skills/tora"
@@ -1058,6 +1128,7 @@ class WorkflowTest(ProjectTest):
             self.assertEqual(unit["phase"], "聞き取り")
             self.assertIsNone(unit["revision"])
             self.assertIn("変更対象のIDが未定です。", unit["stop_reasons"])
+            self.assertTrue(unit["next_actions"][0].startswith("既存設定を確認し、未決事項だけを聞く\n"))
             self.assertIn("変更対象", unit["next_actions"][0])
             self.assertIn("利用者範囲", unit["next_actions"][0])
             self.assertIn("specs/tora.yaml の review_policy", unit["next_actions"][0])
@@ -1216,6 +1287,8 @@ class WorkflowTest(ProjectTest):
         renewed = self.run_cli("next")
         self.assertEqual(renewed["phase"], "承認")
         self.assertIn("再提示", renewed["next_actions"][0])
+        self.assertIn("references/review.md の定型", renewed["next_actions"][0])
+        self.assertIn("返信に依頼IDを含めるよう求めない", renewed["next_actions"][0])
         self.append(*self.approval(data["revision"]))
         self.assertEqual(self.run_cli("status")["phase"], "実装")
 
@@ -1271,6 +1344,11 @@ class WorkflowTest(ProjectTest):
                 self.assertEqual(self.read(self.change)["records"], [*records, completion])
                 self.assertTrue(self.change.read_text(encoding="utf-8").startswith(source[:-2]))
                 self.assertEqual(self.run_cli("status")["phase"], "完了")
+        for command in ("status", "next"):
+            action = self.run_cli(command)["next_actions"][0]
+            self.assertIn("SKILL.md の定型で報告する", action)
+            self.assertIn("冒頭に結論を示す", action)
+            self.assertIn(f"次の行動 {action}", self.run_cli(command, human=True))
 
     def test_completion_rejects_missing_or_inconsistent_evidence(self):
         revision = self.sample()["revision"]
@@ -3762,7 +3840,9 @@ class WorkflowTest(ProjectTest):
                         for term in (*focus, policy, "specs/tora.yaml", "review_policy",
                                      "個人情報・認証情報・金銭・法規制", "全範囲で必須"):
                             self.assertIn(term, guidance)
-                        self.assertIn(guidance, self.run_cli(command, human=True))
+                        output = self.run_cli(command, human=True)
+                        self.assertIn(f"確認点 {guidance}", output)
+                        self.assertNotIn(f"次の行動 {guidance}", output)
 
     def test_review_policy_guidance_before_creating_added_target(self):
         self.sample()

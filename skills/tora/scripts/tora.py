@@ -15,7 +15,8 @@ from tora_lib.build import build
 from tora_lib.definitions import enabled_packs
 from tora_lib.project import CLI_VERSION, Project
 from tora_lib.revision import specification
-from tora_lib.workflow import completion_problem, load_changes, make_completion, workflow
+from tora_lib.workflow import (POLICY_CHECK, WITHDRAWAL_GUIDANCE, completion_problem, load_changes,
+                               make_completion, workflow)
 from tora_lib.records import COMPLETION_GUIDANCE, append_record, recorded_at, validate_record
 
 
@@ -35,13 +36,13 @@ COMMANDS = {
               "specs 自体やプロジェクトルートも原典にできます。外部の原典は source.revision に版を記します。\n"
               "確認後に項目化し、通常の仕様レビュー、request での提示、approve での承認を受けてください。",
     "request": "仕様レビュー後に差分と詳細を生成し、依頼IDを発行して presentation を追記し、通常の生成物を更新します。",
-    "approve": "人が確認した依頼IDと現在の版、提示内容を照合し、approval を追記します。",
+    "approve": "AIが最新の提示記録から取得した依頼IDと現在の版、提示内容を照合し、approval を追記します。",
     "withdraw": "提示済みの変更を中止する人の判断を withdrawal に追記し、競合の待機を解除します。",
     "check": "編集前に項目と決定を表示し、編集後に束縛、アンカー、境界を検査します。",
     "record-test": "テストの対応付けを確認して test_plan を記録し、実行結果と受入判定を test に追記します。",
     "semantic": "受入条件と証拠を表示し、実装者と別の判定者の結果を semantic に追記します。",
-    "status": "変更単位ごとの工程、停止理由、戻り先、人の判断、参照文書を表示します。",
-    "next": "変更単位ごとに次にできることと、そのために必要な判断、参照文書を表示します。",
+    "status": "next と同じく、変更単位ごとの工程、停止理由、戻り先、次の行動、人の判断、参照文書を表示します。",
+    "next": "変更単位ごとの工程、停止理由、戻り先、次の行動、人の判断、参照文書を表示します。",
     "validate": "構造、参照、承認記録を検証します。判断事項は警告です。工程の停止理由は検証結果と別に表示します。",
     "complete": "正本、実装、記録を再検証し、完了条件がそろった変更にだけ完了記録を追記します。",
     "build": "検証に通った正本から生成目次 specs/spec.md、項目別Markdown specs/markdown/ 以下、閲覧HTML specs/spec.html を生成します。files は生成先です。",
@@ -65,12 +66,13 @@ SVGのルート要素には xmlns="http://www.w3.org/2000/svg" が必要です�
 PNGで使えるチャンクは IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB です。
 Exifやテキストなどの許可されていないチャンクを除去したPNGを再登録してください。
 実装履歴の各記録で、削除対象以外の束縛の消失と moves を照合します。移動記録の欠落は検証エラーです。
-TORA は未リリースのため、旧形式の記録との互換性はありません。現行形式で書き直してください。
+旧形式の記録は現行形式で書き直してください。
 {COMPLETION_GUIDANCE}。"""
 IMAGE_IMPACT = "画面が下流の影響候補にある場合は、画像だけの差し替えでも現在の impact_basis で影響を判断し直します。"
 STATE = f"""changes の各要素に phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）を示します。
-review_policy は利用者範囲に応じたレビュー方針です。作成・実装の確認点は next_actions に示します。
+review_policy は利用者範囲に応じたレビュー方針です。人向け表示では作成・実装の確認点と中止する場合の案内を次の行動と分けて示します。
+JSON の next_actions には両方の案内を含めます。
 references はスキルルート（SKILL.md のあるディレクトリ）からの相対パスです。
 工程が止まっていても検証に通れば成功します。追記後の出力は追記後の工程と操作許可を示します。
 聞き取りで対象IDが未定なら targets の add、update、delete をすべて [] にします。
@@ -108,14 +110,15 @@ findings は必須指摘の文字列の一覧です。記録例は references/re
 assessment は category、finding、reason を持つ指摘の一覧です。指摘がなければ両方 [] です。
 normal（通常利用）、privacy（個人情報）、credentials（認証情報）、money（金銭）、legal（法規制）
 は常に必須、access（権限・データの取り違え）は限定以上、abuse（悪用）は公開で必須です。"""
-PRESENTATION = """request は差分と詳細を specs/.tora/requests/ に保存します。
+IMAGE_REAPPROVAL = "同じパスで差し替えても再レビュー、再提示、再承認が必要です。"
+PRESENTATION = f"""request は差分と詳細を specs/.tora/requests/ に保存します。
 presentation と approval に request_id、revision、digest、detail（パスとハッシュ）を残します。
 提案が受入条件の場合は digest.json の proposal と Markdown・HTML に本文を表示します。
 詳細の確認ダイジェストには承認対象と影響範囲、差分（変更した欄は日本語ラベル）、未決事項、
 承認するとどうなるかを示し、対象と上流の項目別ページを単一ファイルにまとめます。
 対象と上流に限った概要図と画面イメージを Markdown と HTML に埋め込みます。
 対象と上流の画面イメージの内容が変わると提示と承認は失効します。差分の changes[].image_change に変更前後の SHA-256 を示します。
-同じパスで差し替えても再レビュー、再提示、再承認が必要です。"""
+{IMAGE_REAPPROVAL}"""
 RESULT = """記録には --target、--actor、--result、--evidence、--revision、--implementation が必要です。
 仕様リビジョンと実装の版は status または next の revision と implementation_version で確認します。"""
 HELP = {
@@ -158,7 +161,8 @@ SCR の screen_image は画面ページに表示します。Markdown 用の概�
 --reuse は追記前の生成物を画像も含めて照合します。
 初回の提示で targets の区分とIDが固定されます。対象を変える場合は新しい変更単位で扱います。
 仕様レビューと影響判断の記録は help status を参照してください。""",
-    "approve": PRESENTATION + """
+    "approve": f"""人が正式に承認した後、最新の提示と現在の仕様リビジョンを照合して承認を記録します。
+対象と上流の画面イメージの内容が変わると提示と承認は失効します。{IMAGE_REAPPROVAL}
 最新の提示の request_id を --request-id に、承認者を --actor に指定します。
 承認日時は現在以前にします。人向け表示は承認の要約を示し、--json には差分の全文を含めます。""",
     "withdraw": """withdraw <変更ID> --request-id <最新の依頼ID> --actor <判断者> --reason <理由> [--at <日時>]
@@ -254,7 +258,7 @@ def parsers():
         if name == "request":
             parser.add_argument("--reuse", action="store_true", help="既存の build 生成物が現行版と一致することを確認")
         if name in ("approve", "withdraw"):
-            parser.add_argument("--request-id", help="人が確認した依頼ID")
+            parser.add_argument("--request-id", help="AIが最新の提示記録から取得した依頼ID")
         if name == "withdraw":
             parser.add_argument("--actor", help="取り下げを決めた依頼者または承認者")
             parser.add_argument("--reason", help="取り下げの理由")
@@ -503,6 +507,31 @@ def print_pack_contents(packs, names):
         print(f"　{heading} {'、'.join(entries) or 'なし'}")
 
 
+def print_guidance(unit, packs):
+    for item in unit["next_actions"]:
+        if item.startswith(WITHDRAWAL_GUIDANCE):
+            print("中止する場合", item.removeprefix(WITHDRAWAL_GUIDANCE).strip())
+        elif item.startswith(POLICY_CHECK):
+            print("確認点", item)
+        elif "\n" in item:
+            print("次の行動", item, sep="\n")
+        else:
+            print("次の行動", item)
+    for key, label in (("stop_reasons", "停止理由"), ("human_decisions", "人の判断")):
+        for item in unit[key]:
+            print(label, item)
+    if unit["references"]:
+        print("参照文書（パスはスキルフォルダ基準）")
+        guides = {f"references/{name}.md" for name in packs}
+        for path in unit["references"]:
+            if path == "references/core.md":
+                print("核", path)
+            elif path in guides or path.startswith("references/combinations/"):
+                print("必要に応じて", path)
+            else:
+                print("工程", path)
+
+
 def human(result):
     if "help" in result:
         print(result["help"], end="")
@@ -564,10 +593,7 @@ def human(result):
             if unit["phase"] == "検証" and "completion_template" not in unit:
                 for target in targets:
                     print("　", target, sep="")
-        for key, label in (("next_actions", "次の行動"), ("stop_reasons", "停止理由"),
-                           ("human_decisions", "人の判断"), ("references", "参照文書")):
-            for item in unit[key]:
-                print(label, item)
+        print_guidance(unit, result.get("packs", []))
         if "completion_template" in unit:
             print("完了記録の雛形（確認用）")
             print(yaml.safe_dump([unit["completion_template"]], allow_unicode=True, sort_keys=False), end="")

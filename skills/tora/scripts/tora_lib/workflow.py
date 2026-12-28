@@ -15,24 +15,38 @@ from .records import CHANGE, PHASES, recorded_at, validate_change, validate_reco
 from .revision import digest, implementation_files, implementation_version, specification
 
 
-INTERVIEW_ACTION = ("利用者範囲を聞いて specs/tora.yaml の review_policy を設定する。"
-                    "プロジェクトの目的を聞いて specs/tora.yaml の purpose に記入する。"
-                    "材料を確認して必要なパックを提案し、合意してから有効化する。"
-                    "プロジェクト題名、ドメイン名、変更単位の対象範囲を確認する。"
-                    "決まったことと未決事項を記録する")
+def interview_action(proposal):
+    return (
+        "既存設定を確認し、未決事項だけを聞く\n"
+        "1. 利用者範囲を聞く。init の既定値 public だけでは確認済みと扱わず、依頼者に確認してから設定する\n"
+        "2. プロジェクトの目的を聞く。目的が未定なら未設定のまま進められる\n"
+        "3. 材料を確認して必要なパックを提案し、合意してから有効化する\n"
+        "4. プロジェクト題名、ドメイン名、変更対象の範囲を確認する\n"
+        "   範囲が明確で1つの成果に収まり、削除や広い更新を含まない場合は、対象範囲を提案文に残し、承認依頼の提示時に確認する\n"
+        "   それ以外は項目作成前に変更単位の分け方と対象範囲を確認する\n"
+        "5. specs/tora.yaml の review_policy に利用者範囲を、specs/tora.yaml の purpose に目的を、"
+        "title と domains に題名を設定する\n"
+        f"6. {proposal}、聞き取りで決まったことと未決事項を追記する"
+    )
+
+
+PRESENTATION_GUIDANCE = "提示文は references/review.md の定型に従い、返信に依頼IDを含めるよう求めない"
+POLICY_CHECK = "specs/tora.yaml の review_policy を確認する"
+WITHDRAWAL_GUIDANCE = "人が中止を決めた場合は"
 POLICY_GUIDANCE = {
     "personal": "個人（personal）は通常利用を中心に考える",
     "limited": "限定（limited）は通常利用に加え、権限とデータの取り違えを確認する",
     "public": "公開（public）は悪用への対策、権限、入力検証、認証情報の扱いを最初から考える",
 }
 GUIDANCE = {
-    "聞き取り": (INTERVIEW_ACTION, ["interview"]),
+    "聞き取り": (interview_action("変更提案を確認し"), ["interview"]),
     "作成": ("正本を整え、影響候補への対応を記録する", ["authoring"]),
     "レビュー": ("生成物を確認し、独立した仕様レビューを記録する", ["review"]),
-    "承認": ("提示された版の差分と詳細を人が確認する", ["review"]),
+    "承認": (f"提示された版の差分と詳細を人が確認する。{PRESENTATION_GUIDANCE}", ["review"]),
     "実装": ("承認済みの仕様に対応する実装と検証対象を記録する", ["implementation"]),
     "検証": ("テスト、受入判定、意味的チェック、実装レビューを確認する", ["verification"]),
-    "完了": ("完了した変更と記録を確認する。追加依頼や未決が出たら新しい変更単位を作り、未決を質問した時点で記録する", ["interview"]),
+    "完了": ("完了した変更と記録を確認し、SKILL.md の定型で報告する。冒頭に結論を示す。"
+           "追加依頼や未決が出たら新しい変更単位を作り、未決を質問した時点で記録する", ["interview"]),
     "取り下げ": ("取り下げの判断と履歴を確認する。続きは新しい変更単位で扱う", ["review"]),
 }
 
@@ -342,8 +356,7 @@ def impact_waiting(result, review, change, *, changes=None, completing=False):
 def pending_stage(records, questions, topics, waived, waiting, *, needs_targets=False):
     if not latest(records, "interview"):
         if needs_targets:
-            return stage("聞き取り", ["聞き取り記録がありません。", "変更対象のIDが未定です。"], questions,
-                         action=f"{INTERVIEW_ACTION}。変更対象を確認する")
+            return stage("聞き取り", ["聞き取り記録がありません。", "変更対象のIDが未定です。"], questions)
         return stage("聞き取り", ["聞き取り記録がありません。"], questions)
     if questions:
         return stage("聞き取り", ["未決事項が残っています。"], questions, action="未決事項を確認し、判断を追記する")
@@ -380,10 +393,10 @@ def sequence_problem(records, revision, at, policy):
     if not presentation or presentation["revision"] != revision:
         action = "再提示" if presentation else "提示"
         return {**stage("承認", ["現在の版の差分と詳細の提示記録がありません。"], ["提示内容の確認と承認"], "作成",
-                        action=f"現在の版の差分と詳細を{action}し、人の承認を求める"), "can_request": True}
+                        action=f"現在の版の差分と詳細を{action}し、人の承認を求める。{PRESENTATION_GUIDANCE}"), "can_request": True}
     if positions["presentation"] < positions["review"]:
         return {**stage("承認", ["仕様レビューの後に差分と詳細を再提示してください。"], ["再提示と承認"],
-                        action="現在の版の差分と詳細を再提示し、人の承認を求める"), "can_request": True}
+                        action=f"現在の版の差分と詳細を再提示し、人の承認を求める。{PRESENTATION_GUIDANCE}"), "can_request": True}
     if not approval or approval["request_id"] != presentation["request_id"]:
         return {**stage("承認", ["現在の依頼に対する承認がありません。"], ["承認または保留"], "作成"),
                 "can_request": True, "can_approve": True, "presentation": presentation}
@@ -649,7 +662,7 @@ def workflow(project, completion_id=None, completed_at=None):
              for ident, change in project.changes.items()]
     serialize(project, units, records)
     focus = POLICY_GUIDANCE[project.config["review_policy"]]
-    guidance = (f"specs/tora.yaml の review_policy を確認する。{focus}。"
+    guidance = (f"{POLICY_CHECK}。{focus}。"
                 "個人情報・認証情報・金銭・法規制の確認は全範囲で必須")
     for unit in units:
         if unit["phase"] not in ("完了", "取り下げ"):
@@ -657,7 +670,7 @@ def workflow(project, completion_id=None, completed_at=None):
             if not project.errors and (shown := latest(records[unit["id"]], "presentation")):
                 unit["can_withdraw"] = True
                 unit["next_actions"].append(
-                    f"人が中止を決めた場合は tora withdraw {unit['id']} --request-id {shown['request_id']} "
+                    f"{WITHDRAWAL_GUIDANCE} tora withdraw {unit['id']} --request-id {shown['request_id']} "
                     "--actor <判断者> --reason <理由> で取り下げを記録する")
                 if "references/review.md" not in unit["references"]:
                     unit["references"].append("references/review.md")
@@ -684,7 +697,7 @@ def workflow(project, completion_id=None, completed_at=None):
             summary["next_actions"].append(guidance)
     elif not units:
         summary = stage("聞き取り", ["変更提案がありません。"],
-                        action=f"変更提案を specs/changes/ に記録する。{INTERVIEW_ACTION}")
+                        action=interview_action("変更提案を specs/changes/ に記録し"))
     elif len(units) == 1:
         summary = {key: value for key, value in units[0].items() if key != "id"}
     else:
