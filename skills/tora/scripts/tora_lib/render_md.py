@@ -2262,6 +2262,9 @@ def _digest_sections(items_dir, proj_dir):
         sections = []
         if digest.get("proposal") is not None:
             sections.append(("受入条件（変更提案）", [str(digest["proposal"])]))
+        if digest.get("preserved_behaviors"):
+            sections.append(("変えない振る舞い",
+                             [f"- {behavior}" for behavior in digest["preserved_behaviors"]]))
         target_rows = []
         for operation in ("追加", "更新", "削除"):
             targets = [t for t in digest.get("targets") or []
@@ -2317,6 +2320,11 @@ def _digest_sections(items_dir, proj_dir):
           w["proposal"], w["phase"], "、".join(w["next_actions"])]
          for w in waiting])
     sections.append(("承認待ち", [digest["waiting_hint"]] if digest.get("waiting_hint") else waiting_rows))
+    preserved_rows = [[_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir)), behavior]
+                      for w in waiting for behavior in w.get("preserved_behaviors") or []]
+    if preserved_rows:
+        sections.append(("変えない振る舞い", _md_table(
+            ["変更ID", "変えない振る舞い"], preserved_rows)))
     sections.append(("未決事項", _md_table(
         ["項目・変更ID", "内容"],
         [[_question_cell(q, items_dir, proj_dir), q["text"]]
@@ -2485,6 +2493,9 @@ def _write_change_detail(change, items_dir, changes_dir):
     sections = []
     sections.append((tora["proposal_label"],
                      [str(tora["proposal"] or "（提案内容なし）")]))
+    if tora.get("preserved_behaviors"):
+        sections.append(("変えない振る舞い",
+                         [f"- {behavior}" for behavior in tora["preserved_behaviors"]]))
     sections.append(("変更の種類", [str(tora["kind"])]))
     details = [["基準リビジョン", tora["base_revision"]],
                ["仕様リビジョン", tora["revision"]]]

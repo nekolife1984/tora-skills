@@ -465,6 +465,8 @@ class Converter:
                 "id": unit["id"], "stem": change_stem(unit["id"]),
                 "proposal": proposal,
                 "proposal_label": "受入条件（変更提案）" if "proposal" in unit else "提案内容",
+                "preserved_behaviors": list(unit.get(
+                    "preserved_behaviors", change.get("preserved_behaviors") or [])),
                 "kind": CHANGE_KINDS[change["kind"]],
                 "phase": unit["phase"], "state": report["state"],
                 "base_revision": change["base_revision"], "revision": revision,
@@ -493,6 +495,7 @@ class Converter:
                 "id": delta["change_id"], "stem": change_stem(delta["change_id"]),
                 "proposal": proposal,
                 "proposal_label": "受入条件（変更提案）" if "proposal" in delta else "提案内容",
+                "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
                 "kind": "変更", "phase": "承認", "state": "承認待ち",
                 "base_revision": delta["base_revision"], "revision": delta["revision"],
                 "shown": None, "approval": None,
@@ -610,6 +613,7 @@ class Converter:
                     "purpose_change": delta.get("purpose_change"),
                     "setting_changes": delta.get("setting_changes"),
                     "proposal": delta.get("proposal"),
+                    "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
                     "targets": self.target_rows(delta["targets"]),
                     "changes": changes, "questions": self.questions(),
                     "approval_guide": list(APPROVAL_GUIDE)}
@@ -629,6 +633,9 @@ class Converter:
                          "stem": change_stem(report["unit"]["id"]),
                          "proposal": report["unit"].get(
                              "proposal", report["change"]["proposal"]),
+                         "preserved_behaviors": list(report["unit"].get(
+                             "preserved_behaviors",
+                             report["change"].get("preserved_behaviors") or [])),
                          "phase": report["unit"]["phase"], "state": report["state"],
                          "next_actions": list(report["unit"]["next_actions"])}
                         for report in waiting],

@@ -100,12 +100,13 @@ CHANGE = object_schema({
     "id": TEXT,
     "kind": {"enum": ["new", "feature", "change", "import"]},
     "proposal": TEXT,
+    "preserved_behaviors": array({"type": "string", "pattern": r"\S"}, 1),
     "base_revision": {"type": "string", "pattern": "^(empty|[0-9a-f]{64})$"},
     "targets": TARGETS,
     "references": array(object_schema({"source": TEXT, "version": TEXT})),
     "records": {"type": "array"},
     "source_maps": array(SOURCE_MAP, 1),
-}, optional=("source_maps",))
+}, optional=("source_maps", "preserved_behaviors"))
 CHANGE.update({
     "if": {"properties": {"kind": {"const": "import"}}},
     "then": {"required": ["source_maps"]},

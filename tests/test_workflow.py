@@ -1745,6 +1745,64 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(unit["implementation_version"], semantic["implementation"])
         self.assertFalse((self.change.parent / ".tora").exists())
 
+    def test_preserved_behaviors_revision_semantic_and_completion(self):
+        baseline = self.sample()
+        self.assertEqual(baseline["semantic_targets"], [R1, R2])
+        self.assertEqual(baseline["preserved_behaviors"], [])
+        behaviors = ["空文字を送信したときは、文字数0と表示する。",
+                     "絵文字を1つ入力したときは、文字数1と表示する。"]
+        change = self.read(self.change)
+        self.write(self.change, {**change, "preserved_behaviors": behaviors})
+        unit = self.run_cli("status")
+        self.assertNotEqual(unit["revision"], baseline["revision"])
+        self.assertEqual(unit["preserved_behaviors"], behaviors)
+        targets = [R1, R2, "count/preserved-1", "count/preserved-2"]
+        self.assertEqual(unit["semantic_targets"], targets)
+        for invalid in ([], [behaviors[0], behaviors[0]], ["  "]):
+            with self.subTest(invalid=invalid):
+                self.write(self.change, {**change, "preserved_behaviors": invalid})
+                result = self.run_cli("validate", expected=1)
+                self.assertTrue(result["errors"])
+        self.write(self.change, {**change, "preserved_behaviors": behaviors})
+        revision = self.run_cli("status")["revision"]
+        requested = self.request()
+        self.assertEqual(requested["delta"]["preserved_behaviors"], behaviors)
+        for ref in requested["record"]["detail"]:
+            detail = (self.root / ref["path"]).read_text()
+            self.assertIn("変えない振る舞い", detail)
+            for behavior in behaviors:
+                self.assertIn(behavior, detail)
+        semantic = self.start_verification(revision, targets=tuple(targets))
+        material = self.run_cli("semantic", "count")["material"]
+        self.assertEqual(material["conditions"]["count/preserved-1"],
+                         {"preserved_behavior": behaviors[0]})
+        self.assertEqual(material["conditions"]["count/preserved-2"],
+                         {"preserved_behavior": behaviors[1]})
+        self.append(*({**semantic, "target": target} for target in targets))
+        self.ready()
+        self.complete()
+        self.write(self.change, {**self.read(self.change),
+                                 "preserved_behaviors": ["完了後に書き換えた振る舞い。"]})
+        unit = self.run_cli("status")
+        self.assertEqual(unit["phase"], "完了")
+        self.assertEqual(unit["preserved_behaviors"], behaviors)
+        self.run_cli("build")
+        detail = (self.specs / "markdown/changes/change-count.md").read_text()
+        self.assertIn("## 変えない振る舞い", detail)
+        for behavior in behaviors:
+            self.assertIn(behavior, detail)
+        self.assertNotIn("完了後に書き換えた振る舞い。", detail)
+
+    def test_preserved_behaviors_without_spec(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = ["POL-COUNT-001"]
+        change["preserved_behaviors"] = ["空文字を送信したときは、文字数0と表示する。"]
+        self.write(self.change, change)
+        unit = self.run_cli("status")
+        self.assertEqual(unit["semantic_targets"], ["count", "count/preserved-1"])
+        self.assertEqual(unit["proposal"], change["proposal"])
+
     def test_complete_appends_to_flow_records(self):
         revision = self.sample()["revision"]
         semantic = self.start_verification(revision)

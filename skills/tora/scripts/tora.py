@@ -82,6 +82,7 @@ revision は対象と上流の仕様リビジョンです。対象IDが未定の
 {IMAGE_IMPACT}
 対象と上流に SPEC がない場合は受入条件の proposal も revision に含めます。
 提案を変更したら再レビュー、再提示、再承認、再判定が必要です。
+変更単位の preserved_behaviors（変えない振る舞い）がある場合も revision に含め、変更したら再レビュー、再提示、再承認、再判定が必要です。
 implementation_version はコード、テスト、設定等の実装の版です。
 test_inputs は個別の TEST の入力版、semantic_targets は意味的チェックの受入条件です。
 人向け表示は受入条件の件数を示し、検証工程で対象IDを表示します。全工程の一覧は --json で確認できます。
@@ -209,6 +210,7 @@ test は --acceptance と --input も必要です。実行時に確認した対�
 入力を元に戻した場合も一致する結果を再利用できます。該当する結果がなければ再実行してください。""",
     "semantic": RESULT + """
 対象と上流の各 SPEC-ID/規則ID を --target に1件ずつ指定します。SPEC がない場合は変更IDで proposal を判定します。
+preserved_behaviors がある場合は変更ID/preserved-番号 も1件ずつ判定します。
 判定者は実装レビューの author と別の担当者にします。pass は充足、partial は部分的、fail は未充足、unknown は不明です。
 例外の topic に受入条件、reason に未達内容、impact に影響、actor に受入者を記録してください。
 exception には revision、implementation、expires（YYYY-MM-DD）も必要です。""",

@@ -2239,6 +2239,9 @@ function digestPage() {
   if (d.delta) {
     if (d.proposal !== null && d.proposal !== undefined)
       h += `<section><h3>受入条件（変更提案）</h3><p class="body">${esc(d.proposal)}</p></section>`;
+    if ((d.preserved_behaviors || []).length)
+      h += `<section><h3>変えない振る舞い</h3><ul>`
+        + d.preserved_behaviors.map(b => `<li>${esc(b)}</li>`).join("") + `</ul></section>`;
     const targetRows = ["追加", "更新", "削除"].map(operation => {
       const targets = (d.targets || []).filter(t => t.operation === operation);
       return `<tr><td data-label="操作">${operation}</td>`
@@ -2291,6 +2294,13 @@ function digestPage() {
   h += `<section><h3>承認待ち</h3>`
     + (d.waiting_hint ? `<p class="body">${esc(d.waiting_hint)}</p>` : waitingTable)
     + `</section>`;
+  const preservedRows = waiting.flatMap(w => (w.preserved_behaviors || []).map(b =>
+    `<tr><td data-label="変更ID"><a href="#_changes/${encodeURIComponent(w.stem)}">${esc(w.id)}</a></td>`
+    + `<td data-label="変えない振る舞い">${esc(b)}</td></tr>`));
+  if (preservedRows.length)
+    h += `<section><h3>変えない振る舞い</h3>`
+      + tableHtml("table-stack", "<th>変更ID</th><th>変えない振る舞い</th>",
+                  preservedRows.join("")) + `</section>`;
   h += `<section><h3>未決事項</h3>` + tableHtml("table-stack",
     "<th>項目・変更ID</th><th>内容</th>",
     questions.map(q => `<tr><td data-label="項目・変更ID">${questionCell(q)}</td>`
@@ -2375,6 +2385,9 @@ function changePage(stem) {
     + `<h2 class="title">${esc(changeTitle(p))}</h2>`;
   h += `<section><h3>${esc(t.proposal_label || "提案内容")}</h3>`
     + `<p class="body">${esc(t.proposal || "（提案内容なし）")}</p></section>`;
+  if ((t.preserved_behaviors || []).length)
+    h += `<section><h3>変えない振る舞い</h3><ul>`
+      + t.preserved_behaviors.map(b => `<li>${esc(b)}</li>`).join("") + `</ul></section>`;
   h += `<section><h3>変更の種類</h3><p class="body">${esc(t.kind || "")}</p></section>`;
   const details = [["基準リビジョン", t.base_revision],
     ["仕様リビジョン", t.revision]];

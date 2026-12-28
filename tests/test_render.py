@@ -1427,6 +1427,33 @@ class RenderTest(ProjectTest):
             self.assertIn("承認済みあり 0件", digest)
         self.assertNotIn('class="badge approved">変更対象外', pages["TEST-BOOK-001"]["main"])
 
+    def test_preserved_behaviors_in_digest_detail_and_withdrawal(self):
+        self.sample()
+        behavior = "空文字を送信したときは、文字数0と表示する。"
+        self.write(self.change, {**self.read(self.change),
+                                 "preserved_behaviors": [behavior]})
+        shown = self.request()["record"]
+        self.run_cli("build")
+        pages = self.run_routes((self.specs / "spec.html").read_text(),
+                                ["_digest", "_changes/count"])
+        project = self.specs / "markdown/_project"
+        for content in ((project / "digest.md").read_text(), pages["_digest"]["main"],
+                        (self.specs / "markdown/changes/change-count.md").read_text(),
+                        pages["_changes/count"]["main"]):
+            self.assertIn("変えない振る舞い", content)
+            self.assertIn(behavior, content)
+        self.run_cli("withdraw", "count", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", "--reason", "条件を見直す")
+        self.write(self.change, {**self.read(self.change),
+                                 "preserved_behaviors": ["取り下げ後に書き換えた振る舞い。"]})
+        self.run_cli("build")
+        pages = self.run_routes((self.specs / "spec.html").read_text(),
+                                ["_changes/count"])
+        for detail in ((self.specs / "markdown/changes/change-count.md").read_text(),
+                       pages["_changes/count"]["main"]):
+            self.assertIn(behavior, detail)
+            self.assertNotIn("取り下げ後に書き換えた振る舞い。", detail)
+
     def test_withdrawn_change_in_history_only(self):
         self.sample()
         shown = self.request()["record"]

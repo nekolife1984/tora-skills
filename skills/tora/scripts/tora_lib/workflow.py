@@ -87,6 +87,11 @@ def stage(phase, reasons=(), decisions=(), back=None, *, action=None):
     }
 
 
+def preserved_targets(change):
+    return [f"{change['id']}/preserved-{index}"
+            for index, _ in enumerate(change.get("preserved_behaviors") or [], 1)]
+
+
 def latest(records, kind):
     return next((r for r in reversed(records) if r["type"] == kind), None)
 
@@ -307,6 +312,8 @@ def show_impact(project, change, result):
             "kind": change["kind"], "base_revision": change["base_revision"],
             "candidate": project.nodes.get(key),
         }
+        if "preserved_behaviors" in change:
+            data["preserved_behaviors"] = list(change["preserved_behaviors"])
         if key in project.image_hashes:
             data["image_hash"] = project.image_hashes[key]
         if key not in candidates:
@@ -554,8 +561,13 @@ def evaluate(project, change, records, deleted, at, active_changes):
             "impact_basis": completion["impact_basis"], "impact_decisions": completion["impact_decisions"],
             **stage("完了"),
         }
-        if completion["semantic_targets"] == [ident]:
+        result["preserved_behaviors"] = []
+        if ident in completion["semantic_targets"] or any(
+                target.startswith(f"{ident}/preserved-")
+                for target in completion["semantic_targets"]):
             data = load_snapshot(project, completion["revision"])
+            result["preserved_behaviors"] = list(data.get("preserved_behaviors") or [])
+        if ident in completion["semantic_targets"]:
             if "proposal" not in data:
                 raise ValueError(f"{ident} の保存済み仕様リビジョンに受入条件の proposal がありません。")
             result["proposal"] = data["proposal"]
@@ -582,10 +594,12 @@ def evaluate(project, change, records, deleted, at, active_changes):
               "intake": summarize(project, change, records),
               "review_policy": project.config["review_policy"],
               "impact_candidates": project.candidates(change), "impact_decisions": {},
-              "impact_basis": {}, "semantic_targets": list(project.spec_rules(scope))}
+              "impact_basis": {}, "semantic_targets": list(project.spec_rules(scope)),
+              "preserved_behaviors": list(change.get("preserved_behaviors") or [])}
     if scope and not result["semantic_targets"]:
         result["semantic_targets"] = [ident]
         result["proposal"] = change["proposal"]
+    result["semantic_targets"] += preserved_targets(change)
     invalid = bool(scope & project.unavailable.keys()) or any(
         e["target"] in scope or e["target"] == ident for e in project.errors)
     if scope and not missing and not invalid:

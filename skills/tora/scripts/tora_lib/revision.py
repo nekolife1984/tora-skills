@@ -79,6 +79,9 @@ def snapshot(project, change=None):
         # 個別の TEST の入力版もこの処理を使う。提案は変更単位の受入条件にだけ含める。
         if "proposal" in change and not project.spec_rules(scope):
             data["proposal"] = change["proposal"]
+        # 欄が無い既存の変更単位では承認済みのリビジョンを保つ。
+        if "preserved_behaviors" in change:
+            data["preserved_behaviors"] = list(change["preserved_behaviors"])
     else:
         # 登録簿の行順も全体の生成物に反映する。
         data["registries"] = project.registries

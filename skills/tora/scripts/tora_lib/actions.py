@@ -116,7 +116,8 @@ def check(project, args, change, unit, result):
             raise ValueError("--test は編集後に指定してください。")
         files = args.file or (boundary or {}).get("files", [])
         bindings, problems = read_bindings(project.root, files)
-        result.update(files=files, bindings=bindings, items=context(project, change, bindings))
+        result.update(files=files, bindings=bindings, items=context(project, change, bindings),
+                      preserved_behaviors=list(change.get("preserved_behaviors") or []))
         if problems:
             stop(result, *problems)
         elif args.author:
@@ -152,7 +153,8 @@ def check(project, args, change, unit, result):
             problems.append(f"実装ファイル {name} がありません。")
     if not tests:
         problems.append("検証対象の TEST を --test で指定してください。")
-    result.update(files=files, bindings=bindings, items=context(project, change, bindings))
+    result.update(files=files, bindings=bindings, items=context(project, change, bindings),
+                  preserved_behaviors=list(change.get("preserved_behaviors") or []))
     if problems:
         stop(result, *problems)
         return
@@ -190,6 +192,8 @@ def semantic_material(project, change, unit):
     conditions = project.spec_rules(project.scope(change))
     if not conditions:
         conditions[change["id"]] = {"proposal": change["proposal"]}
+    for index, behavior in enumerate(change.get("preserved_behaviors") or [], 1):
+        conditions[f"{change['id']}/preserved-{index}"] = {"preserved_behavior": behavior}
     current = [r for r in change["records"] if r.get("revision") == unit["revision"]
                and r.get("implementation") == unit["implementation_version"]]
     tests = latest_test_results(current, unit["test_inputs"])
