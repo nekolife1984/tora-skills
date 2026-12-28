@@ -92,7 +92,7 @@ AIが資料と照合して条件IDを特定する。
 指摘がなければ `findings` と `assessment` を空の一覧にする。
 `evidence` には確認した資料と結果を残す。
 依頼者がレビューを担当した場合は、依頼者が実際に確認したと答えた範囲だけを記録する。
-レビュー時点の `status --json` または `next --json` の該当する変更単位から、`revision`、候補IDの一覧 `impact_candidates` とIDごとの判断根拠 `impact_basis` をそのまま転記する。
+レビュー時点の `status --json` の該当する変更単位から、`revision`、候補IDの一覧 `impact_candidates` とIDごとの判断根拠 `impact_basis` をそのまま転記する。
 次は文字数表示の要件をレビューし、下流の仕様とテストを影響候補として記録する例である。
 自分の変更単位の版、候補ID、判断根拠を使い、`records` の末尾に追記する。
 

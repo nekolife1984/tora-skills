@@ -34,7 +34,7 @@
 候補や入力の変更時は網羅性と除外理由を確認し直す。
 仕様リビジョン、実装の版、TEST ID、個別の入力版がすべて一致する記録のうち、履歴で最後の結果を使う。
 入力を元に戻した場合も、一致する結果を再利用できる。
-テスト実行時に `status` または `next` の `test_inputs` で対象TESTの入力版を確認する。
+テスト実行時に `status` の `test_inputs` で対象TESTの入力版を確認する。
 結果を `record-test` で記録するときは、実行時の仕様と実装の版を `--revision` と `--implementation` に、個別の入力版を `--input` に指定する。
 CLIは指定された入力版を現在の対象TESTの入力版と照合し、一致した値を `test` の `input` に記録する。
 現在の版に一致する結果がない場合は再実行する。
@@ -89,8 +89,8 @@ AIは受入確認の資料を準備し、受入条件ごとに仕様、実装箇
 以前の `pass` では完了できない。
 `check --after` は実装記録 `implementation` に `semantic_targets` の一覧を記録する。
 全条件を判定する。
-人向けの `status` と `next` は件数を示し、検証工程で対象IDを表示する。
-全工程の一覧は `status --json` または `next --json` の `semantic_targets` で確認できる。
+人向けの `status` は件数を示し、検証工程で対象IDを表示する。
+全工程の一覧は `status --json` の `semantic_targets` で確認できる。
 
 ## 意味的チェックの判定
 
@@ -141,7 +141,7 @@ AIは受入確認の資料を準備し、受入条件ごとに仕様、実装箇
 意味的チェックの判定者 `semantic.actor` も実装者と別の担当者にする。
 [必須と推奨の線引き](review.md#必須と推奨の線引き) に従い、仕様レビューと同じ利用者範囲で指摘を分類し、必須指摘と判断根拠を残す。
 次は指摘がない場合の例である。
-`status` または `next` の該当する変更単位から `revision` と `implementation_version` をそれぞれ `revision` と `implementation` に転記し、`records` に追記する。
+`status` の該当する変更単位から `revision` と `implementation_version` をそれぞれ `revision` と `implementation` に転記し、`records` に追記する。
 
 ```yaml
 - type: implementation_review
@@ -167,7 +167,7 @@ AIは受入確認の資料を準備し、受入条件ごとに仕様、実装箇
 ## 完了記録
 
 検証の証拠がそろったら、AIが日時と証拠を確認して `complete` を実行する。
-`status`、`next`、`validate` は読み取り専用で、`completion_template` は確認用の雛形である。
+`status`、`next`、`validate` は読み取り専用で、`status` の `completion_template` は確認用の雛形である。
 `complete` は正本、実装、履歴を読み直し、検証が完了している場合だけ `completion` を追記する。
 未決事項、未判断の影響候補、対象の欠落、検証の不足、重なる先行単位の完了待ち、検証エラーがあれば理由を示して停止する。
 完了日時は承認日時以降とする。

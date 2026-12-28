@@ -51,6 +51,10 @@ class IntakeTest(ProjectTest):
             self.assertEqual(result["phase"], "レビュー")
             self.assertEqual(result["warnings"], [])
             self.assertIn("references/intake.md", result["references"])
+            if cmd == "next":
+                self.assertNotIn("intake", result)
+                self.assertNotIn("intake", result["changes"][0])
+                continue
             summary = result["changes"][0]["intake"][0]
             self.assertEqual(summary["path"], MAP)
             self.assertEqual(summary["digest"], candidate_digest(self.data))
@@ -868,9 +872,11 @@ class IntakeTest(ProjectTest):
         self.write(config, {**settings, "intake_exclude": [*excluded, "dist"]})
         state = self.run_cli("next")
         self.assertTrue(state["can_implement"])
-        self.assertEqual(state["revision"], shown["revision"])
-        self.assertTrue(state["intake"][0]["confirmed"])
-        self.assertEqual(state["intake"][0]["source_digest"], fingerprint)
+        self.assertNotIn("revision", state)
+        shown_state = self.run_cli("status")
+        self.assertEqual(shown_state["revision"], shown["revision"])
+        self.assertTrue(shown_state["intake"][0]["confirmed"])
+        self.assertEqual(shown_state["intake"][0]["source_digest"], fingerprint)
         self.write(config, {**settings, "intake_exclude": [*excluded, "docs/cache-notes.md"]})
         self.blocked("digest が一致しません")
         changed = self.run_cli("status")
@@ -882,7 +888,7 @@ class IntakeTest(ProjectTest):
         self.record("--present")
         self.record("--confirm")
         updated = self.run_cli("next")
-        self.assertNotEqual(updated["revision"], shown["revision"])
+        self.assertNotEqual(self.run_cli("status")["revision"], shown["revision"])
         self.assertNotIn("can_implement", updated)
 
     def test_intake_exclude_rejects_excluded_sources(self):

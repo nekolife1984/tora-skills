@@ -93,9 +93,11 @@ class ProjectTest(unittest.TestCase):
         data = json.loads(output)
         self.assertEqual(data["ok"], expected == 0)
         self.assertEqual(data["output_version"], 1)
-        for key in ("phase", "next_actions", "stop_reasons", "human_decisions", "revision",
+        for key in ("phase", "next_actions", "stop_reasons", "human_decisions",
                     "references", "changes", "warnings", "errors", "command", "return_to"):
             self.assertIn(key, data)
+        if data["command"] != "next":
+            self.assertIn("revision", data)
         return data
 
     def sample(self):
@@ -291,11 +293,56 @@ class WorkflowTest(ProjectTest):
 
     def test_next_is_the_skill_entry_point(self):
         entry = (SKILL / "SKILL.md").read_text().split("## 入口")[1].split("## 役割")[0]
-        self.assertIn("既存プロジェクトは `next` で現在地と次の行動を確認する", entry)
-        self.assertNotIn("`status`", entry)
+        self.assertIn("既存プロジェクトは `next` で次の行動を確認し、全体像や仕様リビジョン・実装の版の確認は `status` で行う", entry)
         self.sample()
         status = self.run_cli("status")
-        self.assertEqual({**status, "command": "next"}, self.run_cli("next"))
+        nxt = self.run_cli("next")
+        for key in ("phase", "next_actions", "stop_reasons", "human_decisions", "references"):
+            self.assertEqual(nxt[key], status[key])
+        for key in ("project_revision", "revision", "implementation_version", "review_policy",
+                    "semantic_targets", "impact_candidates", "impact_basis", "intake"):
+            self.assertIn(key, status)
+        for key in ("project_revision", "revision", "implementation_version", "review_policy",
+                    "semantic_targets", "test_inputs", "impact_candidates", "impact_basis",
+                    "completion_template", "intake"):
+            self.assertNotIn(key, nxt)
+            self.assertNotIn(key, nxt["changes"][0])
+        self.assertEqual(set(nxt["changes"][0]),
+                         {"id", "phase", "return_to", "next_actions", "stop_reasons",
+                          "human_decisions", "references"})
+        human = self.run_cli("next", human=True)
+        self.assertIn("次の行動", human)
+        self.assertNotIn(status["revision"], human)
+        self.assertNotIn(status["project_revision"], human)
+        self.assertIn(status["revision"], self.run_cli("status", human=True))
+
+    def test_next_stays_slim_with_multiple_changes_and_errors(self):
+        self.sample()
+        self.add_child_test()
+        nxt = self.run_cli("next")
+        self.assertEqual(nxt["phase"], "変更単位別")
+        self.assertEqual(len(nxt["changes"]), 2)
+        for unit in nxt["changes"]:
+            self.assertLessEqual(set(unit), {"id", "phase", "return_to", "next_actions", "stop_reasons",
+                                             "human_decisions", "references", "can_request",
+                                             "can_approve", "can_implement", "can_withdraw",
+                                             "confirmation_block"})
+        self.assertNotIn("revision", nxt)
+        human = self.run_cli("next", human=True)
+        self.assertEqual(human.count("工程　"), 2)
+        self.assertNotIn("仕様リビジョン", human)
+        # 検証エラー時も next は軽い形で、エラーと次の行動を示す
+        self.write(self.req, {**self.read(self.req), "title": ""})
+        blocked = self.run_cli("next", expected=1)
+        self.assertTrue(blocked["errors"])
+        self.assertNotIn("revision", blocked)
+        self.assertNotIn("project_revision", blocked)
+        for unit in blocked["changes"]:
+            self.assertNotIn("revision", unit)
+        output = self.run_cli("next", expected=1, human=True)
+        self.assertIn("エラー", output)
+        self.assertIn("次の行動", output)
+        self.assertNotIn("仕様リビジョン", output)
 
     def test_interview_steps_and_reference_priority(self):
         self.run_cli("init", "--packs", "design,operations")
@@ -1020,7 +1067,10 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(self.run_cli("validate")["errors"], [])
         for command in ("status", "next"):
             data = self.run_cli(command)
-            self.assertEqual(data["revision"], result["revision"])
+            if command == "status":
+                self.assertEqual(data["revision"], result["revision"])
+            else:
+                self.assertNotIn("revision", data)
             for path in data["references"]:
                 self.assertTrue((SKILL / path).is_file())
             self.assertIn("レビュー", self.run_cli(command, human=True))
@@ -1467,13 +1517,19 @@ class WorkflowTest(ProjectTest):
         for command in ("status", "next", "validate"):
             unit = self.run_cli(command)["changes"][0]
             self.assertEqual(unit["phase"], "聞き取り")
-            self.assertIsNone(unit["revision"])
+            if command == "next":
+                self.assertNotIn("revision", unit)
+            else:
+                self.assertIsNone(unit["revision"])
             self.assertIn("変更対象のIDが未定です。", unit["stop_reasons"])
             self.assertTrue(unit["next_actions"][0].startswith("既存設定を確認し、未決事項だけを聞く\n"))
             self.assertIn("変更対象", unit["next_actions"][0])
             self.assertIn("利用者範囲", unit["next_actions"][0])
             self.assertIn("specs/tora.yaml の review_policy", unit["next_actions"][0])
-            self.assertEqual(unit["semantic_targets"], [])
+            if command == "next":
+                self.assertNotIn("semantic_targets", unit)
+            else:
+                self.assertEqual(unit["semantic_targets"], [])
             self.assertNotIn("completion_template", unit)
         self.write(self.change, {**draft, "targets": original["targets"]})
         for command in ("status", "next"):
@@ -1639,7 +1695,8 @@ class WorkflowTest(ProjectTest):
         self.append({**semantic, "target": R1}, {**semantic, "target": R2})
         before = self.change.read_bytes()
         template = self.run_cli("status")["completion_template"]
-        self.assertEqual(template, self.run_cli("next")["changes"][0]["completion_template"])
+        self.assertEqual(template, self.run_cli("status")["changes"][0]["completion_template"])
+        self.assertNotIn("completion_template", self.run_cli("next")["changes"][0])
         self.assertEqual(template, self.run_cli("validate")["completion_template"])
         self.assertEqual(template["tests"], [TEST])
         self.assertEqual(template["semantic_targets"], [R1, R2])
@@ -1652,8 +1709,9 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(template["exceptions"], [])
         self.assertEqual(template["pending_confirmations"], [])
         self.assertEqual(template["unresolved"], [])
-        human = self.run_cli("next", human=True)
+        human = self.run_cli("status", human=True)
         self.assertEqual(yaml.safe_load(human.split("完了記録の雛形（確認用）\n")[1]), [template])
+        self.assertNotIn("完了記録の雛形", self.run_cli("next", human=True))
         self.assertEqual(before, self.change.read_bytes())
         self.assertFalse((self.change.parent / ".tora").exists())
         record = self.complete(at=None)
@@ -1874,19 +1932,20 @@ class WorkflowTest(ProjectTest):
     def test_semantic_coverage_and_exceptions(self):
         change = self.sample()
         self.assertEqual(change["semantic_targets"], [R1, R2])
-        for command in ("status", "next"):
-            output = self.run_cli(command, human=True)
-            self.assertIn("意味的チェックの受入条件 2件", output)
-            self.assertNotIn(R1, output)
-            self.assertNotIn(R2, output)
-            self.assertEqual(self.run_cli(command)["changes"][0]["semantic_targets"], [R1, R2])
+        output = self.run_cli("status", human=True)
+        self.assertIn("意味的チェックの受入条件 2件", output)
+        self.assertNotIn(R1, output)
+        self.assertNotIn(R2, output)
+        self.assertEqual(self.run_cli("status")["changes"][0]["semantic_targets"], [R1, R2])
+        self.assertNotIn("意味的チェックの受入条件", self.run_cli("next", human=True))
+        self.assertNotIn("semantic_targets", self.run_cli("next")["changes"][0])
         revision = change["revision"]
         semantic = self.start_verification(revision)
-        for command in ("status", "next"):
-            output = self.run_cli(command, human=True)
-            self.assertIn("意味的チェックの受入条件 2件", output)
-            self.assertIn(R1, output)
-            self.assertIn(R2, output)
+        output = self.run_cli("status", human=True)
+        self.assertIn("意味的チェックの受入条件 2件", output)
+        self.assertIn(R1, output)
+        self.assertIn(R2, output)
+        self.assertNotIn("意味的チェックの受入条件", self.run_cli("next", human=True))
         waiver = {**self.exception(revision, R2), "implementation": semantic["implementation"]}
         self.append({**semantic, "target": R1}, {**semantic, "target": "空文字"}, waiver)
         result = self.run_cli("status")
@@ -2025,13 +2084,14 @@ class WorkflowTest(ProjectTest):
         change["targets"]["add"] = [REQ]
         self.write(self.change, change)
         result = self.run_cli("status")
-        self.assertEqual(result["impact_basis"], self.run_cli("next")["impact_basis"])
-        self.assertIn(result["impact_basis"][SPEC], self.run_cli("next", human=True))
+        self.assertNotIn("impact_basis", self.run_cli("next"))
+        self.assertIn(result["impact_basis"][SPEC], self.run_cli("status", human=True))
+        self.assertNotIn(result["impact_basis"][SPEC], self.run_cli("next", human=True))
+        output = self.run_cli("status", human=True)
+        for key in (SPEC, TEST):
+            self.assertIn(f"影響候補 {key}", output)
         for command in ("status", "next"):
-            output = self.run_cli(command, human=True)
-            for key in (SPEC, TEST):
-                self.assertIn(f"影響候補 {key}", output)
-            self.assertIn("次の行動 停止理由にある確認・判断", output)
+            self.assertIn("次の行動 停止理由にある確認・判断", self.run_cli(command, human=True))
         decisions = [{"type": "impact", "actor": "依頼者", "target": key, "action": "defer",
                       "revision": result["revision"], "reason": "変更なし", "basis": basis} for key, basis in result["impact_basis"].items()]
         self.append(*decisions)
@@ -2177,10 +2237,9 @@ class WorkflowTest(ProjectTest):
             self.assertEqual(blocked["impact_removed"][child], state)
             self.assertIn(state, blocked["stop_reasons"][0])
             next_unit = self.run_cli("next")["changes"][0]
-            self.assertEqual(next_unit["impact_basis"][child], basis)
-            self.assertEqual(next_unit["impact_removed"][child], state)
-            for command in ("status", "next"):
-                self.assertIn(basis, self.run_cli(command, human=True))
+            self.assertNotIn("impact_basis", next_unit)
+            self.assertIn(basis, self.run_cli("status", human=True))
+            self.assertNotIn(basis, self.run_cli("next", human=True))
             self.complete(expected=1)
             decision = {**decision, "basis": basis}
             self.append(decision)
@@ -2270,7 +2329,7 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(self.run_cli("next")["phase"], "承認")
 
         self.write(test, {**self.read(test), "title": "既存のテストを変更"})
-        changed = self.run_cli("next")
+        changed = self.run_cli("status")
         self.assertEqual(changed["revision"], result["revision"])
         self.assertNotEqual(changed["impact_basis"][TEST], decisions[TEST]["basis"])
         self.assertEqual(changed["phase"], "作成")
@@ -2344,7 +2403,7 @@ class WorkflowTest(ProjectTest):
         item["rules"].append({**item["rules"][0], "id": "R3"})
         self.write(spec, item)
         (self.root / "code.py").write_text("pass\n")
-        old, new = self.run_cli("next")["changes"]
+        old, new = self.run_cli("status")["changes"]
         self.assertEqual(old["phase"], "完了")
         self.assertEqual(old["revision"], revision)
         self.assertEqual(old["semantic_targets"], [R1, R2])
@@ -2419,7 +2478,7 @@ class WorkflowTest(ProjectTest):
                 self.write(test, {**original, "title": "境界値の確認"})
                 new = self.run_cli("status")["changes"][1]
                 self.write(path, {**update, "records": update["records"] + [self.review(new["revision"])]})
-                parent, successor = self.run_cli("next")["changes"]
+                parent, successor = self.run_cli("status")["changes"]
                 self.assertEqual(parent["phase"], phase)
                 self.assertNotEqual(parent["revision"], revision)
                 self.assertIn("境界値", parent["human_decisions"][0])
@@ -2430,7 +2489,7 @@ class WorkflowTest(ProjectTest):
                 self.complete()
                 self.append(pending)
                 self.write(test, {**original, "title": "境界値の確認"})
-                parent, successor = self.run_cli("next")["changes"]
+                parent, successor = self.run_cli("status")["changes"]
                 self.assertEqual(parent["phase"], "完了")
                 self.assertEqual(parent["revision"], revision)
                 self.assertIn("提示", successor["next_actions"][0])
@@ -2456,7 +2515,7 @@ class WorkflowTest(ProjectTest):
                 self.complete()
 
         def current():
-            units = {u["id"]: u for u in self.run_cli("next")["changes"]}
+            units = {u["id"]: u for u in self.run_cli("status")["changes"]}
             self.assertEqual(units["z-first"]["phase"], "完了")
             return units["a-second"]
 
@@ -2607,7 +2666,7 @@ class WorkflowTest(ProjectTest):
         next_unit, parent = self.run_cli("status")["changes"]
         child["records"].append(self.review(next_unit["revision"]))
         self.write(path, child)
-        next_unit, parent = self.run_cli("next")["changes"]
+        next_unit, parent = self.run_cli("status")["changes"]
         self.assertIn("リンク解除", parent["stop_reasons"][0])
         self.assertIn("要再確認", parent["stop_reasons"][0])
         self.assertNotIn("can_request", next_unit)
@@ -2664,7 +2723,7 @@ class WorkflowTest(ProjectTest):
         parent, extra = self.run_cli("status")["changes"]
         self.assertEqual((parent["phase"], extra["phase"]), ("完了", "実装"))
         (self.root / "code.py").write_text("pass\n")
-        parent, extra = self.run_cli("next")["changes"]
+        parent, extra = self.run_cli("status")["changes"]
         self.assertEqual((parent["phase"], extra["phase"]), ("完了", "実装"))
         self.assertEqual(parent["revision"], revision)
         self.assertEqual(parent["implementation_version"], semantic["implementation"])
@@ -2749,7 +2808,7 @@ class WorkflowTest(ProjectTest):
                 successor = self.run_cli("status")["changes"][1]
                 update["records"].append(self.review(successor["revision"]))
                 self.write(path, update)
-                parent, successor = self.run_cli("next")["changes"]
+                parent, successor = self.run_cli("status")["changes"]
                 self.assertEqual(parent["phase"], "作成")
                 self.assertNotEqual(parent["revision"], revision)
                 self.assertEqual(successor["phase"], "承認")
@@ -2784,7 +2843,7 @@ class WorkflowTest(ProjectTest):
         update["records"].extend([self.review(successor["revision"]),
                                   *self.approval(successor["revision"], "2026-01-02T00:00:00Z")])
         self.write(path, update)
-        parent, successor = self.run_cli("next")["changes"]
+        parent, successor = self.run_cli("status")["changes"]
         self.assertEqual(parent["phase"], "作成")
         self.assertNotEqual(parent["revision"], revision)
         self.assertIn("完了待ち（count）", successor["stop_reasons"][0])
@@ -2806,7 +2865,7 @@ class WorkflowTest(ProjectTest):
         child["records"].append(self.review(extra["revision"]))
         self.write(path, child)
         (self.root / "code.py").write_text("pass\n")
-        parent, extra = self.run_cli("next")["changes"]
+        parent, extra = self.run_cli("status")["changes"]
         self.assertEqual(parent["phase"], "検証")
         self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
         child["records"].extend(self.approval(extra["revision"], "2026-01-02T00:00:00Z"))
@@ -2837,13 +2896,14 @@ class WorkflowTest(ProjectTest):
         revision = self.sample()["revision"]
         path, child = self.add_child_test()
         extra = self.run_cli("status")["changes"][1]
-        child["records"].append(self.review(extra["revision"]))
+        extra_revision = extra["revision"]
+        child["records"].append(self.review(extra_revision))
         base = self.read(self.change)
         bad = {"type": "approval", "actor": "依頼者"}
         approved = [self.review(revision), *self.approval(revision)]
         for child_approved in (False, True):
             if child_approved:
-                child["records"].extend(self.approval(extra["revision"], "2026-01-02T00:00:00Z"))
+                child["records"].extend(self.approval(extra_revision, "2026-01-02T00:00:00Z"))
             self.write(path, child)
             for parent_approved in (False, True):
                 with self.subTest(child_approved=child_approved, parent_approved=parent_approved):
@@ -2895,11 +2955,12 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(parent["revision"], revision)
         self.assertIn(child_id, parent["impact_candidates"])
         self.assertIn(child_id, parent["impact_basis"])
-        child["records"].append(self.review(extra["revision"]))
+        extra_revision = extra["revision"]
+        child["records"].append(self.review(extra_revision))
         self.write(path, child)
         for approved in (False, True):
             if approved:
-                child["records"].extend(self.approval(extra["revision"], "2026-01-02T00:00:00Z"))
+                child["records"].extend(self.approval(extra_revision, "2026-01-02T00:00:00Z"))
                 self.write(path, child)
             parent, extra = self.run_cli("next")["changes"]
             self.assertEqual(parent["phase"], "実装")
@@ -2933,7 +2994,7 @@ class WorkflowTest(ProjectTest):
                                         "basis": basis, "action": "defer", "actor": "依頼者", "reason": "別件"})
             unit["records"].append(self.review(current["revision"], current["impact_basis"]))
             self.write(path, unit)
-            units = {u["id"]: u for u in self.run_cli("next")["changes"]}
+            units = {u["id"]: u for u in self.run_cli("status")["changes"]}
             self.assertEqual(units["count"]["phase"], "検証")
             self.assertIn("最終確認", units["count"]["stop_reasons"][0])
             for key in units.keys() - {"count"}:
@@ -2947,7 +3008,7 @@ class WorkflowTest(ProjectTest):
         self.assertIn("完了待ち（count）", update["stop_reasons"][0])
         self.write(path, {**unit, "records": unit["records"][:-2]})
         self.append(self.exception(revision, "最終確認"))
-        parent, extra, _ = self.run_cli("next")["changes"]
+        parent, extra, _ = self.run_cli("status")["changes"]
         self.assertIn("TEST-COUNT-002", parent["stop_reasons"][0])
         self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
         self.append({"type": "impact", "target": child, "revision": revision, "basis": parent["impact_basis"][child],
@@ -3300,7 +3361,7 @@ class WorkflowTest(ProjectTest):
         self.run_cli("build")
         self.assertEqual(self.run_cli("status")["phase"], "実装")
         self.write(self.req, {**self.read(self.req), "title": "新しい要件"})
-        state = self.run_cli("next")
+        state = self.run_cli("status")
         self.assertEqual(state["phase"], "作成")
         self.assertIn("失効", state["stop_reasons"][0])
         self.run_cli("request", "count", expected=1)
@@ -3341,7 +3402,7 @@ class WorkflowTest(ProjectTest):
         shown = self.request()["record"]
         self.approve(shown)
         path, child = self.add_child_test()
-        parent, extra = self.run_cli("next")["changes"]
+        parent, extra = self.run_cli("status")["changes"]
         child["records"].append(self.review(extra["revision"]))
         self.write(path, child)
         self.assertIn("完了待ち（count）", self.run_cli("request", "extra", expected=1)["message"])
@@ -3631,8 +3692,8 @@ class WorkflowTest(ProjectTest):
             self.assertEqual(executed[key], current[key])
         version = current["test_inputs"][path.stem]
         self.assertNotEqual(executed["test_inputs"][path.stem], version)
-        for command in ("status", "next"):
-            self.assertIn(f"{path.stem} 入力版 {version}", self.run_cli(command, human=True))
+        self.assertIn(f"{path.stem} 入力版 {version}", self.run_cli("status", human=True))
+        self.assertNotIn("入力版", self.run_cli("next", human=True))
         before = self.change.read_bytes()
         missing = self.run_cli("record-test", "count", "--target", path.stem, "--revision", current["revision"],
                                "--implementation", current["implementation_version"], "--actor", "実行者",
@@ -4056,7 +4117,7 @@ class WorkflowTest(ProjectTest):
         for settings in ({"review_limit": 0, "intake_exclude": ["dist", "build/cache"]},
                          {"review_limit": 5}, {"forbidden_terms": {"REQ": ["表示"]}}, {}):
             self.write(config, {**original, **settings})
-            state = self.run_cli("next")
+            state = self.run_cli("status")
             self.assertEqual(state["project_revision"], approved["project_revision"])
             self.assertEqual(state["revision"], shown["revision"])
             self.assertTrue(state["can_implement"])
@@ -4178,7 +4239,10 @@ class WorkflowTest(ProjectTest):
                     with self.subTest(policy=policy, phase=phase, command=command):
                         unit = self.run_cli(command)["changes"][0]
                         self.assertEqual(unit["phase"], phase)
-                        self.assertEqual(unit["review_policy"], policy)
+                        if command == "status":
+                            self.assertEqual(unit["review_policy"], policy)
+                        else:
+                            self.assertNotIn("review_policy", unit)
                         guidance = unit["next_actions"][-1]
                         for term in (*focus, policy, "specs/tora.yaml", "review_policy",
                                      "個人情報・認証情報・金銭・法規制", "全範囲で必須"):
@@ -4232,7 +4296,7 @@ class WorkflowTest(ProjectTest):
         child["records"].append(self.review(extra["revision"]))
         self.write(path, child)
         self.append({"type": "decision", "topic": "未決", "actor": "依頼者", "outcome": "resolved", "reason": "確定"})
-        parent, extra = self.run_cli("next")["changes"]
+        parent, extra = self.run_cli("status")["changes"]
         self.assertIn("判断待ち", extra["stop_reasons"][0])
         self.assertNotIn("完了待ち", extra["stop_reasons"][0])
         key = child["targets"]["add"][0]

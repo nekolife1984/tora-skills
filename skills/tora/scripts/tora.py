@@ -41,8 +41,8 @@ COMMANDS = {
     "check": "編集前に項目と決定を表示し、編集後に束縛、アンカー、境界を検査します。",
     "record-test": "テストの対応付けを確認して test_plan を記録し、実行結果と受入判定を test に追記します。",
     "semantic": "受入条件と証拠を表示し、実装者と別の判定者の結果を semantic に追記します。",
-    "status": "next と同じく、変更単位ごとの工程、停止理由、戻り先、次の行動、人の判断、参照文書を表示します。",
-    "next": "変更単位ごとの工程、停止理由、戻り先、次の行動、人の判断、参照文書を表示します。",
+    "status": "現在地として、変更単位ごとの工程、レビュー方針、受入条件、仕様リビジョン、実装の版など全体像を表示します。",
+    "next": "次にやることとして、変更単位ごとの工程、停止理由、戻り先、次の行動、人の判断、参照文書を表示します。",
     "validate": "構造、参照、承認記録を検証します。判断事項は警告です。工程の停止理由は検証結果と別に表示します。",
     "complete": "正本、実装、記録を再検証し、完了条件がそろった変更にだけ完了記録を追記します。",
     "build": "検証に通った正本から生成目次 specs/spec.md、項目別Markdown specs/markdown/ 以下、閲覧HTML specs/spec.html を生成します。files は生成先です。",
@@ -70,7 +70,7 @@ Exifやテキストなどの許可されていないチャンクを除去したP
 旧形式の記録は現行形式で書き直してください。
 {COMPLETION_GUIDANCE}。"""
 IMAGE_IMPACT = "画面が下流の影響候補にある場合は、画像だけの差し替えでも現在の impact_basis で影響を判断し直します。"
-STATE = f"""changes の各要素に phase（工程）、return_to（戻り先）、next_actions（次の行動）、
+STATE = f"""status は現在地の全体像です。changes の各要素に phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）を示します。
 review_policy は利用者範囲に応じたレビュー方針です。人向け表示では作成・実装の確認点と中止する場合の案内を次の行動と分けて示します。
 JSON の next_actions には両方の案内を含めます。
@@ -90,6 +90,17 @@ intake は原典対応表ごとの配列です。取り込み以外では [] で
 提示済みで未完了の変更は can_withdraw が true なら withdraw で取り下げられます。
 取り下げた変更は工程が「取り下げ」になり、withdrawal に判断者、理由、日時と依頼IDを示します。
 重なる変更の先行順位は最初の承認日時で決まり、再承認後も維持されます。
+確認待ちの blocks は聞き取り、作成、レビュー、承認、実装、検証、完了のいずれかです。"""
+NEXT_STATE = f"""next は次にやること専用です。phase（工程）、return_to（戻り先）、next_actions（次の行動）、
+stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）と、
+操作できる場合の can_request、can_approve、can_implement、can_withdraw と、確認待ちで止まっている場合の confirmation_block を示します。
+changes の各要素も同じ項目だけです。仕様リビジョン、実装の版、レビュー方針、受入条件、
+影響候補、完了記録の雛形などの全体像は status で確認します。
+review_policy の確認点と中止する場合の案内は、人向け表示では次の行動と分けて示します。
+JSON の next_actions には両方の案内を含めます。
+references はスキルルート（SKILL.md のあるディレクトリ）からの相対パスです。
+工程が止まっていても検証に通れば成功します。
+{IMAGE_IMPACT}
 確認待ちの blocks は聞き取り、作成、レビュー、承認、実装、検証、完了のいずれかです。"""
 REVIEW_LIMIT = """specs/tora.yaml の review_limit は人の確認なしで続けられる回数です（0 以上の整数、既定 2）。
 変更単位ごとに仕様と実装のレビューで必須指摘が残った連続回数を別々に数えます。
@@ -121,7 +132,7 @@ presentation と approval に request_id、revision、digest、detail（パス�
 対象と上流の画面イメージの内容が変わると提示と承認は失効します。差分の changes[].image_change に変更前後の SHA-256 を示します。
 {IMAGE_REAPPROVAL}"""
 RESULT = """記録には --target、--actor、--result、--evidence、--revision、--implementation が必要です。
-仕様リビジョンと実装の版は status または next の revision と implementation_version で確認します。"""
+仕様リビジョンと実装の版は status の revision と implementation_version で確認します。"""
 HELP = {
     "init": PACKS + """
 review_policy は personal（個人）、limited（限定）、public（公開、既定）です。
@@ -133,7 +144,7 @@ specs/tora.yaml の review_limit は連続レビューの上限（既定 2、詳
     "pack": PACKS + "\navailable は各パックの説明、構成（項目・登録簿の日本語名を含む）と依存先を示します。",
     "validate": VALIDATION,
     "status": STATE + "\n" + REVIEW + "\n" + REVIEW_LIMIT,
-    "next": STATE + "\n" + REVIEW_LIMIT,
+    "next": NEXT_STATE + "\n" + REVIEW_LIMIT,
     "import": """intake の各要素に path、原典 source と現在の source_digest、候補の版 digest、
 提示 presented、粒度確認 confirmed、候補 candidates、節 entries、状態別件数 counts、
 判断事項 judgments（各 digest と解決 resolved）、停止理由 stop_reasons と警告 warnings を示します。"""
@@ -201,7 +212,7 @@ test は --acceptance と --input も必要です。実行時に確認した対�
 判定者は実装レビューの author と別の担当者にします。pass は充足、partial は部分的、fail は未充足、unknown は不明です。
 例外の topic に受入条件、reason に未達内容、impact に影響、actor に受入者を記録してください。
 exception には revision、implementation、expires（YYYY-MM-DD）も必要です。""",
-    "complete": f"""status または next の completion_template は確認用です。--actor と --evidence が必要です。
+    "complete": f"""status の completion_template は確認用です。--actor と --evidence が必要です。
 仕様レビュー、提示、承認、境界、実装の順に記録し、完了日時は承認日時以降にします。
 revision と implementation は完了時の仕様と実装の版です。
 implementation_files は実装ファイルの path と内容の SHA-256 hash の一覧です。
@@ -532,6 +543,21 @@ def print_guidance(unit, packs):
                 print("工程", path)
 
 
+NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisions", "references",
+             "can_request", "can_approve", "can_implement", "can_withdraw", "confirmation_block")
+
+
+def slim_next(result):
+    """next は次にやること専用に絞る。全体像とハッシュは status に寄せる。"""
+    slim = {key: result[key] for key in
+            ("output_version", "command", "ok", "packs", "errors", "warnings", "message")
+            if key in result}
+    slim.update({key: result[key] for key in NEXT_KEYS if key in result})
+    slim["changes"] = [{key: unit[key] for key in ("id", *NEXT_KEYS) if key in unit}
+                       for unit in result.get("changes", [])]
+    return slim
+
+
 def human(result):
     if "help" in result:
         print(result["help"], end="")
@@ -555,13 +581,16 @@ def human(result):
     for key, label in (("errors", "エラー"), ("warnings", "警告")):
         for issue in result[key]:
             print(f"{label}　{issue['target']}　{issue['message']}")
-    if result["project_revision"]:
+    if result.get("project_revision"):
         print("正本全体の仕様リビジョン", result["project_revision"])
     record = result.get("record", {})
-    for unit in result["changes"] or [result]:
-        if not unit["phase"]:
+    for unit in result.get("changes") or [result]:
+        if not unit.get("phase"):
             continue
         print(f"工程　{unit.get('id', '')}　{unit['phase']}")
+        if result["command"] == "next":
+            print_guidance(unit, result.get("packs", []))
+            continue
         if withdrawal := unit.get("withdrawal"):
             print("取り下げ", withdrawal["request_id"], "判断者", withdrawal["actor"],
                   "日時", withdrawal["at"], "理由", withdrawal["reason"])
@@ -673,6 +702,8 @@ def main(argv):
         code = 2
     result.pop("action_failed", None)
     result["ok"] = code == 0
+    if result["command"] == "next" and "help" not in result:
+        result = slim_next(result)
     if output_json:
         print(json.dumps(result, ensure_ascii=False))
     else:

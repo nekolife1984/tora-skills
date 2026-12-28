@@ -499,12 +499,13 @@ class RenderTest(ProjectTest):
         self.assertEqual(self.run_cli("status")["phase"], "レビュー")
         svg_path = self.sources / "assets/screens/selection.svg"
         svg_path.write_bytes(svg_path.read_bytes().replace("星を読む".encode(), "月を読む".encode()))
-        changed = self.run_cli("next")
+        changed = self.run_cli("status")
         self.assertEqual(changed["revision"], unit["revision"])
         self.assertNotEqual(changed["impact_basis"][screen], unit["impact_basis"][screen])
         self.assertEqual(changed["phase"], "作成")
         self.assertEqual(len(changed["stop_reasons"]), 1)
         self.assertIn(f"{screen} の影響判断は要再確認", changed["stop_reasons"][0])
+        self.assertEqual(self.run_cli("next")["stop_reasons"], changed["stop_reasons"])
         self.append({**changed["impact_decisions"][screen], "basis": changed["impact_basis"][screen]})
         self.assertEqual(self.run_cli("status")["phase"], "レビュー")
 
