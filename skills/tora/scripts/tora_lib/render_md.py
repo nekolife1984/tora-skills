@@ -16,6 +16,7 @@ import yaml
 
 from .diagrams import clean_label, merge_edges, wrap_labels
 from .images import asset_name, data_uri, image_mime
+from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE
 
 
 HEADER = "<!-- TORA build -->"
@@ -1202,6 +1203,9 @@ def render(it):
             continue
         if _bk == "status":
             _fv = "、".join(it.get("state_labels") or [str(_bv)])
+        elif _bk == "domain":
+            _fv = next((d["title"] for d in _proj.get("domains") or []
+                        if d["id"] == _bv), _bv)
         elif _bk == "entity" and str(_bv) in items:
             _fv = _item_link(str(_bv), f"{_bv}.md")
         elif isinstance(_bv, list):
@@ -1837,6 +1841,8 @@ def _write_generated_items(items_dir) -> None:
                           "> 生成物につき編集禁止。正本は specs/ のYAMLである。",
                           "> このファイルは現在の項目のみを載せており、全仕様ではない。", "",
                           f"[← 仕様目次へ戻る]({_back})", ""]
+        if "変更対象外" in (it.get("state_labels") or [it.get("status")]):
+            out += [OUTSIDE_CHANGE_GUIDE, ""]
         # Previous/next links (#668), at the top for a reader who
         # just landed and again at the foot for one who read to
         # the end. The first/last item simply lacks that side.
@@ -2165,6 +2171,18 @@ def _change_rel(stem, items_dir, from_dir):
     return _rel(items_dir / "changes" / f"change-{stem}.md", from_dir)
 
 
+def _details(label, lines):
+    return ["<details>", f"<summary>{label}</summary>", "", *lines, "", "</details>"]
+
+
+def _coverage_guide(labels):
+    lines = [f"- {label}　{explanation}" for label, explanation in COVERAGE_GUIDE.items()
+             if label in labels]
+    if "接続あり" in labels:
+        lines.insert(0, f"- {SCOPE_COVERAGE_GUIDE}")
+    return lines
+
+
 def _page(title, back, note, sections):
     out = [f"# {title}", "", back, ""]
     if note:
@@ -2237,9 +2255,6 @@ def _digest_sections(items_dir, proj_dir):
     digest = _data.get("digest") or {}
     if digest.get("delta"):
         sections = []
-        sections.append(("変更単位の仕様リビジョン", [
-            digest["change_id"], "", digest["revision"]]))
-        sections.append(("基準リビジョン", [str(digest["base_revision"])]))
         if digest.get("proposal") is not None:
             sections.append(("受入条件（変更提案）", [str(digest["proposal"])]))
         target_rows = []
@@ -2276,6 +2291,9 @@ def _digest_sections(items_dir, proj_dir):
              for q in questions])))
         sections.append(("承認するとどうなるか",
                          list(digest.get("approval_guide") or [])))
+        sections.append((None, _details("変更単位の仕様リビジョン", _md_table(
+            ["変更ID", "仕様リビジョン", "基準リビジョン"],
+            [[digest["change_id"], digest["revision"], digest["base_revision"]]]))))
         return sections
     waiting = digest.get("waiting") or []
     questions = digest.get("questions") or []
@@ -2311,21 +2329,26 @@ def _digest_sections(items_dir, proj_dir):
             ["決定記録・変更ID", "内容", "委任範囲・理由"],
             [[_source_cell(d, items_dir, proj_dir), d["text"], d["note"]]
              for d in decisions.get(key) or []])))
+    targets = digest.get("targets") or []
     sections.append(("承認対象と影響範囲", _md_table(
-        ["変更ID", "状態", "対象", "影響候補", "仕様リビジョン"],
+        ["変更ID", "状態", "対象", "影響候補"],
         [[_md_link(t["id"], _change_rel(t["stem"], items_dir, proj_dir)),
           t["state"],
           "、".join(_node_cell(k, label, items_dir, proj_dir)
                     for k, label in zip(t["target_keys"], t["targets"])) or "なし",
           "、".join(_node_cell(k, label, items_dir, proj_dir)
-                    for k, label in zip(t["impact_keys"], t["impacts"])) or "なし",
-          t["revision"]] for t in digest.get("targets") or []])))
+                    for k, label in zip(t["impact_keys"], t["impacts"])) or "なし"]
+         for t in targets])))
     sections.append(("承認するとどうなるか",
                      list(digest.get("approval_guide") or [])))
     coverage_line = "　".join(f"{label} {count}件" for label, count in counts.items())
     sections.append(("テスト到達", [
         coverage_line, "",
+        *_coverage_guide(counts), "",
         "[トレーサビリティ対応表](matrix.md)"]))
+    if targets:
+        sections.append((None, _details("変更単位の仕様リビジョン", _md_table(
+            ["変更ID", "仕様リビジョン"], [[t["id"], t["revision"]] for t in targets]))))
     return sections
 
 
@@ -2355,9 +2378,11 @@ def _write_matrix(items_dir, proj_dir):
                 for e in _data.get("edges") or []
                 if e["source"] in items and e["target"] in items]
     diagram = _graph_mermaid(False)
+    coverage = _md_table(["項目", "到達区分", "TEST", "削除されたTEST"], rows)
+    if rows:
+        coverage += ["", *_coverage_guide({row[1] for row in rows})]
     sections = [
-        ("テスト到達", _md_table(
-            ["項目", "到達区分", "TEST", "削除されたTEST"], rows)),
+        ("テスト到達", coverage),
         ("直接の参照", _md_table(["項目", "関係", "参照先"], ref_rows)),
         ("繋がり図", ([diagram, "",
                        "*読み方　矢印は参照する側から参照先へ向かい、ラベルは関係の種類を表す。*"]
@@ -2455,18 +2480,18 @@ def _write_change_detail(change, items_dir, changes_dir):
     sections = []
     sections.append((tora["proposal_label"],
                      [str(tora["proposal"] or "（提案内容なし）")]))
-    details = [["変更の種類", tora["kind"]],
-               ["基準リビジョン", tora["base_revision"]],
+    sections.append(("変更の種類", [str(tora["kind"])]))
+    details = [["基準リビジョン", tora["base_revision"]],
                ["仕様リビジョン", tora["revision"]]]
     for key, label in (("shown", "最新の提示"), ("approval", "最新の承認")):
         record = tora.get(key)
         if record:
             details.append([label, f"{record['request_id']}　{record['revision']}"])
     if withdrawal := tora.get("withdrawal"):
-        details.extend([["取り下げの判断者", withdrawal["actor"]], ["取り下げ日時", withdrawal["at"]],
-                        ["取り下げ理由", withdrawal["reason"]]])
-    sections.append(("変更単位の仕様リビジョン",
-                     _md_table(["項目", "内容"], details)))
+        sections.append(("取り下げ", _md_table(["項目", "内容"], [
+            ["取り下げの判断者", withdrawal["actor"]],
+            ["取り下げ日時", withdrawal["at"]],
+            ["取り下げ理由", withdrawal["reason"]]])))
     target_rows = []
     for operation in ("追加", "更新", "削除"):
         targets = [t for t in tora["targets"] if t["operation"] == operation]
@@ -2506,6 +2531,8 @@ def _write_change_detail(change, items_dir, changes_dir):
                 f"- {j['topic']}（{'解決済み' if j['resolved'] else '未解決'}）"
                 for j in intake["judgments"]]
         sections.append(("原典対応表", lines))
+    sections.append((None, _details("変更単位の仕様リビジョン",
+                                    _md_table(["項目", "内容"], details))))
     text = _page(
         f"変更提案　{tora['id']}",
         "[← 変更提案一覧へ戻る](../_project/changes.md)　"
@@ -2532,8 +2559,7 @@ def _write_project_common(items_dir):
         ["題名", project.get("title", "")],
         ["目的", _md_project_purpose(project.get("purpose"))],
         ["対象範囲", project.get("scope", "")],
-        ["対象領域", "、".join(d["id"] for d in _proj.get("domains") or []) or "なし"],
-        ["生成元の仕様リビジョン", _proj.get("revision", "")],
+        ["対象領域", "、".join(d["title"] for d in _proj.get("domains") or []) or "なし"],
         ["有効パック", "、".join(_proj.get("packs") or [])],
         ["項目数", counts.get("項目", "")],
         ["登録数", counts.get("登録", "")],
@@ -2555,7 +2581,10 @@ def _write_project_common(items_dir):
         sections.append(("ドメイン", _md_table(
             ["ID", "題名"], [[d["id"], d["title"]] for d in domains])))
     if _proj.get("statuses"):
-        sections.append(("状態", [f"- {s}" for s in _proj["statuses"]]))
+        states = [f"- {s}" for s in _proj["statuses"]]
+        if "変更対象外" in _proj["statuses"]:
+            states += ["", OUTSIDE_CHANGE_GUIDE]
+        sections.append(("状態", states))
     id_rules = _proj.get("id_rules") or {}
     if id_rules:
         lines = [str(id_rules.get("format", "")), ""]
@@ -2656,10 +2685,14 @@ def _write_project_common(items_dir):
                            _change_rel(c["tora"]["stem"], items_dir, proj_dir)),
                  c["tora"]["proposal"] or "（提案内容なし）",
                  c["tora"]["phase"],
-                 "、".join(t["label"] for t in c["tora"]["targets"]) or "なし",
-                 c["tora"]["revision"]] for c in group]
+                 "、".join(t["label"] for t in c["tora"]["targets"]) or "なし"]
+                for c in group]
         sections.append((f"{state}　{len(group)}件", _md_table(
-            ["変更ID", "提案", "工程", "対象", "仕様リビジョン"], rows)))
+            ["変更ID", "提案", "工程", "対象"], rows)))
+    if changes:
+        sections.append((None, _details("変更単位の仕様リビジョン", _md_table(
+            ["変更ID", "仕様リビジョン"],
+            [[c["tora"]["id"], c["tora"]["revision"]] for c in changes]))))
     text = _page(
         "変更提案",
         "[← 仕様目次へ戻る](../../spec.md)",
@@ -2722,6 +2755,9 @@ def _write_generated_index(items_dir):
         common.append(("未決", _md_link("未決事項", "markdown/_project/open-questions.md"),
                        f"未決事項{len(questions)}件を集めたページ"))
     out += ["## プロジェクト共通", ""] + _md_table(["分類", "ページ", "概要"], common) + [""]
+    if any("変更対象外" in (it.get("state_labels") or [it.get("status")])
+           for it in items.values()):
+        out += [OUTSIDE_CHANGE_GUIDE, ""]
     by_type = {}
     for item_id, it in items.items():
         by_type.setdefault(it.get("type"), []).append(it)
@@ -2764,12 +2800,8 @@ def render_markdown(data):
     revision = data.get("revision", "")
     result = {}
     for path, text in _files.items():
-        lines = text.splitlines()
-        for i, line in enumerate(lines):
-            if line.startswith("# "):
-                lines[i + 1:i + 1] = ["", f"> 生成元の仕様リビジョン: {revision}"]
-                break
-        text = "\n".join(lines).rstrip("\n") + "\n"
+        if revision and not data.get("single"):
+            text += "\n" + "\n".join(_details("生成元の仕様リビジョン", [revision])) + "\n"
         # 生成リンクの目印は描画の内部だけで使い、生成物には残さない。
         text = text.replace(_LINK_MARK, "").replace(_LINK_MARK_END, "")
         if not text.startswith("---\n"):

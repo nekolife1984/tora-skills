@@ -17,8 +17,6 @@ downstream:
 
 # 文字数の表示
 
-> 生成元の仕様リビジョン: 682d656dd1579403dbe910d78c1eae41af2a24ef860a76434d899983e3e376e7
-
 > 識別: 文字数表示｜ID: REQ-COUNT-001｜状態: 承認前
 >
 > 生成物につき編集禁止。正本は specs/ のYAMLである。
@@ -47,7 +45,7 @@ downstream:
 | 項目 | 内容 |
 |---|---|
 | 種別 | 要件 |
-| ドメイン | COUNT |
+| ドメイン | 文字数 |
 | 状態 | 承認前 |
 | 工程 | レビュー |
 | 優先度 | 必須 |
@@ -79,3 +77,10 @@ downstream:
 ---
 
 → 次の仕様書（仕様）: [文字数の計算（SPEC-COUNT-001）](SPEC-COUNT-001.md)
+
+<details>
+<summary>生成元の仕様リビジョン</summary>
+
+682d656dd1579403dbe910d78c1eae41af2a24ef860a76434d899983e3e376e7
+
+</details>

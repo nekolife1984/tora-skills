@@ -349,7 +349,7 @@ class WorkflowTest(ProjectTest):
                      "同時に有効になるパックの名前を伝え、「依存込みで書けるもの」の一覧を示す",
                      "常に有効な核で書けるものは共通の一覧として一度示す",
                      "質問ツールでパックを選ばせる際は、各選択肢の説明に、パックが要る場合と依存先を含めて書ける仕様書・登録簿の一覧を含める",
-                     "選択肢の説明では一覧を要約してもよい"):
+                     "一覧を要約する場合は、質問の直前か直後に、依存先を含む仕様書・登録簿の全文一覧を添える"):
             self.assertIn(term, interview)
         self.assertIn(
             "| 設計 | 設計・詳細設計・非機能要件 | 作り方の判断や性能・可用性などの条件を記録する場合 | "
@@ -656,10 +656,15 @@ class WorkflowTest(ProjectTest):
                       "依頼者に確認してほしい仕様の差分と詳細、承認後の流れを示す", approval)
 
         request = approval.split("次の定型")[1].split("AIが依頼IDを管理")[0]
-        self.assertNotIn("ID", request)
+        self.assertEqual(request.count("ID"), 1)
         self.assertNotIn("依頼IDを指定", (SKILL / "references/interview.md").read_text())
         instructions, template = request.strip().rsplit("\n\n", 1)
         self.assertNotIn(">", instructions)
+        self.assertIn("対象や依存先が重なる先行の変更がある場合だけ", instructions)
+        self.assertIn("〈先行する変更の要約〉が完了するか取り下げられるまで待ちます。", instructions)
+        self.assertIn("待っている間は承認を記録しません。", instructions)
+        self.assertIn("最新の差分と詳細への返信であることを確認してから", instructions)
+        self.assertNotIn("待ちます", template)
         self.assertIn("〈実装後の案内〉には、依頼者に必要な確認に応じて次の3案から1つだけ選んで差し込む。", instructions)
         for line in ("- 操作をお願いする場合は「実装後はサブエージェントが実装レビューを行い、仕様どおりにできているかを確認します。\n"
                      "  〈条件の番号と内容〉について〈操作〉をお願いします（所要時間の目安は〈時間〉）。」",
@@ -678,11 +683,8 @@ class WorkflowTest(ProjectTest):
         self.assertNotIn("置き換え", template)
         for line in ("> 〈変更の要約〉について、差分（〈差分へのリンク〉）と詳細（〈詳細へのリンク〉）を読み、"
                      "〈確認してほしい操作や結果〉がご希望どおりかご確認ください。",
-                     "> - 承認「差分と詳細を確認し、承認します」 → 重なる変更が先にある場合は、"
-                     "その変更が完了するか取り下げられるまで待ちます。",
-                     ">   待っている間は承認を記録しません。",
-                     ">   その後、最新の差分と詳細への返信であることを確認してから、承認を記録して実装に進みます。",
-                     ">   重なる変更が先にない場合は、承認を記録して実装に進みます。",
+                     "> 返信にIDは不要です。",
+                     "> - 承認「差分と詳細を確認し、承認します」 → 〈承認後の流れ〉",
                      "> - 修正点「〈項目〉を〈修正内容〉に直してください」 → 今回の範囲内であれば、"
                      "仕様を直し、サブエージェントの再レビュー後に差分と詳細をお見せします。",
                      ">   変更する項目や追加・更新・削除の区分を変える場合は、今の依頼を取り下げて範囲を変えるか、"
@@ -718,6 +720,14 @@ class WorkflowTest(ProjectTest):
 
     def test_acceptance_evidence_guidance(self):
         verification = (SKILL / "references/verification.md").read_text()
+        template = verification.split("次の定型の〈 〉内")[1].split("判定者は条件ごと")[0]
+        for term in ("〈確認資料へのリンク〉", "所要時間の目安", "1. 〈条件の本文〉",
+                     "〈操作手順または資料の確認箇所〉", "期待する結果", "条件ごとに番号か内容",
+                     "返信にIDは不要です。", "一致「", "相違「", "未確認「"):
+            self.assertIn(term, template)
+        for name in ("interview", "review", "verification", "authoring"):
+            reference = (SKILL / "references" / f"{name}.md").read_text()
+            self.assertNotIn("未リリース", reference)
         overview = verification.split("## テストの対応付けと記録")[0]
         for term in ("| 受入確認 | 依頼者 |", "| 受入判定 | テストの実行者 |", "`record-test --acceptance`",
                      "| 意味的チェック | 判定者 |", "実装者とは別の担当者", "実装過程を見ていない独立したサブエージェント",
@@ -2031,8 +2041,8 @@ class WorkflowTest(ProjectTest):
             digest = (self.specs / "markdown/_project/digest.md").read_text()
             self.assertIn("承認後に変わった項目 0件", digest)
             matrix = (self.specs / "markdown/_project/matrix.md").read_text()
-            self.assertIn("承認済みあり", matrix)
-            self.assertNotIn("未承認のみ", matrix)
+            self.assertIn("| 承認済みあり |", matrix)
+            self.assertNotIn("| 未承認のみ |", matrix)
             item = (self.specs / f"markdown/items/{TEST}.md").read_text()
             self.assertNotIn("承認後に変更", item)
 

@@ -2,8 +2,6 @@
 
 # 繋がり図
 
-> 生成元の仕様リビジョン: 8e34fd59b96c9d31f5360fd947107bd84e760dd4473780c49d2d62d1d65d0bd2
-
 [← 仕様目次へ戻る](../../spec.md)
 
 生成物につき編集禁止。項目と登録簿の繋がり全体と、上流から下流への経路を集めたページである。
@@ -233,3 +231,10 @@ flowchart TD
 | 間接 | [パラメータ：保管日数](registry-params.md#保管日数) → [図書の予約（REQ-BOOK-001）](../items/REQ-BOOK-001.md) → [予約確認（SCR-BOOK-002）](../items/SCR-BOOK-002.md) |
 | 間接 | [パラメータ：保管日数](registry-params.md#保管日数) → [図書の予約（REQ-BOOK-001）](../items/REQ-BOOK-001.md) → [予約確認（SCR-BOOK-002）](../items/SCR-BOOK-002.md) → [図書選択（SCR-BOOK-001）](../items/SCR-BOOK-001.md) |
 | 間接 | [パラメータ：保管日数](registry-params.md#保管日数) → [図書の予約（REQ-BOOK-001）](../items/REQ-BOOK-001.md) → [予約受付（SPEC-BOOK-001）](../items/SPEC-BOOK-001.md) |
+
+<details>
+<summary>生成元の仕様リビジョン</summary>
+
+8e34fd59b96c9d31f5360fd947107bd84e760dd4473780c49d2d62d1d65d0bd2
+
+</details>

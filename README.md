@@ -76,14 +76,33 @@ TORAの特徴は、YAMLを唯一の正本にすること、CLIによる工程判
 ## 導入
 
 前提は、Python 3.10以降、PyYAML、jsonschema、Node.js（`npx`用）です。
-PyYAMLとjsonschemaは、環境に応じて仮想環境（venv）へ入れてください。
-その場合、後段のコマンドも同じ仮想環境のPythonで実行します。
-導入先のプロジェクトで次を実行します。
+導入先のプロジェクトで、仮想環境（venv）を作り、必要なライブラリを入れます。
+以下はmacOS・Linuxでの例です。
 
 ```sh
-python3 -m pip install PyYAML jsonschema
+python3 -m venv .venv
+.venv/bin/python -m pip install PyYAML jsonschema
+```
+
+Windowsでは、`python3` を `py` に、`.venv/bin/python` を `.venv\Scripts\python` に読み替えてください。
+
+TORAを追加します。
+
+```sh
 npx skills add nekolife1984/tora-skills --skill tora
-python3 -B .agents/skills/tora/scripts/tora.py init
+```
+
+ライブラリを入れた仮想環境と同じPythonで初期化します。
+導入先が `.claude/skills` などの場合は、`.agents/skills` を実際の導入先に読み替えてください。
+
+```sh
+.venv/bin/python -B .agents/skills/tora/scripts/tora.py init
+```
+
+TORAを更新するときは、導入先のプロジェクトで次を実行します。
+
+```sh
+npx skills update tora -p
 ```
 
 導入後は、AIエージェントに「TORAを使って、○○の仕様を固めたい」と伝えてください。

@@ -2,8 +2,6 @@
 
 # 確認ダイジェスト
 
-> 生成元の仕様リビジョン: 682d656dd1579403dbe910d78c1eae41af2a24ef860a76434d899983e3e376e7
-
 [← 仕様目次へ戻る](../../spec.md)
 
 生成物につき編集禁止。承認の判断に必要な要点を集めたページである。
@@ -39,17 +37,39 @@
 
 ## 承認対象と影響範囲
 
-| 変更ID | 状態 | 対象 | 影響候補 | 仕様リビジョン |
-|---|---|---|---|---|
-| [count](../changes/change-count.md) | 承認前 | [文字の数え方（DEC-COUNT-001）](../items/DEC-COUNT-001.md)、[入力の扱い（POL-COUNT-001）](../items/POL-COUNT-001.md)、[文字数の表示（REQ-COUNT-001）](../items/REQ-COUNT-001.md)、[文字数の計算（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md)、[空文字と絵文字の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md)、[用語集：文字数](registry-glossary.md#文字数)、[パラメータ：空文字の結果](registry-params.md#空文字の結果) | なし | ec4184a356335012508a3245eead8b4e693906be01fe93da84c2fb6235e36f0a |
+| 変更ID | 状態 | 対象 | 影響候補 |
+|---|---|---|---|
+| [count](../changes/change-count.md) | 承認前 | [文字の数え方（DEC-COUNT-001）](../items/DEC-COUNT-001.md)、[入力の扱い（POL-COUNT-001）](../items/POL-COUNT-001.md)、[文字数の表示（REQ-COUNT-001）](../items/REQ-COUNT-001.md)、[文字数の計算（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md)、[空文字と絵文字の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md)、[用語集：文字数](registry-glossary.md#文字数)、[パラメータ：空文字の結果](registry-params.md#空文字の結果) | なし |
 
 ## 承認するとどうなるか
 
-依頼IDと提示された仕様リビジョンに承認が記録され、実装へ進みます。
+提示された内容に承認が記録され、実装へ進みます。
 対象や上流の仕様が変わると、現在の版でレビュー・提示・承認をやり直します。
 
 ## テスト到達
 
 承認済みあり 0件　接続あり・承認未確認 0件　未承認のみ 4件　削除済みのみ 0件　TEST未接続 0件
 
+- 承認済みあり　承認後の変更や未決事項のない、承認済みまたは完了した変更のテストがあります。
+- 接続あり・承認未確認　変更対象外のテストがあり、承認は確認できていません。
+- 未承認のみ　承認済みとして扱えるテストがありません。
+- 削除済みのみ　つながっていたテストはすべて削除済みです。
+- TEST未接続　この項目につながるテストがありません。
+
 [トレーサビリティ対応表](matrix.md)
+
+<details>
+<summary>変更単位の仕様リビジョン</summary>
+
+| 変更ID | 仕様リビジョン |
+|---|---|
+| count | ec4184a356335012508a3245eead8b4e693906be01fe93da84c2fb6235e36f0a |
+
+</details>
+
+<details>
+<summary>生成元の仕様リビジョン</summary>
+
+682d656dd1579403dbe910d78c1eae41af2a24ef860a76434d899983e3e376e7
+
+</details>

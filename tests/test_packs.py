@@ -488,5 +488,5 @@ class PackTest(ProjectTest):
         screen = (self.specs / "markdown/items/SCR-BOOK-001.md").read_text()
         self.assertIn("ページ内目次", screen)
         matrix = (self.specs / "markdown/_project/matrix.md").read_text()
-        self.assertIn("接続あり・承認未確認", matrix)
-        self.assertNotIn("承認済みあり", matrix)
+        self.assertIn("| 接続あり・承認未確認 |", matrix)
+        self.assertNotIn("| 承認済みあり |", matrix)

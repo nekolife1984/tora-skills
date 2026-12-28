@@ -12,6 +12,7 @@ import html as html_module
 import json
 
 from .images import data_uri, image_mime
+from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE
 
 
 TEMPLATE = '''
@@ -85,6 +86,8 @@ TEMPLATE = '''
   .prev-next a:hover { border-color:var(--accent); }
   .prev-next .pn-next { grid-column:2; text-align:right; }
   .prev-next .pn-dir { display:block; color:var(--muted); font-size:12px; }
+  .revision { color:var(--muted); font-size:13px; margin-top:16px; overflow-wrap:anywhere; }
+  .revision summary { cursor:pointer; }
   .item-ident { color:var(--muted); font-size:13px; line-height:1.6; margin:2px 0 0; }
   /* The print-scope note (#585) only matters on paper, where a
      single item could be mistaken for the whole specification. */
@@ -276,6 +279,31 @@ let printOpened = [];
 addEventListener("beforeprint", () => { printOpened = [...document.querySelectorAll("details:not([open])")]; printOpened.forEach(d => d.open = true); });
 addEventListener("afterprint", () => { printOpened.forEach(d => d.open = false); printOpened = []; });
 const items = DATA.items;
+const outsideChangeGuide = "__OUTSIDE_CHANGE_GUIDE__";
+const coverageGuide = __COVERAGE_GUIDE__;
+const hasOutsideChange = item => (item.state_labels || [item.status]).includes("変更対象外");
+const domainTitles = new Map();
+for (const d of Array.isArray(DATA.project.domains) ? DATA.project.domains : []) {
+  if (typeof d?.id === "string" && typeof d.title === "string" && d.title.trim())
+    domainTitles.set(d.id.toUpperCase(), d.title);
+}
+
+function coverageLegend(labels) {
+  const lines = labels.filter(label => Object.hasOwn(coverageGuide, label))
+    .map(label => `<li>${esc(label)}　${esc(coverageGuide[label])}</li>`);
+  if (labels.includes("接続あり")) lines.unshift("<li>__SCOPE_COVERAGE_GUIDE__</li>");
+  return lines.length ? `<ul>${lines.join("")}</ul>` : "";
+}
+
+function revisionDetails(label, body) {
+  return `<details class="revision"><summary>${label}</summary>${body}</details>`;
+}
+
+function changeRevisions(targets) {
+  if (!targets.length) return "";
+  return revisionDetails("変更単位の仕様リビジョン", targets.map(t =>
+    `<p class="body">${esc(t.id)}　${esc(t.revision)}</p>`).join(""));
+}
 const changes = DATA.changes || [];
 const byId = Object.fromEntries(items.map(i => [i.id, i]));
 const TYPE_LABEL = {REQ:"要件",SPEC:"仕様",FLOW:"フロー",SCR:"画面",IF:"インターフェース",DATA:"論理データ",PDATA:"物理データ",NFR:"非機能要件",PERM:"権限",STATE:"状態遷移",JOB:"ジョブ",DEP:"配備",OPS:"運用",DES:"設計",DDES:"詳細設計",DEC:"決定記録",TEST:"テスト",POL:"方針"};
@@ -358,6 +386,7 @@ const VALUE_LABEL_JA = {
   audience:{personal:"個人",limited:"限定",public:"公開"},
 };
 const valueLabel = (parent, v, ctx) => {
+  if (parent === "domain") return domainTitles.get(String(v).toUpperCase()) || v;
   // 一覧の中の真偽値も、単独の真偽値やMarkdownと同じく日本語で出す。
   if (typeof v === "boolean") return v ? "はい" : "いいえ";
   return (parent && Object.hasOwn(VALUE_LABEL_JA, parent)
@@ -1934,9 +1963,9 @@ function itemPage(item, targetKey) {
   if (item.updated) ident.push(`更新日: ${esc(item.updated)}`);
   if (item.status) ident.push(`状態: ${esc((item.state_labels || [item.status]).join("、"))}`);
   if (item.phase) ident.push(`工程: ${esc(item.phase)}`);
-  if (DATA.revision) ident.push(`生成元の仕様リビジョン: ${esc(DATA.revision)}`);
   h += `<p class="item-ident">識別: ${ident.join("｜")}</p>`
     + `<p class="print-scope">印刷対象は現在の項目のみで、全仕様ではありません。</p>`;
+  if (hasOutsideChange(item)) h += `<p class="item-ident">${outsideChangeGuide}</p>`;
   // The summary reads as the page's lead line when a
   // description exists (without one it is its own section), so
   // a search excerpt from the summary is readable on landing.
@@ -2024,8 +2053,7 @@ function homePage() {
   }
   if (DATA.project.notice)
     h += `<section><h3>注意書き</h3><p class="body">${esc(DATA.project.notice)}</p></section>`;
-  if (DATA.revision)
-    h += `<section><h3>生成元の仕様リビジョン</h3><p class="body">${esc(DATA.revision)}</p></section>`;
+  if (items.some(hasOutsideChange)) h += `<p class="item-ident">${outsideChangeGuide}</p>`;
   h += `</div>`;
   // Purpose-based entrances picked by the project (#583): a short
   // list above the type groups, linking to existing item pages.
@@ -2164,9 +2192,7 @@ function matrixPage() {
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
     + `<h2 class="title">トレーサビリティ対応表</h2>`;
   h += `<section><h3>テスト到達</h3>`
-    + (DATA.single
-      ? `<p class="body">承認依頼の詳細では、対象範囲外のTESTも含めて接続の有無を示します。</p>`
-      : `<p class="body">承認済み・完了の変更対象のTESTに到達すれば「承認済みあり」、変更対象外の既存TESTに到達すれば「接続あり・承認未確認」です。未承認の変更対象だけなら「未承認のみ」、削除されたTESTだけなら「削除済みのみ」、到達するTESTが無ければ「TEST未接続」です。</p>`)
+    + coverageLegend([...new Set((DATA.coverage || []).map(c => c.state))])
     + tableHtml("table-compare",
       "<th>項目</th><th>到達区分</th><th>TEST</th><th>削除されたTEST</th>",
       (DATA.coverage || []).map(c => `<tr><td data-label="項目">${itemLink(byId[c.id])}</td>`
@@ -2211,9 +2237,6 @@ function digestPage() {
     + (changed.length ? `<span class="badge draft">承認後に変わった項目 ${changed.length}件</span>` : "")
     + `<h2 class="title">確認ダイジェスト</h2>`;
   if (d.delta) {
-    h += `<section><h3>変更単位の仕様リビジョン</h3>`
-      + `<p class="body">${esc(d.change_id)}<br>${esc(d.revision)}</p></section>`;
-    h += `<section><h3>基準リビジョン</h3><p class="body">${esc(d.base_revision)}</p></section>`;
     if (d.proposal !== null && d.proposal !== undefined)
       h += `<section><h3>受入条件（変更提案）</h3><p class="body">${esc(d.proposal)}</p></section>`;
     const targetRows = ["追加", "更新", "削除"].map(operation => {
@@ -2248,6 +2271,9 @@ function digestPage() {
     h += `<section><h3>承認するとどうなるか</h3>`
       + (d.approval_guide || []).map(g => `<p class="body">${esc(g)}</p>`).join("")
       + `</section>`;
+    h += revisionDetails("変更単位の仕様リビジョン",
+      `<p class="body">${esc(d.change_id)}　${esc(d.revision)}</p>`
+      + `<p class="body">基準リビジョン　${esc(d.base_revision)}</p>`);
     return h + "</div>";
   }
   const summary = `承認待ち ${waiting.length}件　未決事項 ${questions.length}件　承認後に変わった項目 ${changed.length}件`;
@@ -2289,15 +2315,14 @@ function digestPage() {
       + `</section>`;
   }
   h += `<section><h3>承認対象と影響範囲</h3>` + tableHtml("table-stack",
-    "<th>変更ID</th><th>状態</th><th>対象</th><th>影響候補</th><th>仕様リビジョン</th>",
+    "<th>変更ID</th><th>状態</th><th>対象</th><th>影響候補</th>",
     (d.targets || []).map(t =>
       `<tr><td data-label="変更ID"><a href="#_changes/${encodeURIComponent(t.stem)}">${esc(t.id)}</a></td>`
       + `<td data-label="状態">${esc(t.state)}</td>`
       + `<td data-label="対象">${t.target_keys.length
           ? t.target_keys.map((k, i) => nodeCell(k, t.targets[i])).join("、") : "なし"}</td>`
       + `<td data-label="影響候補">${t.impact_keys.length
-          ? t.impact_keys.map((k, i) => nodeCell(k, t.impacts[i])).join("、") : "なし"}</td>`
-      + `<td data-label="仕様リビジョン">${esc(t.revision)}</td></tr>`).join(""))
+          ? t.impact_keys.map((k, i) => nodeCell(k, t.impacts[i])).join("、") : "なし"}</td></tr>`).join(""))
     + `</section>`;
   h += `<section><h3>承認するとどうなるか</h3>`
     + (d.approval_guide || []).map(g => `<p class="body">${esc(g)}</p>`).join("")
@@ -2305,7 +2330,9 @@ function digestPage() {
   const counts = d.coverage_counts || {};
   h += `<section><h3>テスト到達</h3><p class="body">`
     + Object.entries(counts).map(([label, count]) => `${esc(label)} ${count}件`).join("　")
-    + `<br><a href="#_matrix">トレーサビリティ対応表</a></p></section>`;
+    + `</p>` + coverageLegend(Object.keys(counts))
+    + `<p class="body"><a href="#_matrix">トレーサビリティ対応表</a></p></section>`;
+  h += changeRevisions(d.targets || []);
   return h + "</div>";
 }
 
@@ -2328,14 +2355,14 @@ function changesPage() {
         + `<td data-label="提案">${esc(t.proposal || "（提案内容なし）")}</td>`
         + `<td data-label="工程">${esc(t.phase)}</td>`
         + `<td data-label="対象">${t.targets.length
-            ? t.targets.map(x => nodeCell(x.key, x.label)).join("、") : "なし"}</td>`
-        + `<td data-label="仕様リビジョン">${esc(t.revision)}</td></tr>`;
+            ? t.targets.map(x => nodeCell(x.key, x.label)).join("、") : "なし"}</td></tr>`;
     }).join("");
     h += `<section><h3>${esc(state)}　${group.length}件</h3>`
       + tableHtml("table-stack",
-        "<th>変更ID</th><th>提案</th><th>工程</th><th>対象</th><th>仕様リビジョン</th>",
+        "<th>変更ID</th><th>提案</th><th>工程</th><th>対象</th>",
         rows) + `</section>`;
   }
+  h += changeRevisions(changes.map(p => p.tora));
   return h + "</div>";
 }
 
@@ -2348,18 +2375,15 @@ function changePage(stem) {
     + `<h2 class="title">${esc(changeTitle(p))}</h2>`;
   h += `<section><h3>${esc(t.proposal_label || "提案内容")}</h3>`
     + `<p class="body">${esc(t.proposal || "（提案内容なし）")}</p></section>`;
-  const details = [["変更の種類", t.kind],
-    ["基準リビジョン", t.base_revision],
+  h += `<section><h3>変更の種類</h3><p class="body">${esc(t.kind || "")}</p></section>`;
+  const details = [["基準リビジョン", t.base_revision],
     ["仕様リビジョン", t.revision]];
   if (t.shown) details.push(["最新の提示", `${t.shown.request_id}　${t.shown.revision}`]);
   if (t.approval) details.push(["最新の承認", `${t.approval.request_id}　${t.approval.revision}`]);
-  if (t.withdrawal) details.push(["取り下げの判断者", t.withdrawal.actor],
-    ["取り下げ日時", t.withdrawal.at], ["取り下げ理由", t.withdrawal.reason]);
-  h += `<section><h3>変更単位の仕様リビジョン</h3>`
-    + tableHtml("table-compare", "<th>項目</th><th>内容</th>",
-      details.map(([k, v]) => `<tr><td data-label="項目">${esc(k)}</td>`
-        + `<td data-label="内容">${esc(v)}</td></tr>`).join(""))
-    + `</section>`;
+  if (t.withdrawal) {
+    h += `<section><h3>取り下げ</h3><p class="body">取り下げの判断者　${esc(t.withdrawal.actor)}<br>`
+      + `取り下げ日時　${esc(t.withdrawal.at)}<br>取り下げ理由　${esc(t.withdrawal.reason)}</p></section>`;
+  }
   const targetRows = ["追加", "更新", "削除"].map(operation => {
     const targets = (t.targets || []).filter(x => x.operation === operation);
     return `<tr><td data-label="操作">${operation}</td>`
@@ -2409,6 +2433,10 @@ function changePage(stem) {
     h += `</section>`;
   }
   h += `<p style="margin-top:18px"><a href="#_changes">変更提案の一覧へ戻る</a></p>`;
+  h += revisionDetails("変更単位の仕様リビジョン",
+    tableHtml("table-compare", "<th>項目</th><th>内容</th>",
+      details.map(([k, v]) => `<tr><td data-label="項目">${esc(k)}</td>`
+        + `<td data-label="内容">${esc(v)}</td></tr>`).join("")));
   return h + "</div>";
 }
 
@@ -2416,11 +2444,11 @@ function projectPage() {
   const p = DATA.project;
   let h = `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">プロジェクト概要</h2>`;
   h += `<section>${imageHtml("overview.svg")}</section>`;
-  const pageOrder = ["project","notice","revision","packs","counts","requirements","domains","id_rules","components","profile","statuses","applicability","review_policy"];
+  const pageOrder = ["project","notice","packs","counts","requirements","domains","id_rules","components","profile","statuses","applicability","review_policy"];
   const pageRank = k => { const i = pageOrder.indexOf(k); return i < 0 ? 99 : i; };
   for (const [k, v] of Object.entries(p).sort(([a], [b]) => pageRank(a) - pageRank(b) || a.localeCompare(b))) {
-    if (v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
-    const title = {project:"プロジェクト",notice:"注意書き",revision:"生成元の仕様リビジョン",packs:"有効パック",counts:"件数",requirements:"要件",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針",review_policy:"レビュー方針"}[k] || label(k);
+    if (k === "revision" || v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
+    const title = {project:"プロジェクト",notice:"注意書き",packs:"有効パック",counts:"件数",requirements:"要件",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針",review_policy:"レビュー方針"}[k] || label(k);
     // Components show their resolved display name (#600), the
     // same one item pages use, whichever form project.yaml
     // declares them in.
@@ -2453,7 +2481,9 @@ function projectPage() {
           return `<li>${esc(valueLabel("components", id))}</li>`;
         }).join("") + "</ul>"
       : typeof v === "string" ? `<p class="body">${esc(valueLabel(k, v))}</p>` : valueHtml(v, k);
-    h += `<section><h3>${esc(title)}</h3>${body}</section>`;
+    h += `<section><h3>${esc(title)}</h3>${body}`;
+    if (k === "statuses" && v.includes("変更対象外")) h += `<p class="body">${outsideChangeGuide}</p>`;
+    h += "</section>";
   }
   return h + "</div>";
 }
@@ -2579,11 +2609,6 @@ function renderMenu() {
           : "");
   // Group filtered hits by ID domain only when a type has
   // multiple domains (#687). Domainless IDs retain plain links.
-  const domainTitles = new Map();
-  for (const d of Array.isArray(DATA.project.domains) ? DATA.project.domains : []) {
-    if (typeof d?.id === "string" && typeof d.title === "string" && d.title.trim())
-      domainTitles.set(d.id.toUpperCase(), d.title);
-  }
   document.getElementById("menu").innerHTML = commonMenu() + (TYPE_ORDER.filter(t => groups[t]).map(t => {
     const domains = new Map();
     for (const h of groups[t]) {
@@ -2834,7 +2859,8 @@ function route() {
     : id === "_project" ? projectPage()
     : changeParts !== null ? (changeStem === undefined ? changesPage() : changePage(changeStem))
     : regParts !== null ? registryPage(regName, regEntry, regOrdinal)
-    : byId[itemId] ? itemPage(byId[itemId], sectionKey) : homePage());
+    : byId[itemId] ? itemPage(byId[itemId], sectionKey) : homePage())
+    + (DATA.revision ? revisionDetails("生成元の仕様リビジョン", esc(DATA.revision)) : "");
   document.querySelectorAll("[data-home-view]").forEach(b => b.addEventListener("click", () => {
     if (homeView === b.dataset.homeView) return;
     homeView = b.dataset.homeView;
@@ -2882,8 +2908,7 @@ function route() {
   markActive();
 }
 
-document.getElementById("subtitle").textContent =
-  `${items.length}項目` + (DATA.revision ? `　生成元の仕様リビジョン: ${DATA.revision}` : "");
+document.getElementById("subtitle").textContent = `${items.length}項目`;
 const STATE_ORDER = ["承認待ち","再承認待ち","提示待ち","提示中","承認前","承認済み","完了","変更対象外","承認後に変更","未決事項あり"];
 const statuses = STATE_ORDER.filter(s => items.some(i =>
   (i.state_labels || [i.status]).includes(s)));
@@ -2985,4 +3010,7 @@ def render_html(data):
     if not isinstance(title, str) or not title:
         title = "仕様書"
     head, _, tail = TEMPLATE.partition("__DATA__")
+    tail = tail.replace("__OUTSIDE_CHANGE_GUIDE__", OUTSIDE_CHANGE_GUIDE)
+    tail = tail.replace("__SCOPE_COVERAGE_GUIDE__", SCOPE_COVERAGE_GUIDE)
+    tail = tail.replace("__COVERAGE_GUIDE__", json.dumps(COVERAGE_GUIDE, ensure_ascii=False))
     return head.replace("__TITLE__", html_module.escape(title)) + payload + tail

@@ -2,8 +2,6 @@
 
 # トレーサビリティ対応表
 
-> 生成元の仕様リビジョン: 682d656dd1579403dbe910d78c1eae41af2a24ef860a76434d899983e3e376e7
-
 [← 仕様目次へ戻る](../../spec.md)
 
 生成物につき編集禁止。各項目へテストが到達しているかと、項目同士の直接の参照を集めたページである。
@@ -16,6 +14,8 @@
 | [入力の扱い（POL-COUNT-001）](../items/POL-COUNT-001.md) | 未承認のみ | [空文字と絵文字の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md) | なし |
 | [文字数の表示（REQ-COUNT-001）](../items/REQ-COUNT-001.md) | 未承認のみ | [空文字と絵文字の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md) | なし |
 | [文字数の計算（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md) | 未承認のみ | [空文字と絵文字の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md) | なし |
+
+- 未承認のみ　承認済みとして扱えるテストがありません。
 
 ## 直接の参照
 
@@ -42,3 +42,10 @@ flowchart TD
 ```
 
 *読み方　矢印は参照する側から参照先へ向かい、ラベルは関係の種類を表す。*
+
+<details>
+<summary>生成元の仕様リビジョン</summary>
+
+682d656dd1579403dbe910d78c1eae41af2a24ef860a76434d899983e3e376e7
+
+</details>

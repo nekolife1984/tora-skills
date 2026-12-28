@@ -14,8 +14,6 @@ downstream:
 
 # 入力の長さを確認できる
 
-> 生成元の仕様リビジョン: d8084412f78b41edf43ff9be53b9bc6b491d2729fbf3ca3e04d58a1e1dc2395c
-
 > 識別: 送信文字数表示｜ID: REQ-COUNT-001｜状態: 承認前
 >
 > 生成物につき編集禁止。正本は specs/ のYAMLである。
@@ -35,7 +33,7 @@ downstream:
 | 項目 | 内容 |
 |---|---|
 | 種別 | 要件 |
-| ドメイン | COUNT |
+| ドメイン | 文字数 |
 | 状態 | 承認前 |
 | 工程 | レビュー |
 | 発生源 | docs/legacy-count.md |
@@ -53,3 +51,10 @@ downstream:
 ---
 
 → 次の仕様書（仕様）: [送信時の文字数（SPEC-COUNT-001）](SPEC-COUNT-001.md)
+
+<details>
+<summary>生成元の仕様リビジョン</summary>
+
+d8084412f78b41edf43ff9be53b9bc6b491d2729fbf3ca3e04d58a1e1dc2395c
+
+</details>

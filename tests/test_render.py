@@ -17,6 +17,8 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 import zlib
 
+import yaml
+
 from test_workflow import ProjectTest, ROOT, SKILL
 
 sys.path.insert(0, str(SKILL / "scripts"))
@@ -755,6 +757,11 @@ class RenderTest(ProjectTest):
         md, html = [(self.root / ref["path"]).read_text()
                     for ref in result["record"]["detail"]]
         pages = self.run_routes(html, ["_digest", "_changes", "_changes/count"])
+        for content in (md, pages["_digest"]["main"], pages["_changes/count"]["main"]):
+            self.assertIn(result["revision"], content)
+            self.assertNotIn(result["revision"], re.sub(r"<details\b.*?</details>", "", content, flags=re.S))
+        for content in (md, pages["_digest"]["main"]):
+            self.assertIn("提示された内容に承認が記録され、実装へ進みます。", content)
         self.assert_no_empty_tables({"spec.md": md}, pages)
         for route, title in (("_digest", "未決事項"), ("_changes/count", "参照資料"),
                              ("_changes/count", "影響候補")):
@@ -1375,6 +1382,30 @@ class RenderTest(ProjectTest):
             self.assertNotIn(">true<", page, route)
             self.assertNotIn(">false<", page, route)
 
+    def test_revision_details_and_approval_guide(self):
+        unit = self.sample()
+        result = self.run_cli("build")
+        project = self.specs / "markdown/_project"
+        pages = self.run_routes((self.specs / "spec.html").read_text(),
+                                ["", "_project", "_digest", "_changes", "REQ-COUNT-001"])
+        paths = (self.specs / "spec.md", project / "project.md", project / "digest.md",
+                 project / "changes.md", self.specs / "markdown/items/REQ-COUNT-001.md")
+        texts = [path.read_text() for path in paths] + [page["main"] for page in pages.values()]
+        for text in texts:
+            # 概要図のSVGには、画面に表示されない生成元の情報が残る。
+            text = re.sub(r"<desc>.*?</desc>", "", text, flags=re.S)
+            before, footer = text.split("<summary>生成元の仕様リビジョン</summary>")
+            self.assertNotIn(result["project_revision"], before)
+            self.assertIn(result["project_revision"], footer.split("</details>")[0])
+        for digest in ((project / "digest.md").read_text(), pages["_digest"]["main"]):
+            self.assertIn("提示された内容に承認が記録され、実装へ進みます。", digest)
+            self.assertNotIn("依頼IDと提示された", digest)
+            table = digest.split("承認対象と影響範囲")[1].split("承認するとどうなるか")[0]
+            self.assertNotIn("仕様リビジョン", table)
+            self.assertIn(unit["revision"], digest.split("<summary>変更単位の仕様リビジョン</summary>")[1])
+            for label in ("承認済みあり", "接続あり・承認未確認", "未承認のみ", "削除済みのみ", "TEST未接続"):
+                self.assertIn(label + "　", digest)
+
     def test_coverage_without_approval_history_in_markdown_and_html(self):
         self.load_sample()
         self.run_cli("build")
@@ -1383,9 +1414,11 @@ class RenderTest(ProjectTest):
         project = self.specs / "markdown/_project"
         label = "接続あり・承認未確認"
         matrix = (project / "matrix.md").read_text()
-        count = matrix.count(label)
+        count = matrix.count(f"| {label} |")
         self.assertGreater(count, 0)
-        self.assertNotIn("承認済みあり", matrix)
+        self.assertNotIn("| 承認済みあり |", matrix)
+        for text in (matrix, pages["_matrix"]["main"]):
+            self.assertIn("変更対象外のテストがあり、承認は確認できていません。", text)
         self.assertIn(f'data-label="到達区分">{label}', pages["_matrix"]["main"])
         self.assertNotIn('data-label="到達区分">承認済みあり', pages["_matrix"]["main"])
         for digest in ((project / "digest.md").read_text(), pages["_digest"]["main"]):
@@ -1405,9 +1438,30 @@ class RenderTest(ProjectTest):
         project = self.specs / "markdown/_project"
         for changes in ((project / "changes.md").read_text(), pages["_changes"]["main"]):
             self.assertIn("取り下げ", changes)
-        for detail in ((self.specs / "markdown/changes/change-count.md").read_text(), pages["_changes/count"]["main"]):
+        markdown_detail = (self.specs / "markdown/changes/change-count.md").read_text()
+        html_detail = pages["_changes/count"]["main"]
+        for detail in (markdown_detail, html_detail):
             self.assertIn("要件を見直す", detail)
             self.assertIn(shown["request_id"], detail)
+            before_revision, revision = detail.split(
+                "<summary>変更単位の仕様リビジョン</summary>", 1)
+            self.assertIn("変更の種類", before_revision)
+            self.assertIn("新規", before_revision)
+            self.assertNotIn("変更の種類", revision.split("</details>", 1)[0])
+        self.assertIn("## 変更の種類\n\n新規", markdown_detail)
+        self.assertIn("<h3>変更の種類</h3>", html_detail)
+        self.assertIn("## 取り下げ", markdown_detail)
+        self.assertIn("| 取り下げの判断者 | 依頼者 |", markdown_detail)
+        self.assertIn("| 取り下げ理由 | 要件を見直す |", markdown_detail)
+        self.assertRegex(markdown_detail, r"\| 取り下げ日時 \| [^|]+ \|")
+        self.assertLess(markdown_detail.index("## 取り下げ"),
+                        markdown_detail.index("## 変更対象"))
+        self.assertIn("<h3>取り下げ</h3>", html_detail)
+        self.assertIn("取り下げの判断者　依頼者", html_detail)
+        self.assertIn("取り下げ理由　要件を見直す", html_detail)
+        self.assertRegex(html_detail, r"取り下げ日時　[^<]+")
+        self.assertLess(html_detail.index("<h3>取り下げ</h3>"),
+                        html_detail.index("<h3>変更対象</h3>"))
         for digest in ((project / "digest.md").read_text(), pages["_digest"]["main"]):
             self.assertIn("承認待ち 0件", digest)
             self.assertIn("承認済みあり 0件", digest)
@@ -1455,6 +1509,8 @@ class RenderTest(ProjectTest):
                       files["specs/spec.md"])
         pages = self.run_routes(files["specs/spec.html"], ["_matrix"])
         self.assertIn("接続あり", pages["_matrix"]["main"])
+        for text in (files["specs/spec.md"], pages["_matrix"]["main"]):
+            self.assertIn("対象範囲外も含めてテストにつながる項目です。", text)
         self.assertIn("空文字と絵文字の確認（TEST-COUNT-001）",
                       pages["_matrix"]["main"])
 
@@ -1955,6 +2011,10 @@ class RecommendedFixTest(RenderTest):
         self.load_sample()
         md = self.build_sample()
         dec = md("markdown/items/DEC-BOOK-001.md")
+        metadata = yaml.safe_load(dec.split("---\n", 2)[1])
+        self.assertEqual(metadata["generated"], "TORA build")
+        self.assertEqual(metadata["domain"], "BOOK")
+        self.assertIn("| ドメイン | 図書 |", dec)
         self.assertEqual(self.basic_labels_md(dec),
                          ["種別", "ドメイン", "状態"])
         for heading in ("## 背景", "## 決定内容", "## 影響"):
@@ -1982,6 +2042,7 @@ class RecommendedFixTest(RenderTest):
                 .split("</dl>", 1)[0]
             self.assertEqual(re.findall(r"<dt>([^<]+)</dt>", basic),
                              self.basic_labels_md(page), route)
+            self.assertIn("<dt>ドメイン</dt><dd>図書</dd>", basic)
             sections = re.findall(r'data-section="([^"]+)"', main)
             self.assertEqual(
                 sections[:3], ["description", "rationale", "_basic"],
@@ -2021,6 +2082,9 @@ class RecommendedFixTest(RenderTest):
         self.assertIn("未決事項あり", pages[""]["main"])
         self.assertIn("状態: 変更対象外、未決事項あり",
                       pages["REQ-BOOK-001"]["main"])
+        for text in (md("spec.md"), md("markdown/items/REQ-BOOK-001.md"),
+                     pages[""]["main"], pages["REQ-BOOK-001"]["main"]):
+            self.assertEqual(text.count("変更対象外は、現在の変更提案で"), 1)
         self.assertIn('<option value="未決事項あり">未決事項あり</option>',
                       pages[""]["statusOptions"])
         menu = pages["|status=未決事項あり"]["menu"]
