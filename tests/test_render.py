@@ -8,6 +8,7 @@ JSエラー、権限マトリクスの見出し、カレンダー1件の展開�
 import base64
 from hashlib import sha256
 import json
+from pathlib import PureWindowsPath
 import re
 import shutil
 import struct
@@ -155,6 +156,46 @@ class RenderTest(ProjectTest):
                     self.assertIn("制御文字", result["message"])
                     self.assertFalse((self.specs / "spec.html").exists())
                     self.assertFalse((self.specs / ".tora/requests").exists())
+
+    def test_windows_cleanup_paths(self):
+        root = PureWindowsPath("C:/project")
+        current = {
+            "specs/markdown/items/scr-book-001.md",
+            "specs/markdown/_project/assets/selection.svg",
+        }
+        for path in ("specs/markdown/items/SCR-BOOK-001.md",
+                     "specs/markdown/_project/assets/Selection.svg"):
+            self.assertTrue(build_lib._is_current(root / path, root, current))
+        self.assertFalse(build_lib._is_current(root / "specs/markdown/items/old.md", root, current))
+
+    def test_render_windows_asset_keys_use_forward_slashes(self):
+        self.load_sample()
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        image = (self.sources / "assets/screens/selection.svg").read_bytes()
+
+        assets = PureWindowsPath(build_lib.ASSETS)
+        with patch.object(build_lib, "ASSETS", assets):
+            files = build_lib.render(project, "rev", [])
+
+        self.assertIn("specs/markdown/_project/assets/overview.svg", list(files))
+        self.assertIn(f"specs/markdown/_project/assets/{images.asset_name(image)}", list(files))
+
+    def test_rebuild_keeps_current_screen_image(self):
+        self.load_sample()
+        self.run_cli("build")
+        assets = self.specs / "markdown/_project/assets"
+        image = (self.sources / "assets/screens/selection.svg").read_bytes()
+        current = assets / images.asset_name(image)
+        old_image = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+        stale = assets / images.asset_name(old_image)
+        stale.write_bytes(old_image)
+
+        files = self.run_cli("build")["files"]
+        self.assertIn(current.relative_to(self.root).as_posix(), files)
+        self.assertEqual(current.read_bytes(), image)
+        self.assertFalse(stale.exists())
 
     def test_project_overview_and_screen_image(self):
         self.load_sample()

@@ -273,9 +273,9 @@ def render(project, revision, units, scope=None, changes=None):
     check_text(html, "生成物 specs/spec.html")
     if scope is not None:
         return {"specs/spec.md": _single_markdown(markdown), "specs/spec.html": html}
-    files = {**markdown, "specs/spec.html": html, str(ASSETS / "overview.svg"): data["overview"]}
+    files = {**markdown, "specs/spec.html": html, (ASSETS / "overview.svg").as_posix(): data["overview"]}
     for image in data["images"].values():
-        files[str(ASSETS / asset_name(image))] = image
+        files[(ASSETS / asset_name(image)).as_posix()] = image
     return files
 
 
@@ -283,8 +283,13 @@ def file_bytes(content):
     return content if isinstance(content, bytes) else content.encode()
 
 
+def _is_current(path, root, current):
+    return path.relative_to(root).as_posix().casefold() in current
+
+
 def build(project, revision, units):
     files = render(project, revision, units)
+    current = {path.casefold() for path in files}
     directory = project.root / DIRECTORY
     for path in files:
         output = project.root
@@ -297,7 +302,7 @@ def build(project, revision, units):
         if path.is_symlink() or path.parent.is_symlink() \
                 or path.parent.name not in ("items", "_project", "changes"):
             continue
-        if str(path.relative_to(project.root)) not in files:
+        if not _is_current(path, project.root, current):
             lines = path.read_text(encoding="utf-8").splitlines()[:30]
             if (lines and lines[0].strip() == HEADER) or \
                     "generated: TORA build" in lines:
@@ -305,7 +310,7 @@ def build(project, revision, units):
     # 画面イメージは生成時のハッシュと一致するファイルだけを掃除する。
     for path in (project.root / ASSETS).glob("*"):
         if (not path.is_symlink() and path.is_file() and re.fullmatch(r"[0-9a-f]{64}\.(?:png|svg)", path.name)
-                and str(path.relative_to(project.root)) not in files
+                and not _is_current(path, project.root, current)
                 and path.name == asset_name(path.read_bytes())):
             stale.append(path)
     for path, content in files.items():

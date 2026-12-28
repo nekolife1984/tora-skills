@@ -1161,8 +1161,9 @@ class WorkflowTest(ProjectTest):
         hand = self.specs / "markdown/items/hand.md"
         hand.write_text("# 手書き\n")
         self.run_cli("build")
+        self.assertEqual((self.specs / f"markdown/items/{REQ}.md").read_text(), item)
         self.assertFalse(stale.exists())
-        self.assertTrue(hand.exists())
+        self.assertEqual(hand.read_text(), "# 手書き\n")
 
     def test_build_rejects_symlinked_output(self):
         self.sample()
