@@ -26,6 +26,7 @@ sys.path.insert(0, str(SKILL / "scripts"))
 from tora_lib import build as build_lib
 from tora_lib import approval, images, legacy, overview, render_html, render_md
 from tora_lib.project import Project
+from tora_lib.revision import generated_state
 
 
 ONE_PIXEL_PNG = base64.b64decode(
@@ -185,17 +186,25 @@ class RenderTest(ProjectTest):
     def test_rebuild_keeps_current_screen_image(self):
         self.load_sample()
         self.run_cli("build")
+        project = Project(self.root)
+        project.configure()
+        project.load()
         assets = self.specs / "markdown/_project/assets"
         image = (self.sources / "assets/screens/selection.svg").read_bytes()
         current = assets / images.asset_name(image)
         old_image = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
         stale = assets / images.asset_name(old_image)
         stale.write_bytes(old_image)
+        self.assertEqual(generated_state(project, []), "stale")
 
         files = self.run_cli("build")["files"]
         self.assertIn(current.relative_to(self.root).as_posix(), files)
         self.assertEqual(current.read_bytes(), image)
         self.assertFalse(stale.exists())
+        self.assertEqual(generated_state(project, []), "current")
+        record = json.loads((self.specs / ".tora/build.json").read_text())
+        self.assertEqual(set(record["files"]), set(files))
+        self.assertNotIn(stale.relative_to(self.root).as_posix(), record["files"])
 
     def test_project_overview_and_screen_image(self):
         self.load_sample()
@@ -433,6 +442,19 @@ class RenderTest(ProjectTest):
                 self.assertEqual(output.read_bytes(), before)
         path.write_bytes(original)
         self.run_cli("build")
+
+    def test_svg_namespaced_attributes(self):
+        def svg(attribute):
+            return (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+                    f'viewBox="0 0 1 1"><text id="t" {attribute}>a b</text><use xlink:href="#t"/></svg>').encode()
+
+        for value in ("preserve", "default"):
+            self.assertIsNone(images.svg_error(svg(f'xml:space="{value}"')))
+        for attribute in ('xml:space="Preserve"', 'xml:space="other"', 'xml:lang="ja"', 'xml:base="."',
+                          'xlink:title="title"'):
+            with self.subTest(attribute=attribute):
+                self.assertIn(attribute.split("=")[0], images.svg_error(svg(attribute)))
+        self.assertIn("外部参照", images.svg_error(svg("").replace(b'#t', b'https://example.org/#t')))
 
     def test_svg_safety_validation(self):
         safe = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'

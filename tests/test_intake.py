@@ -53,6 +53,9 @@ class IntakeTest(ProjectTest):
             result = self.run_cli(*args)
             self.assertEqual(result["phase"], "レビュー")
             self.assertEqual(result["warnings"], [])
+            if cmd == "validate":
+                self.assertNotIn("intake", result["changes"][0])
+                continue
             self.assertIn("references/intake.md", result["references"])
             if cmd == "next":
                 self.assertNotIn("intake", result)
@@ -80,6 +83,31 @@ class IntakeTest(ProjectTest):
         result = self.run_cli("import", expected=2)
         self.assertIn("変更IDを指定してください", result["message"])
         self.assertIn("変更IDを指定してください", self.run_cli("import", human=True, expected=2))
+
+    def test_generated_state_tracks_full_maps_and_actual_sources(self):
+        self.data["entries"].append(
+            {"id": "other", "locator": "付録", "status": "out_of_scope", "reason": "別の領域"})
+        self.write(self.map, self.data)
+        self.record("--present")
+        self.record("--confirm")
+
+        def state():
+            return self.run_cli("next")["changes"][0]["generated_state"]
+
+        self.run_cli("build")
+        self.assertEqual(state(), "current")
+        self.data["entries"].reverse()
+        self.write(self.map, self.data)
+        self.assertEqual(state(), "stale")
+        self.run_cli("build")
+        self.assertEqual(state(), "current")
+        self.data["entries"][0]["reason"] = "対象外の付録"
+        self.write(self.map, self.data)
+        self.assertEqual(state(), "stale")
+        self.run_cli("build")
+        self.assertEqual(state(), "current")
+        self.source.write_text("原典を変更")
+        self.assertEqual(state(), "stale")
 
     def test_change_and_map_paths(self):
         for maps in (None, [], [MAP, MAP], ["../count.source-map.yaml"], ["specs/intake/../count.source-map.yaml"],
@@ -834,8 +862,10 @@ class IntakeTest(ProjectTest):
             self.assertTrue((self.specs / name).is_file())
         self.assertTrue((self.specs / ".tora").is_dir())
         self.assertEqual(source_digest(self.root, path), fingerprint)
+        self.assertEqual(self.run_cli("next")["changes"][0]["generated_state"], "current")
         shown = self.request()["record"]
         self.assertEqual(source_digest(self.root, path), fingerprint)
+        self.assertEqual(self.run_cli("next")["changes"][0]["generated_state"], "current")
         self.assertEqual(self.run_cli("status")["phase"], "承認")
         self.approve(shown)
         self.assertEqual(source_digest(self.root, path), fingerprint)

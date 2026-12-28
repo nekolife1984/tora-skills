@@ -338,6 +338,7 @@ def check_progress(project, change, summary, targets, scope):
     elif "path" in source:
         try:
             current = source_digest(project.root, source["path"], project.config["intake_exclude"])
+            project.source_digests[source["path"]] = current
             summary["source_digest"] = current
             if current != source["digest"]:
                 stops.append(f"原典 {source['path']} の digest が一致しません。差分と対応する項目を再確認し、"

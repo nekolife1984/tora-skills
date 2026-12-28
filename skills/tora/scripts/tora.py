@@ -11,9 +11,9 @@ import yaml
 
 from tora_lib.actions import action, intake_records, semantic_material
 from tora_lib.approval import save_snapshot
-from tora_lib.build import build
+from tora_lib.build import build, check_build_record_path
 from tora_lib.definitions import enabled_packs
-from tora_lib.project import CLI_VERSION, Project
+from tora_lib.project import CLI_VERSION, CONFIG, Project
 from tora_lib.revision import specification
 from tora_lib.workflow import (POLICY_CHECK, WITHDRAWAL_GUIDANCE, completion_problem, load_changes,
                                make_completion, workflow)
@@ -23,7 +23,7 @@ from tora_lib.records import COMPLETION_GUIDANCE, append_record, recorded_at, va
 RECORD_COMMANDS = ("import", "complete", "withdraw", "request", "approve", "check", "record-test", "semantic")
 COMMANDS = {
     "init": "specs/tora.yaml に版と有効パックを記録し、プロジェクトの目的を設定できます。specs/yaml にスキーマ、雛形、空の登録簿を配置します。既定は核のみです。",
-    "pack": "pack list で一覧を表示し、pack enable <名前> で依存先も含めて追加します。パックは追加のみで外せません。追加後は validate で再検証してください。",
+    "pack": "pack list は初期化前でも一覧を表示します。init 後に pack enable <名前> で依存先も含めて追加します。パックは追加のみで外せません。追加後は validate で再検証してください。",
     "import": "import <変更ID> で原典対応表とREQ候補を表示します。変更IDが必要です。\n"
               "取り込みはパックではなく常時有効です。kind: import の source_maps に specs/intake/*.source-map.yaml を指定します。\n"
               "import <変更ID> --present --actor <提示者> --evidence <根拠> で全対応表の候補提示を記録します。\n"
@@ -43,7 +43,7 @@ COMMANDS = {
     "semantic": "受入条件と証拠を表示し、実装者と別の判定者の結果を semantic に追記します。",
     "status": "現在地として、変更単位ごとの工程、レビュー方針、受入条件、仕様リビジョン、実装の版など全体像を表示します。",
     "next": "次にやることとして、変更単位ごとの工程、停止理由、戻り先、次の行動、人の判断、参照文書を表示します。",
-    "validate": "構造、参照、承認記録を検証します。判断事項は警告です。工程の停止理由は検証結果と別に表示します。",
+    "validate": "構造、参照、承認記録の合否を表示します。全体像は status、次の行動は next で確認します。判断事項は警告です。工程の停止理由は検証結果と別に表示します。",
     "complete": "正本、実装、記録を再検証し、完了条件がそろった変更にだけ完了記録を追記します。",
     "build": "検証に通った正本から生成目次 specs/spec.md、項目別Markdown specs/markdown/ 以下、閲覧HTML specs/spec.html を生成します。files は生成先です。",
     "impact": "IDから上流と下流をたどります。直接は1辺、間接は2辺以上です。path は起点からの最短経路です。",
@@ -52,17 +52,20 @@ COMMANDS = {
 }
 OUTPUT = """--json で output_version、command、ok を含むJSONを出力します。
 終了コードは成功が0、検証エラー・工程の停止が1、引数・版・入出力のエラーが2です。"""
-PACKS = """core（核）は常に有効です。画面があれば screen、データベースや外部連携があれば data、設計の記録が要れば design、ジョブや運用があれば operations を提案し、合意してから有効化します。
+PACKS = """初期化後は core（核）が常に有効です。画面があれば screen、データベースや外部連携があれば data、設計の記録が要れば design、ジョブや運用があれば operations を提案し、合意してから有効化します。
 どれもなければ核のみで足り、必要になった時点で後から追加できます。screen は data を、data は operations を追加します。
 design と operations は単独で追加できます。任意の参照からの自動追加はありません。
 packs は有効なパック名の一覧です。"""
 VALIDATION = f"""errors は構造・参照・パック・承認記録のエラー、warnings は判断事項です。
+error_count はエラー件数、warning_count は警告件数です。
+changes には変更単位ごとの id、phase（工程）、stop_reasons（停止理由）を示します。
 用語集の deprecated_synonyms と specs/tora.yaml の forbidden_terms に該当する本文の表現は警告です。
 参照先が無ければ reference、未有効の項目・登録簿の作成や参照は pack です。
 検証エラーがある間は request と approve が停止します。
 SCR の screen_image は原則必須です。省略する場合は理由を screen_image_reason に書きます。両方、またはどちらもない場合はエラーです。
 SCR の screen_image は specs/yaml/assets/ からの相対パスです（例 screens/selection.svg、PNGも可）。
 画像は8 MiB以下です。PNGは縦横各8192px以下、合計1600万画素以下、SVGはviewBoxかwidth・heightの縦横各8192以下です。欠落、不正なパス、シンボリックリンク、形式の不備はエラーです。
+通常のSVG属性、xlink:href（#id 参照のみ）、xml:space（preserve または default）が使えます。他の名前空間付き属性は使えません。
 SVGのルート要素には xmlns="http://www.w3.org/2000/svg" が必要です。SVGではscript、foreignObject、image、a、animate、イベント属性、外部参照、DOCTYPE、ENTITY、コメント、処理命令は使えません。参照は同一文書内の #id だけです。
 PNGで使えるチャンクは IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB です。
 Exifやテキストなどの許可されていないチャンクを除去したPNGを再登録してください。
@@ -70,7 +73,8 @@ Exifやテキストなどの許可されていないチャンクを除去したP
 旧形式の記録は現行形式で書き直してください。
 {COMPLETION_GUIDANCE}。"""
 IMAGE_IMPACT = "画面が下流の影響候補にある場合は、画像だけの差し替えでも現在の impact_basis で影響を判断し直します。"
-STATE = f"""status は現在地の全体像です。changes の各要素に phase（工程）、return_to（戻り先）、next_actions（次の行動）、
+STATE = f"""status は現在地の全体像です。次の行動は next、検証の合否は validate で確認します。
+changes の各要素に phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）を示します。
 review_policy は利用者範囲に応じたレビュー方針です。人向け表示では作成・実装の確認点と中止する場合の案内を次の行動と分けて示します。
 JSON の next_actions には両方の案内を含めます。
@@ -102,9 +106,11 @@ previous_findings は必須指摘だけです。削除項目の削除前の内�
 前回レビューした版の保存済み正本がない場合や、設定・提案が変わった場合は full に戻し、reason に理由を示します。
 対象範囲が大きく変わったかどうかは機械では判定しません。大きく変わったと判断したら全体レビューに戻します。
 警告（judgment）は mechanical_check の合否に入れず、warning_count に件数を示します。
-レビュー依頼前に build し、生成物が現在の正本と一致することを確認します。
+変更がない場合や全件が完了・取り下げ済みの場合も、全体の generated_state に生成物の状態、generated_outputs に案内を示します。
+review_prep にも同じ情報を示します。current（一致）、stale（要再生成）、missing（未生成）のうち、一致以外ならレビュー依頼前に build します。
 viewpoints はレビュアーに渡す判断観点です。観点ごとに担当を分けません。"""
-NEXT_STATE = f"""next は次にやること専用です。phase（工程）、return_to（戻り先）、next_actions（次の行動）、
+NEXT_STATE = f"""next は次にやること専用です。全体像は status、検証の合否は validate で確認します。
+phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）と、
 操作できる場合の can_request、can_approve、can_implement、can_withdraw と、確認待ちで止まっている場合の confirmation_block を示します。
 検証工程の変更単位には収束チェック converge（ready、blockers、exceptions）も示します。complete の前に ready を確認してください。
@@ -115,6 +121,8 @@ review_policy の確認点と中止する場合の案内は、人向け表示で
 JSON の next_actions には両方の案内を含めます。
 references はスキルルート（SKILL.md のあるディレクトリ）からの相対パスです。
 レビュー工程では next_actions に review_prep の下ごしらえ案内（機械チェックの合否、全体／差分レビューの別、読む項目の件数と status 参照、判断観点）を含めます。項目の一覧は status の review_prep で確認します。
+変更がない場合や全件が完了・取り下げ済みの場合も、全体の generated_state に生成物の状態、generated_outputs に案内を示します。
+review_prep がある変更単位にも generated_state を示します。current（一致）なら生成済み、stale（要再生成）や missing（未生成）なら再レビューの前にも build が必要です。
 工程が止まっていても検証に通れば成功します。
 {IMAGE_IMPACT}
 確認待ちの blocks は聞き取り、作成、レビュー、承認、実装、検証、完了のいずれかです。"""
@@ -157,7 +165,7 @@ review_policy は personal（個人）、limited（限定）、public（公開�
 3.1.0 時点の旧定義を使っている場合は、ルートで init を再実行し、3.2.0 から用語集に追加された任意欄 deprecated_synonyms に対応する定義の版、スキーマ、雛形を更新して validate で確認します。
 承認記録は残ります。用語集を含む進行中の変更は任意欄が空でも仕様リビジョンが変わり、承認は失効します。再レビュー後に request で再提示し、人の承認を得てください。
 specs/tora.yaml の review_limit は連続レビューの上限（既定 2、詳細は help status）、intake_exclude は原典の除外パス（詳細は help import）、forbidden_terms は項目種別ごとの禁止語です。後二者は既定で指定なしです。これらの運用設定は仕様リビジョンに含めません。""",
-    "pack": PACKS + "\navailable は各パックの説明、構成（項目・登録簿の日本語名を含む）と依存先を示します。",
+    "pack": PACKS + "\npack list の initialized は初期化済みなら true です。未初期化なら packs は空です。\navailable は各パックの説明、構成（項目・登録簿の日本語名を含む）と依存先を示します。",
     "validate": VALIDATION,
     "status": STATE + "\n" + REVIEW + "\n" + REVIEW_LIMIT,
     "next": NEXT_STATE + "\n" + REVIEW_LIMIT,
@@ -166,6 +174,7 @@ specs/tora.yaml の review_limit は連続レビューの上限（既定 2、詳
 判断事項 judgments（各 digest と解決 resolved）、停止理由 stop_reasons と警告 warnings を示します。"""
               + "\n" + INTAKE_EXCLUDE,
     "build": """project_revision は正本全体の版です。全体と各変更の revision の正本を保存します。
+生成物の照合に使う版とファイルごとの SHA-256 を specs/.tora/build.json に保存します。
 base_revision は保存した版、新規は empty です。完了後も承認時の受入条件の proposal を表示します。
 取り下げた変更の受入条件は、最新の提示の digest.json に保存した proposal を表示します。
 生成目次は specs/spec.md、項目は specs/markdown/items/、プロジェクト共通（概要、確認ダイジェスト、
@@ -363,6 +372,21 @@ def completion_record(args, change, unit, result):
     return record
 
 
+def build_outputs(project, result, source_warnings):
+    try:
+        if result["command"] == "build":
+            save_snapshot(project)
+            for unit in result["changes"]:
+                if unit["revision"] and unit["phase"] not in ("完了", "取り下げ"):
+                    save_snapshot(project, project.changes[unit["id"]])
+        result["files"] = build(project, result["project_revision"], result["changes"])
+    except (OSError, ValueError, TypeError, yaml.YAMLError):
+        # 描画用の生成後の状態を、実際の生成物に基づく工程・案内に戻す。
+        project.warnings[:] = source_warnings
+        result.update(workflow(project))
+        raise
+
+
 def write_records(project, args, result, base, source_warnings):
     if args.id not in project.changes:
         raise ValueError(f"変更ID {args.id} が見つかりません。")
@@ -402,7 +426,7 @@ def write_records(project, args, result, base, source_warnings):
     change["records"].extend(records)
     # 追記後に消えた操作許可や証拠を残さないよう、出力を新しい工程判定から組み直す。
     project.warnings[:] = source_warnings
-    state = workflow(project)
+    state = workflow(project, building=args.command == "request")
     if args.command in ("import", "semantic"):
         unit = next(row for row in state["changes"] if row["id"] == args.id)
         if args.command == "import":
@@ -422,7 +446,7 @@ def write_records(project, args, result, base, source_warnings):
     if args.command == "request":
         # 提示時のファイルは保存済み。通常の生成物には追記後の工程を反映する。
         try:
-            result["files"] = build(project, result["project_revision"], state["changes"])
+            build_outputs(project, result, source_warnings)
         except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
             raise ValueError(f"依頼ID {record['request_id']} の提示記録は追記済みです。"
                              f"生成物の更新に失敗しました。{error} 原因を解消して build を実行してください。") from error
@@ -433,7 +457,12 @@ def pack_command(project, args, result):
     if args.operation == "disable":
         raise ValueError("パックは追加のみで外せません。")
     if args.operation == "list" and not args.name:
-        project.configure()
+        result["initialized"] = (project.root / CONFIG).exists()
+        if result["initialized"]:
+            project.configure()
+        else:
+            project.enabled = []
+            result["message"] = "未初期化です。プロジェクトのルートで init を実行した後に pack enable <名前> で有効化できます。"
     elif args.operation == "enable" and args.name:
         project.configure(enable=[args.name])
         result["message"] = "パックを有効化しました。validate で再検証してください。"
@@ -455,6 +484,8 @@ def execute(args, result):
     result["versions"] = project.versions
     if args.command == "pack":
         return pack_command(project, args, result)
+    if args.command in ("build", "request"):
+        check_build_record_path(project.root)
     packs = getattr(args, "packs", None)
     project.configure(init=args.command == "init", review_policy=getattr(args, "review_policy", None),
                       purpose=getattr(args, "purpose", None), title=getattr(args, "title", None),
@@ -470,7 +501,7 @@ def execute(args, result):
         completed_at = recorded_at({"type": "completion", "at": args.at})
         state = workflow(project, completion_id=args.id, completed_at=completed_at)
     else:
-        state = workflow(project)
+        state = workflow(project, building=args.command == "build")
     base = result.copy()
     result.update(errors=project.errors, warnings=project.warnings, **state)
     if project.errors:
@@ -482,11 +513,7 @@ def execute(args, result):
         base["project_revision"] = result["project_revision"]
         return write_records(project, args, result, base, source_warnings)
     if args.command == "build":
-        save_snapshot(project)
-        for unit in result["changes"]:
-            if unit["revision"] and unit["phase"] not in ("完了", "取り下げ"):
-                save_snapshot(project, project.changes[unit["id"]])
-        result["files"] = build(project, result["project_revision"], result["changes"])
+        build_outputs(project, result, source_warnings)
     elif args.command in ("impact", "context"):
         result.update(related(project, args.id, args.command == "context"))
     elif args.command == "init":
@@ -572,14 +599,23 @@ NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisi
              "route")
 
 
-def slim_next(result):
-    """next は次にやること専用に絞る。全体像とハッシュは status に寄せる。"""
+def slim_state(result):
+    """next は次の行動、validate は合否と工程の停止理由に絞る。"""
+    keys = NEXT_KEYS if result["command"] == "next" else ("phase", "stop_reasons")
     slim = {key: result[key] for key in
-            ("output_version", "command", "ok", "packs", "errors", "warnings", "message")
+            ("output_version", "command", "ok", "errors", "warnings", "message")
             if key in result}
-    slim.update({key: result[key] for key in NEXT_KEYS if key in result})
-    slim["changes"] = [{key: unit[key] for key in ("id", *NEXT_KEYS) if key in unit}
-                       for unit in result.get("changes", [])]
+    if result["command"] == "validate":
+        slim.update(error_count=len(result["errors"]), warning_count=len(result["warnings"]))
+    else:
+        slim.update({key: result[key] for key in ("packs", "generated_state", "generated_outputs") if key in result})
+    slim.update({key: result[key] for key in keys if key in result})
+    slim["changes"] = []
+    for unit in result["changes"]:
+        change = {key: unit[key] for key in ("id", *keys) if key in unit}
+        if result["command"] == "next" and "review_prep" in unit:
+            change["generated_state"] = unit["review_prep"]["generated_state"]
+        slim["changes"].append(change)
     return slim
 
 
@@ -587,12 +623,17 @@ def human(result):
     if "help" in result:
         print(result["help"], end="")
         return
+    if result["command"] == "validate":
+        print("検証合格" if result["ok"] else "検証不合格",
+              f"エラー{result['error_count']}件", f"警告{result['warning_count']}件")
     if "message" in result:
         print(result["message"])
     if "available" in result:
         available = result["available"]
         for name, pack in available.items():
             status = "有効" if name in result["packs"] else "未有効"
+            if not result.get("initialized", True):
+                status = "未初期化（init後は常に有効）" if name == "core" else "未初期化"
             dependencies = "、".join(pack["depends_on"]) or "なし"
             print(f"{name}　{pack['label']}　{status}　依存先 {dependencies}")
             print(f"　{pack['description']}")
@@ -608,11 +649,17 @@ def human(result):
             print(f"{label}　{issue['target']}　{issue['message']}")
     if result.get("project_revision"):
         print("正本全体の仕様リビジョン", result["project_revision"])
+    if result["command"] in ("status", "next") and "generated_state" in result:
+        print("生成物", result["generated_state"], result["generated_outputs"])
     record = result.get("record", {})
     for unit in result.get("changes") or [result]:
         if not unit.get("phase"):
             continue
         print(f"工程　{unit.get('id', '')}　{unit['phase']}")
+        if result["command"] == "validate":
+            for reason in unit["stop_reasons"]:
+                print("停止理由", reason)
+            continue
         if route := unit.get("route"):
             label = "軽量" if route["mode"] == "light" else "通常"
             detail = f"（選んだ人: {route['actor']}、理由: {route['reason']}）" if "actor" in route else ""
@@ -758,8 +805,8 @@ def main(argv):
         code = 2
     result.pop("action_failed", None)
     result["ok"] = code == 0
-    if result["command"] == "next" and "help" not in result:
-        result = slim_next(result)
+    if result["command"] in ("next", "validate") and "help" not in result:
+        result = slim_state(result)
     if output_json:
         print(json.dumps(result, ensure_ascii=False))
     else:

@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 
 
+BUILD_RECORD = Path("specs/.tora/build.json")
+
+
 def digest(data):
     # マッピングの順序とYAMLのコメントを除き、配列の順序を保つ。
     canonical = json.dumps(data, sort_keys=True, ensure_ascii=False,
@@ -114,3 +117,74 @@ def implementation_version(files):
 
 def implementation(root, files):
     return implementation_version(implementation_files(root, files))
+
+
+def rendering_unit(unit):
+    """鮮度判定の結果だけを除き、描画に使う変更単位の状態を保つ。"""
+    prep = unit.get("review_prep")
+    if not prep or "generated_outputs" not in prep:
+        return unit
+    message = prep["generated_outputs"]
+    actions = [action.replace(message, "") if action.startswith("レビュー依頼の下ごしらえ: ") else action
+               for action in unit["next_actions"] if action != message]
+    return {**unit, "next_actions": actions,
+            "review_prep": {key: value for key, value in prep.items()
+                            if key not in ("generated_state", "generated_outputs")}}
+
+
+def build_inputs(project, revision, units):
+    # intake は候補の版を計算するためにこのモジュールを読み込む。
+    from .intake import source_digest
+
+    # 描画に使った版を記録し、同じ原典を再走査しない。
+    sources = project.source_digests.copy()
+    for data in project.source_maps.values():
+        name = data["source"].get("path")
+        if name is None or name in sources:
+            continue
+        try:
+            sources[name] = source_digest(project.root, name, project.config["intake_exclude"])
+        except (OSError, ValueError, RuntimeError):
+            # 完了・取り下げ済みの変更では原典がなくても生成できる。
+            sources[name] = None
+    rendering = {"units": [rendering_unit(unit) for unit in units],
+                 "questions": project.change_questions, "warnings": project.warnings, "errors": project.errors}
+    return {"revision": revision, "changes": digest(project.changes), "rendering": digest(rendering),
+            "config": digest(project.config), "source_maps": digest(project.source_maps),
+            "source_digests": sources, **project.versions}
+
+
+def generated_state(project, units):
+    """生成物の照合は変更単位によらず、正本全体について一度だけ行う。"""
+    from .build import extra_outputs
+
+    path = project.root / BUILD_RECORD
+    try:
+        if path.is_symlink() or path.parent.is_symlink():
+            return "stale"
+        if not path.exists():
+            return "missing"
+        if project.errors or not path.is_file():
+            return "stale"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(record, dict) or record.pop("checksum", None) != digest(record):
+            return "stale"
+        files = record.pop("files", None)
+        if not isinstance(files, dict) or not files or record != build_inputs(project, specification(project), units):
+            return "stale"
+        for name, expected in files.items():
+            relative = Path(name)
+            if relative.is_absolute() or ".." in relative.parts or relative.parts[:1] != ("specs",):
+                return "stale"
+            output = project.root
+            for part in relative.parts:
+                output = output / part
+                if output.is_symlink():
+                    return "stale"
+            if not output.is_file() or hashlib.sha256(output.read_bytes()).hexdigest() != expected:
+                return "stale"
+        if any(extra_outputs(project.root, files)):
+            return "stale"
+    except (OSError, ValueError, TypeError, RecursionError):
+        return "stale"
+    return "current"

@@ -1,12 +1,11 @@
 """工程判定と保存済みの仕様から、閲覧用の状態とテスト到達を求める。"""
 
 from collections import defaultdict
-from datetime import date
 
 from .approval import ARCHIVE, load_snapshot, presented_delta
 from .project import references
 from .records import recorded_at
-from .workflow import frozen_completion, latest, pending
+from .workflow import frozen_completion, latest
 
 
 COVERAGE_LABELS = ("承認済みあり", "接続あり・承認未確認", "未承認のみ", "削除済みのみ", "TEST未接続")
@@ -54,15 +53,9 @@ def history(project, units):
         changed = {key for key in previous["content"] if not matches(project, previous, key)}
         if approval and not completed and not withdrawn:
             changed.update(project.scope(change) - previous["content"].keys())
-        questions, topics, waived = pending(records, unit["revision"], date.today())
-        if completed or withdrawn:
-            questions = []
-        else:
-            questions.extend(topic for topic in topics if not waived.get(topic))
-            for summary in unit["intake"]:
-                questions.extend(j["topic"] for j in summary["judgments"] if not j["resolved"])
+        questions = project.change_questions.get(unit["id"], [])
         reports.append(dict(unit=unit, change=change, records=records, targets=keys, state=state,
-                            previous=previous, changed=changed, questions=list(dict.fromkeys(questions)), shown=shown,
+                            previous=previous, changed=changed, questions=questions, shown=shown,
                             approval=approval))
     # 後続の承認済み・完了の版と一致する内容は、その承認で確定している。
     # 一致しない編集（完了後の未承認編集など）は警告として残す。

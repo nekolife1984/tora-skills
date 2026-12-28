@@ -88,6 +88,24 @@ class PackTest(ProjectTest):
         self.assertIn("画面サンプルの提案", (SKILL / "references/screen.md").read_text())
         self.assertNotIn("画面サンプルの提案", (SKILL / "references/core.md").read_text())
 
+    def test_pack_list_before_init(self):
+        result = self.run_cli("pack", "list")
+        self.assertFalse(result["initialized"])
+        self.assertEqual(result["packs"], [])
+        self.assertIn("init", result["message"])
+        human = self.run_cli("pack", "list", human=True)
+        self.assertIn("core　核　未初期化（init後は常に有効）", human)
+        self.assertIn("常に有効", result["available"]["core"]["description"])
+        self.assertIn("pack enable", human)
+        self.assertNotIn("　有効　", human)
+        self.assertNotIn("未有効", human)
+        self.assertFalse(self.specs.exists())
+        self.assertIn("init", self.run_cli("pack", "enable", "screen", expected=2)["message"])
+        self.run_cli("init")
+        initialized = self.run_cli("pack", "list")
+        self.assertTrue(initialized["initialized"])
+        self.assertEqual(initialized["available"], result["available"])
+
     def test_pack_list_descriptions(self):
         self.run_cli("init")
         available = self.run_cli("pack", "list")["available"]
@@ -273,7 +291,7 @@ class PackTest(ProjectTest):
         self.assertNotIn("uses_metrics", template.read_text())
         self.copy_sample("REQ-BOOK-001", "POL-BOOK-001", "glossary", "params", "NFR-BOOK-001", "metrics")
         result = self.run_cli("validate", expected=1)
-        self.assertEqual(result["packs"], ["core", "design"])
+        self.assertEqual(self.run_cli("status", expected=1)["packs"], ["core", "design"])
         error = next(e for e in result["errors"] if e["target"] == "NFR-BOOK-001")
         self.assertEqual(error["category"], "pack")
         self.assertIn("pack enable operations", error["message"])

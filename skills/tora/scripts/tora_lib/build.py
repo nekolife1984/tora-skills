@@ -5,14 +5,18 @@
 対象・上流だけを単一のMarkdownとHTMLにまとめる。
 """
 
+from hashlib import sha256
 from html import unescape
+import json
 from pathlib import Path, PurePosixPath
 import re
+from tempfile import NamedTemporaryFile
 from urllib.parse import unquote
 
 from . import legacy, render_html, render_md
 from .images import asset_name
 from .project import check_text
+from .revision import BUILD_RECORD, build_inputs, digest
 
 
 DIRECTORY = Path("specs/markdown")
@@ -287,36 +291,63 @@ def _is_current(path, root, current):
     return path.relative_to(root).as_posix().casefold() in current
 
 
+def check_build_record_path(root):
+    path = root / BUILD_RECORD
+    if path.parent.is_symlink() or path.is_symlink():
+        raise ValueError(f"生成先にシンボリックリンクがあります（{BUILD_RECORD}）。")
+
+
+def _save_build_record(project, revision, units, files):
+    check_build_record_path(project.root)
+    path = project.root / BUILD_RECORD
+    record = build_inputs(project, revision, units)
+    record["files"] = {name: sha256(file_bytes(content)).hexdigest() for name, content in files.items()}
+    record["checksum"] = digest(record)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    try:
+        with temporary:
+            json.dump(record, temporary, ensure_ascii=False, sort_keys=True, indent=2)
+        Path(temporary.name).replace(path)
+    finally:
+        Path(temporary.name).unlink(missing_ok=True)
+
+
+def extra_outputs(root, files):
+    """build が掃除する追加ファイルを生成物の照合でも検出する。"""
+    current = {path.casefold() for path in files}
+    directory = root / DIRECTORY
+    for path in directory.glob("*/*.md"):
+        if path.is_symlink() or path.parent.is_symlink() or not path.is_file() \
+                or path.parent.name not in ("items", "_project", "changes"):
+            continue
+        if not _is_current(path, root, current):
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[:30]
+            if (lines and lines[0].strip() == HEADER) or \
+                    "generated: TORA build" in lines:
+                yield path
+    # 画面イメージは生成時のハッシュと一致するファイルだけを掃除する。
+    for path in (root / ASSETS).glob("*"):
+        if (not path.is_symlink() and path.is_file() and re.fullmatch(r"[0-9a-f]{64}\.(?:png|svg)", path.name)
+                and not _is_current(path, root, current)
+                and path.name == asset_name(path.read_bytes())):
+            yield path
+
+
 def build(project, revision, units):
     files = render(project, revision, units)
-    current = {path.casefold() for path in files}
-    directory = project.root / DIRECTORY
     for path in files:
         output = project.root
         for part in Path(path).parts:
             output = output / part
             if output.is_symlink():
                 raise ValueError(f"生成先にシンボリックリンクがあります（{path}）。")
-    stale = []
-    for path in directory.glob("*/*.md"):
-        if path.is_symlink() or path.parent.is_symlink() \
-                or path.parent.name not in ("items", "_project", "changes"):
-            continue
-        if not _is_current(path, project.root, current):
-            lines = path.read_text(encoding="utf-8").splitlines()[:30]
-            if (lines and lines[0].strip() == HEADER) or \
-                    "generated: TORA build" in lines:
-                stale.append(path)
-    # 画面イメージは生成時のハッシュと一致するファイルだけを掃除する。
-    for path in (project.root / ASSETS).glob("*"):
-        if (not path.is_symlink() and path.is_file() and re.fullmatch(r"[0-9a-f]{64}\.(?:png|svg)", path.name)
-                and not _is_current(path, project.root, current)
-                and path.name == asset_name(path.read_bytes())):
-            stale.append(path)
+    stale = list(extra_outputs(project.root, files))
     for path, content in files.items():
         output = project.root / path
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(file_bytes(content))
     for path in stale:
         path.unlink()
+    _save_build_record(project, revision, units, files)
     return list(files)

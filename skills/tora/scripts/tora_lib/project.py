@@ -239,8 +239,10 @@ class Project:
         self.registries = {}
         self.edges = []
         self.changes = {}
+        self.change_questions = {}
         self.change_paths = {}
         self.source_maps = {}
+        self.source_digests = {}
         self.intake_issues = {}
 
     def fields(self, kind):

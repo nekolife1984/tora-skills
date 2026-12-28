@@ -12,7 +12,7 @@ from .intake import load_maps, summarize
 from .project import CHANGES, read_yaml
 from .testing import latest_test_results, plan_problem, test_requirements
 from .records import CHANGE, PHASES, recorded_at, validate_change, validate_record
-from .revision import digest, implementation_files, implementation_version, snapshot, specification
+from .revision import digest, generated_state, implementation_files, implementation_version, snapshot, specification
 
 
 def interview_action(proposal):
@@ -188,7 +188,6 @@ def review_prep(project, change, records, unit):
         "settings_changed": [], "previous_findings": [],
         "previous_findings_scope": "previous_findings は前回レビューの必須指摘だけです。推奨指摘は含みません。",
         "viewpoints": list(REVIEW_VIEWPOINTS),
-        "generated_outputs": "レビュー依頼前に build し、生成物が現在の正本と一致することを確認してください。",
         "warnings_note": "警告（judgment）は機械チェックの合否には入れません。読む範囲の警告はレビュアーが判断してください。",
         "scope_change_note": "対象範囲が大きく変わったかどうかは機械では判定しません。大きく変わったと判断したら全体レビューに戻してください。",
     }
@@ -282,8 +281,9 @@ def review_prep_guidance(prep):
         return (f"機械チェック未合格（検証エラー{check['error_count']}件、"
                 f"未決・確認待ち{check['unresolved_count']}件）。"
                 "レビューを依頼する前に直して再検証する")
-    head = ("レビュー依頼の下ごしらえ: 機械チェック合格済み（" + "、".join(check["checks"]) + "）。"
-            "依頼前に build し、生成物が現在の正本と一致することを確認する。"
+    checks = "、".join(check["checks"])
+    head = (f"レビュー依頼の下ごしらえ: 機械チェック合格済み（{checks}）。"
+            f"{prep.get('generated_outputs', '')}"
             f"警告（judgment）{check['warning_count']}件は合否に入れていないため、読む範囲の警告はレビュアーが判断する。")
     viewpoints = "判断観点（" + "、".join(prep["viewpoints"]) + "）"
     previous = ""
@@ -799,8 +799,13 @@ def evaluate(project, change, records, deleted, at, active_changes):
             invalid = True
             result["revision"] = None
     questions, topics, waived = pending(records, result["revision"], at.date())
-    for topic in sorted(set(questions) | {key for key in topics if not waived.get(key)}):
+    # 工程が変わらなくても、例外の期限で未決一覧に載る確認事項は変わる。
+    unresolved = questions + [topic for topic in topics if not waived.get(topic)]
+    for topic in sorted(set(unresolved)):
         project.issue("judgment", ident, f"判断事項（{topic}）")
+    for summary in result["intake"]:
+        unresolved.extend(j["topic"] for j in summary["judgments"] if not j["resolved"])
+    project.change_questions[ident] = list(dict.fromkeys(unresolved))
     if invalid:
         return {**result, **stage("作成", ["検証エラーを修正してください。"], action="検証エラーを修正して再検証する")}
     if any(not summary["confirmed"] for summary in result["intake"]):
@@ -844,8 +849,9 @@ def priority(records, unit):
     return (1 if latest(current, "presentation") else 2, unit["id"])
 
 
-def workflow(project, completion_id=None, completed_at=None):
+def workflow(project, completion_id=None, completed_at=None, building=False):
     now = datetime.now().astimezone()
+    project.change_questions.clear()
     records = {ident: validate_change(project, change) for ident, change in project.changes.items()}
     active_changes = {ident: change for ident, change in project.changes.items()
                       if not latest(records[ident], "withdrawal")}
@@ -857,14 +863,15 @@ def workflow(project, completion_id=None, completed_at=None):
     serialize(project, units, records)
     for unit in units:
         if unit["phase"] not in ("完了", "取り下げ"):
+            apply_review_limit(unit, records[unit["id"]], project.config)
             unit["review_prep"] = review_prep(project, project.changes[unit["id"]],
                                               records[unit["id"]], unit)
     focus = POLICY_GUIDANCE[project.config["review_policy"]]
     guidance = (f"{POLICY_CHECK}。{focus}。"
                 "個人情報・認証情報・金銭・法規制の確認は全範囲で必須")
     for unit in units:
-        if unit["phase"] not in ("完了", "取り下げ"):
-            apply_review_limit(unit, records[unit["id"]], project.config)
+        prep = unit.get("review_prep")
+        if prep:
             if not project.errors and (shown := latest(records[unit["id"]], "presentation")):
                 unit["can_withdraw"] = True
                 unit["next_actions"].append(
@@ -872,13 +879,11 @@ def workflow(project, completion_id=None, completed_at=None):
                     "--actor <判断者> --reason <理由> で取り下げを記録する")
                 if "references/review.md" not in unit["references"]:
                     unit["references"].append("references/review.md")
-        prep = unit.get("review_prep")
-        if prep and (unit["phase"] == "レビュー"
-                     or (prep["previous_revision"] and prep["mode"] != "current")) \
-                and not any("上限" in reason and "人の判断" in reason for reason in unit["stop_reasons"]):
-            unit["next_actions"].append(review_prep_guidance(prep))
-            if "references/review.md" not in unit["references"]:
-                unit["references"].append("references/review.md")
+        if prep and not any("上限" in reason and "人の判断" in reason for reason in unit["stop_reasons"]):
+            if unit["phase"] == "レビュー" or (prep["previous_revision"] and prep["mode"] != "current"):
+                unit["next_actions"].append(review_prep_guidance(prep))
+                if "references/review.md" not in unit["references"]:
+                    unit["references"].append("references/review.md")
         if unit["phase"] == "作成" or (unit["phase"] == "実装" and not project.errors):
             unit["next_actions"].append(guidance)
         if unit["intake"]:
@@ -894,6 +899,31 @@ def workflow(project, completion_id=None, completed_at=None):
     for unit in units:
         if unit["phase"] == "検証":
             unit["converge"] = converge(unit, project.errors)
+    # 描画入力がそろってから照合し、鮮度案内だけを後から反映する。
+    guides = [f"references/{name}.md" for name in project.enabled]
+    guides.extend(path.as_posix() for path, _ in supplemental_guides(project.definitions, project.enabled))
+    for unit in units:
+        unit["references"].extend(guides)
+    output_state = "current" if building and not project.errors else generated_state(project, units)
+    outputs = {
+        "generated_state": output_state,
+        "generated_outputs": {
+            "current": "一致。生成物は現在の正本と変更記録に一致しています。",
+            "stale": "要再生成。レビュー依頼前に build してください。",
+            "missing": "未生成。レビュー依頼前に build してください。",
+        }[output_state],
+    }
+    for unit in units:
+        if prep := unit.get("review_prep"):
+            actions = unit["next_actions"]
+            original = review_prep_guidance(prep)
+            prep.update(outputs)
+            if original in actions:
+                actions[actions.index(original)] = review_prep_guidance(prep)
+            elif (unit["phase"] == "作成" and prep["mode"] == "current" and prep["previous_findings"]
+                  and output_state != "current" and not any("上限" in reason and "人の判断" in reason
+                                                          for reason in unit["stop_reasons"])):
+                actions.insert(0, outputs["generated_outputs"])
     if project.errors:
         for unit in units:
             for key in ("can_request", "can_approve", "can_implement", "completion_template"):
@@ -914,11 +944,9 @@ def workflow(project, completion_id=None, completed_at=None):
             summary[key] = list(dict.fromkeys(value for unit in units for value in unit[key]))
     if any(unit["intake"] for unit in units) and "references/intake.md" not in summary["references"]:
         summary["references"].append("references/intake.md")
-    guides = [f"references/{name}.md" for name in project.enabled]
-    guides.extend(path.as_posix() for path, _ in supplemental_guides(project.definitions, project.enabled))
-    for unit in [summary, *units]:
-        unit["references"] = [*unit["references"], *guides]
-    return {"intake": [], **summary, "changes": units}
+    if project.errors or not units:
+        summary["references"].extend(guides)
+    return {"intake": [], **summary, **outputs, "changes": units}
 
 
 def serialize(project, units, records):

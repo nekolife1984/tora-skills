@@ -166,7 +166,8 @@ SVG_ELEMENTS = {
     "feMergeNode", "feColorMatrix", "feDropShadow",
 }
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"
-SVG_ATTRIBUTE_NAMESPACES = {"", "http://www.w3.org/1999/xlink"}
+XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace"
+XLINK_NAMESPACE = "http://www.w3.org/1999/xlink"
 _REFERENCE = re.compile(r"url\(\s*['\"]?([^)'\"]+)")
 _FORBIDDEN_TEXT = ("javascript:", "vbscript:", "data:", "@import",
                    "@font-face", "image-set(", "cross-fade(", "expression(")
@@ -248,14 +249,20 @@ def svg_error(data):
                 return "SVGの参照は同一文書内の #id だけにしてください。"
         for key, value in element.attrib.items():
             name = _local(key).lower()
-            if _namespace(key) not in SVG_ATTRIBUTE_NAMESPACES:
-                return "SVG以外の名前空間の属性は使えません。"
+            namespace = _namespace(key)
+            if key == f"{{{XML_NAMESPACE}}}space":
+                if value not in ("preserve", "default"):
+                    return "xml:space は preserve または default を指定してください。"
+            elif namespace and key != f"{{{XLINK_NAMESPACE}}}href":
+                prefix = {XML_NAMESPACE: "xml", XLINK_NAMESPACE: "xlink"}.get(namespace)
+                attribute = f"{prefix}:{_local(key)}" if prefix else key
+                return f"SVGで名前空間付き属性 {attribute} は使えません。"
             if name.startswith("on"):
                 return "イベント属性（on〜）を含むSVGは使えません。除去して再登録してください。"
             if "\\" in value:
                 return "CSSエスケープ（バックスラッシュ）を含むSVGは使えません。除去して再登録してください。"
             lowered_value = value.strip().lower()
-            if name in ("href", "src") and not lowered_value.startswith("#"):
+            if name in ("href", "src") and not re.fullmatch(r"#[^\s]+", lowered_value):
                 return "SVGの参照は同一文書内の #id だけにしてください。外部参照は使えません。"
             if any(word in lowered_value for word in _FORBIDDEN_TEXT):
                 return "scriptや外部参照を含むSVGは使えません。除去して再登録してください。"

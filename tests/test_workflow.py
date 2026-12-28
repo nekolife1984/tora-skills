@@ -3,7 +3,7 @@ import hashlib
 from io import StringIO
 import json
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 import shutil
 import subprocess
@@ -105,6 +105,15 @@ class ProjectTest(unittest.TestCase):
         data = json.loads(output)
         self.assertEqual(data["ok"], expected == 0)
         self.assertEqual(data["output_version"], 1)
+        if data["command"] == "validate":
+            keys = {"output_version", "command", "ok", "errors", "warnings", "error_count", "warning_count",
+                    "phase", "stop_reasons", "changes"}
+            self.assertEqual(set(data) - {"message"}, keys)
+            self.assertEqual(data["error_count"], len(data["errors"]))
+            self.assertEqual(data["warning_count"], len(data["warnings"]))
+            for unit in data["changes"]:
+                self.assertEqual(set(unit), {"id", "phase", "stop_reasons"})
+            return data
         for key in ("phase", "next_actions", "stop_reasons", "human_decisions",
                     "references", "changes", "warnings", "errors", "command", "return_to"):
             self.assertIn(key, data)
@@ -275,13 +284,15 @@ class WorkflowTest(ProjectTest):
         topics = {
             "init": ("--packs", "--purpose", "失効", "review_policy", "review_limit", "intake_exclude", "核のみ"),
             "pack": ("screen", "核のみ", "後から追加", "合意してから有効化"),
-            "next": ("review_limit", "review_continue", "implementation_review"),
+            "next": ("review_limit", "review_continue", "implementation_review", "generated_state", "generated_outputs"),
             "import": ("intake_exclude", "粒度確認", "specs/markdown/", "--present は候補の提示者、--confirm は粒度を確認した人"),
             "build": ("specs/markdown/items/", "確認ダイジェスト", "未承認のみ"),
             "request": ("承認対象と影響範囲",),
             "status": ("仕様リビジョン", "実装の版", "impact_basis", "impact_candidates", "completion_template",
+                       "generated_state", "generated_outputs",
                        "スキルルート（SKILL.md のあるディレクトリ）からの相対パス", "対象IDが未定"),
-            "validate": ("旧形式の記録は現行形式で書き直してください", "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
+            "validate": ("error_count", "warning_count", "旧形式の記録は現行形式で書き直してください",
+                         "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
                          "許可されていないチャンクを除去したPNGを再登録"),
             "check": ("Implements:", "Verifies:", "対象外", "--move で指定した束縛の移動を認めた人"),
             "approve": ("差分と詳細を確認して正式承認した人（承認者）", "最新の提示の request_id", "承認日時"),
@@ -324,6 +335,10 @@ class WorkflowTest(ProjectTest):
         self.sample()
         status = self.run_cli("status")
         nxt = self.run_cli("next")
+        self.assertEqual(nxt["packs"], status["packs"])
+        self.assertEqual(set(nxt), {"output_version", "command", "ok", "errors", "warnings", "packs",
+                                    "phase", "return_to", "next_actions", "stop_reasons", "human_decisions",
+                                    "references", "route", "changes", "generated_state", "generated_outputs"})
         for key in ("phase", "next_actions", "stop_reasons", "human_decisions", "references"):
             self.assertEqual(nxt[key], status[key])
         for key in ("project_revision", "revision", "implementation_version", "review_policy",
@@ -336,7 +351,7 @@ class WorkflowTest(ProjectTest):
             self.assertNotIn(key, nxt["changes"][0])
         self.assertEqual(set(nxt["changes"][0]),
                          {"id", "phase", "return_to", "next_actions", "stop_reasons",
-                          "human_decisions", "references", "route"})
+                          "human_decisions", "references", "route", "generated_state"})
         human = self.run_cli("next", human=True)
         self.assertIn("次の行動", human)
         self.assertNotIn(status["revision"], human)
@@ -353,7 +368,7 @@ class WorkflowTest(ProjectTest):
             self.assertLessEqual(set(unit), {"id", "phase", "return_to", "next_actions", "stop_reasons",
                                              "human_decisions", "references", "can_request",
                                              "can_approve", "can_implement", "can_withdraw",
-                                             "confirmation_block", "route"})
+                                             "confirmation_block", "route", "generated_state"})
         self.assertNotIn("revision", nxt)
         human = self.run_cli("next", human=True)
         self.assertEqual(human.count("工程　"), 2)
@@ -966,7 +981,7 @@ class WorkflowTest(ProjectTest):
             self.assertIn("deprecated_synonyms", (self.sources / path).read_text())
         self.assertEqual(self.change.read_bytes(), records)
         self.assertEqual((self.sources / "glossary.yaml").read_bytes(), glossary)
-        state = self.run_cli("validate")
+        state = self.run_cli("status")
         self.assertEqual(state["warnings"], [])
         self.assertNotEqual(state["revision"], approved["revision"])
         self.assertIn("失効", state["stop_reasons"][0])
@@ -1004,7 +1019,7 @@ class WorkflowTest(ProjectTest):
         config = self.specs / "tora.yaml"
         for value in ("", " \t\n　"):
             self.write(config, {**self.read(config), "purpose": value})
-            state = self.run_cli("validate")
+            state = self.run_cli("status")
             for key in ("revision", "project_revision"):
                 self.assertEqual(state[key], original[key])
 
@@ -1215,6 +1230,26 @@ class WorkflowTest(ProjectTest):
         self.assertIn("間接", self.run_cli("impact", REQ, human=True))
         self.run_cli("impact", "missing", expected=2)
 
+    def test_validate_summary_and_stop_reasons(self):
+        failed = self.run_cli("validate", expected=2)
+        human = self.run_cli("validate", expected=2, human=True)
+        self.assertIn("検証不合格 エラー0件 警告0件", human)
+        self.assertIn(failed["message"], human)
+        self.sample()
+        self.assertIn("検証合格 エラー0件 警告0件", self.run_cli("validate", human=True))
+        self.write(self.req, {**self.read(self.req), "open_questions": ["上限はいつ決めるか"]})
+        result = self.run_cli("validate")
+        human = self.run_cli("validate", human=True)
+        self.assertIn("検証合格 エラー0件 警告1件", human)
+        self.assertIn(result["warnings"][0]["message"], human)
+        self.assertIn("工程　count　聞き取り", human)
+        for reason in result["changes"][0]["stop_reasons"]:
+            self.assertIn(reason, human)
+        for detail in ("仕様リビジョン", "レビュー範囲", "受入条件", "次の行動", "人の判断"):
+            self.assertNotIn(detail, human)
+        self.write(self.req, {**self.read(self.req), "uses_terms": ["未登録"]})
+        self.assertIn("検証不合格 エラー1件 警告1件", self.run_cli("validate", expected=1, human=True))
+
     def test_errors_and_warnings(self):
         self.sample()
         item = self.read(self.req)
@@ -1222,7 +1257,7 @@ class WorkflowTest(ProjectTest):
         data = self.run_cli("validate")
         self.assertEqual(data["warnings"][0]["category"], "judgment")
         self.assertEqual(data["phase"], "聞き取り")
-        self.assertTrue(data["human_decisions"])
+        self.assertTrue(self.run_cli("status")["human_decisions"])
         self.write(self.req, {**item, "uses_terms": ["未登録"]})
         self.assertEqual(self.run_cli("validate", expected=1)["errors"][0]["category"], "reference")
         self.write(self.req, {**item, "priority": "unknown"})
@@ -1564,11 +1599,13 @@ class WorkflowTest(ProjectTest):
         for command in ("status", "next", "validate"):
             unit = self.run_cli(command)["changes"][0]
             self.assertEqual(unit["phase"], "聞き取り")
+            self.assertIn("変更対象のIDが未定です。", unit["stop_reasons"])
+            if command == "validate":
+                continue
             if command == "next":
                 self.assertNotIn("revision", unit)
             else:
                 self.assertIsNone(unit["revision"])
-            self.assertIn("変更対象のIDが未定です。", unit["stop_reasons"])
             self.assertTrue(unit["next_actions"][0].startswith("既存設定を確認し、未決事項だけを聞く\n"))
             self.assertIn("変更対象", unit["next_actions"][0])
             self.assertIn("利用者範囲", unit["next_actions"][0])
@@ -1744,7 +1781,7 @@ class WorkflowTest(ProjectTest):
         template = self.run_cli("status")["completion_template"]
         self.assertEqual(template, self.run_cli("status")["changes"][0]["completion_template"])
         self.assertNotIn("completion_template", self.run_cli("next")["changes"][0])
-        self.assertEqual(template, self.run_cli("validate")["completion_template"])
+        self.assertNotIn("completion_template", self.run_cli("validate"))
         self.assertEqual(template["tests"], [TEST])
         self.assertEqual(template["semantic_targets"], [R1, R2])
         self.assertEqual(template["revision"], revision)
@@ -3124,6 +3161,8 @@ class WorkflowTest(ProjectTest):
                         self.assertIn("検証エラー", extra["stop_reasons"][0])
                         self.assertEqual("完了待ち（count）" in extra["stop_reasons"][-1], parent_approved)
                         self.assertNotIn("completion_template", extra)
+                        if command == "validate":
+                            continue
                         self.assertNotIn("提示", "".join(extra["next_actions"]))
                         self.assertNotIn("実装", "".join(extra["next_actions"]))
 
@@ -3144,6 +3183,8 @@ class WorkflowTest(ProjectTest):
             self.assertEqual(extra["phase"], "作成")
             self.assertIn("検証エラー", extra["stop_reasons"][0])
             self.assertIn("完了待ち（count）", extra["stop_reasons"][-1])
+            if command == "validate":
+                continue
             actions = "".join(extra["next_actions"])
             self.assertIn("再検証", actions)
             self.assertIn("count の完了を待ち", actions)
@@ -3537,6 +3578,7 @@ class WorkflowTest(ProjectTest):
         (self.specs / "previous").mkdir()
         (self.specs / "markdown").symlink_to("previous")
         result = self.run_cli("request", "count", expected=2)
+        self.assert_failed_build_state(result, "missing")
         self.assertIn("追記済み", result["message"])
         self.assertIn("build", result["message"])
         self.assertIn(result["record"]["request_id"], result["message"])
@@ -4545,6 +4587,333 @@ class WorkflowTest(ProjectTest):
         self.write(path, {"id": "broken"})
         self.assertNotIn("tora complete", self.run_cli("next", expected=1, human=True))
         self.assertNotIn("completion_template", self.run_cli("next", expected=1)["changes"][0])
+
+    def test_generated_state_tracks_exception_expiration(self):
+        revision = self.sample()["revision"]
+        self.append({"type": "confirmation", "topic": "上限", "owner": "依頼者", "evidence": "回答"},
+                    self.exception(revision, "上限"))
+        expires = datetime(2099, 1, 1, 12)
+        with patch("tora_lib.workflow.datetime") as clock:
+            clock.now.return_value = expires - timedelta(days=1)
+            self.run_cli("build")
+            clock.now.return_value = expires
+            self.assertEqual(self.run_cli("status")["generated_state"], "current")
+            self.assertEqual(self.run_cli("build")["phase"], "レビュー")
+            self.assertEqual(self.run_cli("next")["generated_state"], "current")
+            clock.now.return_value = expires + timedelta(days=1)
+            for command in ("status", "next"):
+                state = self.run_cli(command)
+                self.assertEqual(state["phase"], "作成")
+                self.assertIn("期限切れ", state["stop_reasons"][0])
+                self.assertEqual(state["generated_state"], "stale")
+            self.run_cli("build")
+            self.assertEqual(self.run_cli("status")["generated_state"], "current")
+            self.append({"type": "decision", "topic": "上限", "outcome": "delegated",
+                         "actor": "依頼者", "reason": "上限を決定"})
+            self.assertEqual(self.run_cli("next")["generated_state"], "stale")
+            self.run_cli("build")
+            self.assertEqual(self.run_cli("next")["generated_state"], "current")
+
+    def test_generated_state_tracks_review_warnings_after_exception_expiration(self):
+        self.sample()
+        pending = {"what": "表示上限", "owner": "依頼者", "evidence": "回答", "blocks": "承認"}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        self.append(self.exception(revision, pending["what"]))
+        expires = datetime(2099, 1, 1, 12)
+        with patch("tora_lib.workflow.datetime") as clock:
+            clock.now.return_value = expires - timedelta(days=1)
+            before = self.run_cli("build")
+            self.assertEqual(before["phase"], "レビュー")
+            count = before["review_prep"]["mechanical_check"]["warning_count"]
+            clock.now.return_value = expires
+            for command in ("status", "next"):
+                self.assertEqual(self.run_cli(command)["generated_state"], "current")
+            clock.now.return_value = expires + timedelta(days=1)
+            for command in ("status", "next"):
+                after = self.run_cli(command)
+                self.assertEqual(after["phase"], "レビュー")
+                self.assertEqual(after["stop_reasons"], before["stop_reasons"])
+                self.assertIn(f"警告（judgment）{count + 1}件", "\n".join(after["next_actions"]))
+                self.assertEqual(after["generated_state"], "stale")
+            self.assertEqual(self.run_cli("status")["review_prep"]["generated_state"], "stale")
+            self.run_cli("build")
+            self.assertEqual(self.run_cli("next")["generated_state"], "current")
+            for path in ("markdown/changes/change-count.md", "spec.html"):
+                self.assertIn(f"警告（judgment）{count + 1}件", (self.specs / path).read_text())
+
+    def test_generated_state_tracks_expired_exception_on_impact_candidate(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"].remove(TEST)
+        self.write(self.change, change)
+        test_path = self.sources / "items/TEST-COUNT-001.yaml"
+        pending = {"what": "絵文字の数え方", "owner": "依頼者", "evidence": "回答", "blocks": "レビュー"}
+        self.write(test_path, {**self.read(test_path), "pending_confirmations": [pending]})
+        unit = self.run_cli("status")
+        self.defer_impacts(unit)
+        self.append(self.exception(unit["revision"], pending["what"]))
+        expires = datetime(2099, 1, 1, 12)
+        outputs = [self.specs / path for path in ("markdown/changes/change-count.md", "spec.html")]
+        with patch("tora_lib.workflow.datetime") as clock, patch("tora_lib.workflow.date", wraps=date) as calendar:
+            clock.now.return_value = expires - timedelta(days=1)
+            calendar.today.return_value = clock.now.return_value.date()
+            before = self.run_cli("build")
+            self.assertIn(TEST, before["impact_candidates"])
+            self.assertEqual(before["phase"], "レビュー")
+            check = before["review_prep"]["mechanical_check"]
+            self.assertTrue(check["passed"])
+            self.assertEqual(check["unresolved_count"], 0)
+            for path in outputs:
+                self.assertIn("機械チェック合格済み", path.read_text())
+
+            clock.now.return_value = expires
+            calendar.today.return_value = expires.date()
+            self.assertEqual(self.run_cli("status")["generated_state"], "current")
+            clock.now.return_value = expires + timedelta(days=1)
+            calendar.today.return_value = clock.now.return_value.date()
+            for command in ("status", "next"):
+                after = self.run_cli(command)
+                self.assertEqual(after["phase"], before["phase"])
+                self.assertEqual(after["stop_reasons"], before["stop_reasons"])
+                if command == "status":
+                    self.assertEqual(after["review_prep"]["mechanical_check"],
+                                     {**check, "passed": False, "unresolved_count": 1})
+                self.assertIn("機械チェック未合格", "\n".join(after["next_actions"]))
+                self.assertEqual(after["generated_state"], "stale")
+            self.run_cli("build")
+            self.assertEqual(self.run_cli("next")["generated_state"], "current")
+            for path in outputs:
+                self.assertIn("機械チェック未合格", path.read_text())
+                self.assertNotIn("機械チェック合格済み", path.read_text())
+
+    def test_generated_state_tracks_expired_confirmation_with_open_question(self):
+        revision = self.sample()["revision"]
+        self.append({"type": "question", "topic": "単位"},
+                    {"type": "confirmation", "topic": "上限", "owner": "依頼者", "evidence": "回答"},
+                    self.exception(revision, "上限"))
+        questions = self.specs / "markdown/_project/open-questions.md"
+        expires = datetime(2099, 1, 1, 12)
+        with patch("tora_lib.workflow.datetime") as clock:
+            clock.now.return_value = expires - timedelta(days=1)
+            before = self.run_cli("build")
+            self.assertIn("単位", questions.read_text())
+            self.assertNotIn("上限", questions.read_text())
+            clock.now.return_value = expires
+            self.assertEqual(self.run_cli("status")["generated_state"], "current")
+            clock.now.return_value = expires + timedelta(days=1)
+            for command in ("status", "next"):
+                after = self.run_cli(command)
+                self.assertEqual(after["phase"], before["phase"])
+                self.assertEqual(after["stop_reasons"], before["stop_reasons"])
+                self.assertEqual(after["generated_state"], "stale")
+            self.run_cli("build")
+            self.assertIn("上限", questions.read_text())
+            self.assertEqual(self.run_cli("status")["generated_state"], "current")
+
+    def test_generated_state_tracks_stop_reason_without_phase_change(self):
+        self.sample()
+        pending = {"what": "上限", "owner": "依頼者", "evidence": "回答", "blocks": "作成", "due": "2099-01-01"}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        with patch("tora_lib.workflow.datetime") as clock:
+            clock.now.return_value = datetime(2099, 1, 1, 12)
+            before = self.run_cli("build")
+            clock.now.return_value = datetime(2099, 1, 2, 12)
+            after = self.run_cli("next")
+            self.assertEqual(before["phase"], after["phase"])
+            self.assertNotEqual(before["stop_reasons"], after["stop_reasons"])
+            self.assertIn("期限切れ", after["stop_reasons"][0])
+            self.assertEqual(after["generated_state"], "stale")
+
+    def test_build_guidance_before_rereview_with_findings(self):
+        revision = self.sample()["revision"]
+        self.run_cli("build")
+        self.append({**self.review(revision), "findings": ["用語"]})
+        status = self.run_cli("status")
+        self.assertEqual(status["phase"], "作成")
+        self.assertEqual(status["review_prep"]["mode"], "current")
+        for expected in ("stale", "missing"):
+            nxt = self.run_cli("next")
+            self.assertEqual(nxt["generated_state"], expected)
+            self.assertIn("レビュー依頼前に build", nxt["next_actions"][0])
+            self.assertIn("独立したレビュー", nxt["next_actions"][1])
+            self.assertEqual(nxt["changes"][0]["next_actions"], nxt["next_actions"])
+            (self.specs / ".tora/build.json").unlink(missing_ok=True)
+        self.run_cli("build")
+        nxt = self.run_cli("next")
+        self.assertEqual(nxt["generated_state"], "current")
+        self.assertEqual(nxt["next_actions"], status["next_actions"][1:])
+        self.assertNotIn("build", " ".join(nxt["next_actions"]))
+
+    def assert_project_outputs(self, state, phase):
+        for command in ("status", "next"):
+            result = self.run_cli(command)
+            self.assertEqual(result["phase"], phase)
+            self.assertEqual(result["generated_state"], state)
+            self.assertEqual("build" in result["generated_outputs"], state != "current")
+            human = self.run_cli(command, human=True)
+            self.assertIn(f"生成物 {state} {result['generated_outputs']}", human)
+            for unit in result["changes"]:
+                self.assertNotIn("review_prep", unit)
+
+    def test_generated_state_without_changes(self):
+        self.run_cli("init")
+        self.assert_project_outputs("missing", "聞き取り")
+        self.run_cli("build")
+        self.assert_project_outputs("current", "聞き取り")
+        self.assertEqual(self.run_cli("next")["changes"], [])
+
+    def test_generated_state_after_last_completion(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.run_cli("build")
+        self.complete()
+        self.assert_project_outputs("stale", "完了")
+        self.run_cli("build")
+        self.assert_project_outputs("current", "完了")
+
+    def test_generated_state_after_last_withdrawal(self):
+        self.sample()
+        shown = self.request()["record"]
+        self.assertEqual(self.run_cli("next")["generated_state"], "current")
+        self.run_cli("withdraw", "count", "--request-id", shown["request_id"], "--actor", "依頼者",
+                     "--reason", "対象範囲を見直す")
+        self.assert_project_outputs("stale", "取り下げ")
+        self.run_cli("build")
+        self.assert_project_outputs("current", "取り下げ")
+
+    def test_generated_state_tracks_build_inputs_and_files(self):
+        self.sample()
+
+        def check(state):
+            status = self.run_cli("status")
+            prep = status["changes"][0]["review_prep"]
+            self.assertEqual(prep["generated_state"], state)
+            self.assertIn(prep["generated_outputs"], self.run_cli("status", human=True))
+            nxt = self.run_cli("next")
+            self.assertEqual(nxt["changes"][0]["generated_state"], state)
+            for result in (status, nxt):
+                self.assertEqual(result["generated_state"], state)
+                self.assertEqual(result["generated_outputs"], prep["generated_outputs"])
+            actions = " ".join(nxt["next_actions"])
+            self.assertEqual("依頼前に build" in actions, state != "current")
+
+        check("missing")
+        result = self.run_cli("build")
+        check("current")
+        path = self.specs / ".tora/build.json"
+        record = json.loads(path.read_text())
+        self.assertEqual(record["revision"], result["project_revision"])
+        self.assertEqual(set(record["files"]), set(result["files"]))
+        for name, value in record["files"].items():
+            self.assertEqual(value, hashlib.sha256((self.root / name).read_bytes()).hexdigest())
+        output = self.specs / "spec.md"
+        output.write_text("編集")
+        check("stale")
+        self.run_cli("build")
+        output.unlink()
+        check("stale")
+        self.run_cli("build")
+        path.write_bytes(b"\xff")
+        check("stale")
+        self.run_cli("build")
+        self.write(self.req, {**self.read(self.req), "description": "入力の文字数を大きく表示する。"})
+        check("stale")
+        self.run_cli("build")
+        self.append(self.review(self.run_cli("status")["revision"]))
+        self.assertEqual(self.run_cli("status")["project_revision"], json.loads(path.read_text())["revision"])
+        self.assertEqual(self.run_cli("status")["review_prep"]["generated_state"], "stale")
+        self.run_cli("request", "count")
+        self.assertEqual(self.run_cli("status")["review_prep"]["generated_state"], "current")
+
+    def test_generated_state_tracks_settings(self):
+        self.sample()
+        self.append({**self.review(self.run_cli("status")["revision"]), "findings": ["要修正"]})
+        self.run_cli("build")
+        config = self.specs / "tora.yaml"
+        original = self.read(config)
+        before = self.run_cli("next")
+        self.assertEqual(before["changes"][0]["generated_state"], "current")
+        for setting in ({"review_limit": 0}, {"intake_exclude": ["dist"]},
+                        {"forbidden_terms": {"REQ": ["表示"]}}, {"packs": ["core", "design"]}):
+            with self.subTest(setting=setting):
+                self.write(config, {**original, **setting})
+                after = self.run_cli("next")
+                self.assertEqual(after["changes"][0]["generated_state"], "stale")
+                if "review_limit" in setting:
+                    self.assertIn("review_continue", after["next_actions"][0])
+                    self.assertNotIn("review_continue", before["next_actions"][0])
+        self.run_cli("build")
+        self.assertEqual(self.run_cli("next")["changes"][0]["generated_state"], "current")
+
+    def test_generated_state_tracks_extra_generated_markdown(self):
+        self.sample()
+        self.run_cli("build")
+        markdown = self.specs / "markdown"
+        for folder in ("items", "_project", "changes"):
+            path = markdown / folder / "old.md"
+            path.write_text("# メモ")
+            self.assertEqual(self.run_cli("next")["changes"][0]["generated_state"], "current")
+            marker = "generated: TORA build" if folder == "items" else "<!-- TORA build -->"
+            path.write_text(marker + "\n")
+            self.assertEqual(self.run_cli("next")["changes"][0]["generated_state"], "stale")
+            self.run_cli("build")
+            self.assertFalse(path.exists())
+
+    def assert_failed_build_state(self, result, expected):
+        status = self.run_cli("status")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["generated_state"], expected)
+        for key in ("generated_outputs", "next_actions", "changes"):
+            self.assertEqual(result[key], status[key])
+        for unit in result["changes"]:
+            prep = unit["review_prep"]
+            self.assertEqual(prep["generated_state"], expected)
+            self.assertEqual(prep["generated_outputs"], result["generated_outputs"])
+
+    def test_failed_build_reports_actual_generated_state(self):
+        self.sample()
+        self.add_child_test()
+        with patch("tora.build", side_effect=OSError("書き込み失敗")):
+            self.assert_failed_build_state(self.run_cli("build", expected=2), "missing")
+        self.run_cli("build")
+        with patch("tora.build", side_effect=OSError("書き込み失敗")):
+            self.assert_failed_build_state(self.run_cli("build", expected=2), "current")
+        (self.specs / "spec.md").write_text("編集")
+        with patch("tora.build", side_effect=OSError("書き込み失敗")):
+            self.assert_failed_build_state(self.run_cli("build", expected=2), "stale")
+
+    def test_failed_request_reports_stale_outputs_after_presentation(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision))
+        self.add_child_test()
+        self.run_cli("build")
+        with patch("tora.build", side_effect=OSError("書き込み失敗")):
+            result = self.run_cli("request", "count", expected=2)
+        self.assert_failed_build_state(result, "stale")
+        self.assertIn("追記済み", result["message"])
+
+    def test_build_and_request_reject_archive_links_before_writing(self):
+        self.sample()
+        original = self.change.read_bytes()
+        archive = self.specs / ".tora"
+        target = self.root / "target"
+        target.mkdir()
+        for link in (archive, archive / "build.json"):
+            if link != archive:
+                archive.mkdir()
+            link.symlink_to(target, target_is_directory=True)
+            for command in (("build",), ("request", "count")):
+                with self.subTest(link=link, command=command):
+                    result = self.run_cli(*command, expected=2)
+                    self.assertIn("シンボリックリンク", result["message"])
+                    self.assertEqual(list(target.iterdir()), [])
+                    self.assertFalse((archive / "revisions").exists())
+                    self.assertFalse((archive / "requests").exists())
+                    self.assertFalse((self.specs / "spec.md").exists())
+                    self.assertEqual(self.change.read_bytes(), original)
+            link.unlink()
 
     def test_review_prep_full_then_diff(self):
         self.sample()
