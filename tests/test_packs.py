@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from test_render import NODE_SCRIPT
-from test_workflow import ProjectTest, ROOT, SKILL, SPEC
+from test_workflow import ProjectTest, ROOT, SKILL, SPEC, copy_sample
 
 
 SAMPLE = ROOT / "examples/sample-packs/specs"
@@ -31,7 +31,7 @@ class PackTest(ProjectTest):
                 shutil.copyfile(SAMPLE / "yaml/assets" / image, target)
 
     def load_sample(self):
-        shutil.copytree(SAMPLE, self.specs)
+        copy_sample(SAMPLE, self.specs)
         self.run_cli("init")
 
     def run_routes(self, html, routes):

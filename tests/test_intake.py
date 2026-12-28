@@ -2,7 +2,7 @@ from copy import deepcopy
 import hashlib
 import shutil
 
-from test_workflow import ProjectTest, ROOT, REQ, SPEC, TEST, R1, R2
+from test_workflow import ProjectTest, ROOT, REQ, SPEC, TEST, R1, R2, copy_sample
 from tora_lib.bindings import read_bindings
 from tora_lib.intake import source_digest
 from tora_lib.revision import candidate_digest
@@ -16,7 +16,10 @@ DEC = "DEC-COUNT-001"
 class IntakeTest(ProjectTest):
     def setUp(self):
         super().setUp()
-        shutil.copytree(SAMPLE, self.root, dirs_exist_ok=True)
+        copy_sample(SAMPLE / "specs", self.specs)
+        shutil.copytree(SAMPLE / "docs", self.root / "docs")
+        for name in ("spec.md", "spec.html", "markdown", ".tora"):
+            self.assertFalse((self.specs / name).exists(), name)
         self.map = self.root / MAP
         self.source = self.root / "docs/legacy-count.md"
         self.data = self.read(self.map)

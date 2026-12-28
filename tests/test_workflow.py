@@ -56,6 +56,18 @@ PROTECTED_URL_CASES = (
 )
 
 
+def copy_sample(src, dst, **kwargs):
+    # 公開用サンプルに同梱した生成物やローカルのビルド生成物を除き、生成前の状態から検証する。
+    generated = {"spec.md", "spec.html", "markdown", ".tora"}
+
+    def ignore_generated(directory, names):
+        if Path(directory) == Path(src):
+            return generated.intersection(names)
+        return set()
+
+    shutil.copytree(src, dst, ignore=ignore_generated, **kwargs)
+
+
 class ProjectTest(unittest.TestCase):
     subprocess_cli = False
 
@@ -101,9 +113,7 @@ class ProjectTest(unittest.TestCase):
         return data
 
     def sample(self):
-        # 公開用サンプルに同梱した生成物を除き、生成前の状態から検証する。
-        shutil.copytree(ROOT / "examples/sample/specs", self.specs,
-                        ignore=shutil.ignore_patterns("spec.md", "spec.html", "markdown"))
+        copy_sample(ROOT / "examples/sample/specs", self.specs)
         return self.run_cli("init")
 
     def read(self, path):
@@ -218,6 +228,23 @@ class ProjectTest(unittest.TestCase):
 
 
 class WorkflowTest(ProjectTest):
+    def test_copy_sample_excludes_generated_files(self):
+        sample = self.root / "sample"
+        source = self.req.relative_to(self.specs)
+        generated = ("spec.md", "spec.html", "markdown/req.md", ".tora/revisions/snapshot.json")
+        sources = (source, "docs/spec.md", "docs/markdown/req.md")
+        for name in (*sources, *generated):
+            path = sample / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("id: REQ-COUNT-001", encoding="utf-8")
+
+        copy_sample(sample, self.specs)
+
+        for name in sources:
+            self.assertEqual((self.specs / name).read_bytes(), (sample / name).read_bytes(), name)
+        for name in ("spec.md", "spec.html", "markdown", ".tora"):
+            self.assertFalse((self.specs / name).exists(), name)
+
     def test_review_examples_in_references(self):
         examples = {}
         for name in ("review", "verification"):
@@ -1394,7 +1421,7 @@ class WorkflowTest(ProjectTest):
         self.assertIn("description に TEST の禁止語「SQL」", warnings[0]["message"])
 
     def test_term_scan_excludes_endpoint_and_deployment_artifact(self):
-        shutil.copytree(ROOT / "examples/sample-packs/specs", self.specs)
+        copy_sample(ROOT / "examples/sample-packs/specs", self.specs)
         self.run_cli("init")
         config = self.specs / "tora.yaml"
         self.write(config, {**self.read(config), "forbidden_terms": {"IF": ["SQL"], "DEP": ["SQL"]}})
@@ -4765,8 +4792,7 @@ class WorkflowTest(ProjectTest):
         self.assertNotIn("レビュー方式", human)
 
     def test_review_prep_intake_judgment_blocks(self):
-        shutil.copytree(ROOT / "examples/sample-intake/specs", self.specs,
-                        ignore=shutil.ignore_patterns("spec.md", "spec.html", "markdown"))
+        copy_sample(ROOT / "examples/sample-intake/specs", self.specs)
         shutil.copytree(ROOT / "examples/sample-intake/docs", self.root / "docs")
         self.run_cli("init")
         source_map = self.specs / "intake/count.source-map.yaml"

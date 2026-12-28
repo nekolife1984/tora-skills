@@ -20,7 +20,7 @@ import zlib
 
 import yaml
 
-from test_workflow import PROTECTED_URL_CASES, ROOT, SKILL, ProjectTest
+from test_workflow import PROTECTED_URL_CASES, ROOT, SKILL, ProjectTest, copy_sample
 
 sys.path.insert(0, str(SKILL / "scripts"))
 from tora_lib import build as build_lib
@@ -119,7 +119,7 @@ def mermaid_edges(page):
 
 class RenderTest(ProjectTest):
     def load_sample(self):
-        shutil.copytree(ROOT / "examples/sample-packs/specs", self.specs)
+        copy_sample(ROOT / "examples/sample-packs/specs", self.specs)
         self.run_cli("init")
 
     def run_routes(self, html, routes):
