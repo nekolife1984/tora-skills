@@ -173,9 +173,11 @@ def binding_problems(project, change, boundary, files, tests, *, implementation=
               or (key not in scope and binding_key(binding) not in existing)):
             problems.append(f"境界違反（{key}）Implements は対象または上流の仕様項目を指定してください。")
     implemented = {b["id"] for b in bindings if b["kind"] == "Implements"}
-    for key in sorted(scope):
-        if project.kinds.get(key) == "SPEC" and key not in implemented:
-            problems.append(f"{key} の Implements がありません。")
+    missing = sorted(key for key in scope if project.kinds.get(key) == "SPEC" and key not in implemented)
+    if missing:
+        problems.extend(f"{key} の Implements がありません。" for key in missing)
+        problems.append("部分実装では先に進めません。対象と上流のすべてのSPECに Implements: の束縛が必要です。"
+                        "実装範囲を分ける場合は変更単位を分けてください。")
     for key in sorted(tests):
         item = project.nodes.get(key, {})
         if item.get("automation") == "automated" and not any(

@@ -167,7 +167,8 @@ def check(project, args, change, unit, result):
 
 def test_plan(args, change, unit):
     if any((args.target, args.result, args.acceptance, args.revision, args.implementation)) or args.input is not None:
-        raise ValueError("対応付けと実行結果は別々に記録してください。")
+        raise ValueError("対応付けと実行結果は別々に記録してください。"
+                         "--plan では --revision と --implementation を外し、実行結果の記録時に指定してください。")
     if not args.actor or not args.evidence:
         raise ValueError("網羅性と除外理由の確認者を --actor、根拠を --evidence で指定してください。")
     inputs = unit["test_inputs"]

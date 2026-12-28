@@ -294,9 +294,12 @@ class WorkflowTest(ProjectTest):
             "validate": ("error_count", "warning_count", "旧形式の記録は現行形式で書き直してください",
                          "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
                          "許可されていないチャンクを除去したPNGを再登録"),
-            "check": ("Implements:", "Verifies:", "対象外", "--move で指定した束縛の移動を認めた人"),
+            "check": ("対象と上流のすべてのSPECに Implements: の束縛が必要です", "Verifies:", "対象外",
+                      "実装範囲を分ける場合は変更単位を分けてください",
+                      "--move で指定した束縛の移動を認めた人"),
             "approve": ("差分と詳細を確認して正式承認した人（承認者）", "最新の提示の request_id", "承認日時"),
-            "record-test": ("test_inputs", "--acceptance", "--plan は網羅性と除外理由の確認者、結果記録はテストの実行者"),
+            "record-test": ("test_inputs", "--acceptance", "--plan では --revision と --implementation を外し",
+                            "--plan は網羅性と除外理由の確認者、結果記録はテストの実行者"),
             "semantic": ("SPEC-ID/規則ID", "別の担当者", "実装者と別に意味的チェックを行った判定者"),
             "complete": ("completion_template", "completion_digest", "検証の証拠を確認して完了記録を残す担当者"),
             "withdraw": ("--request-id", "--actor", "--reason", "取り下げを決めた依頼者または承認者"),
@@ -442,7 +445,7 @@ class WorkflowTest(ProjectTest):
         self.append(self.review(revision))
         for presented in (False, True):
             if presented:
-                self.run_cli("request", "count")
+                shown = self.run_cli("request", "count")["record"]
             for command in ("status", "next"):
                 state = self.run_cli(command)
                 self.assertEqual(state["phase"], "承認")
@@ -456,6 +459,9 @@ class WorkflowTest(ProjectTest):
                 self.assertNotIn("次の行動 人が中止", output)
                 if presented:
                     self.assertIn("中止する場合 tora withdraw count --request-id", output)
+                    self.assertIn(f"--request-id {shown['request_id']}", output)
+                    self.assertIn("AIが最新の提示と照合するために依頼IDを使用します", output)
+                    self.assertIn("依頼者の入力は不要です", output)
                     self.assertIn("取り下げを記録する", state["next_actions"][1])
                 else:
                     self.assertNotIn("中止する場合", output)
@@ -1286,6 +1292,24 @@ class WorkflowTest(ProjectTest):
             self.assertNotIn(detail, human)
         self.write(self.req, {**self.read(self.req), "uses_terms": ["未登録"]})
         self.assertIn("検証不合格 エラー1件 警告1件", self.run_cli("validate", expected=1, human=True))
+
+    def test_validate_limits_human_stop_reasons_only(self):
+        self.sample()
+        self.append(*({"type": "recheck", "topic": f"確認{i}"} for i in range(23)))
+        result = self.run_cli("validate")
+        reasons = result["changes"][0]["stop_reasons"]
+        self.assertEqual(len(reasons), 23)
+        self.assertEqual(result["stop_reasons"], reasons)
+        output = self.run_cli("validate", human=True)
+        self.assertTrue(output.startswith("検証合格"))
+        self.assertIn("停止理由 23件", output)
+        self.assertIn("next または status", output)
+        for reason in reasons[:3]:
+            self.assertIn(reason, output)
+        for reason in reasons[3:]:
+            self.assertNotIn(reason, output)
+        for command in ("next", "status"):
+            self.assertEqual(self.run_cli(command)["changes"][0]["stop_reasons"], reasons)
 
     def test_errors_and_warnings(self):
         self.sample()
@@ -2231,7 +2255,9 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(result["converge"], {"ready": True, "blockers": [], "exceptions": [R2]})
         self.assertEqual(self.run_cli("next")["changes"][0]["converge"], result["converge"])
         human = self.run_cli("status", human=True)
-        self.assertIn("収束チェック　完了可能", human)
+        for command in ("status", "next"):
+            output = self.run_cli(command, human=True)
+            self.assertIn("収束チェック　完了可能（complete で完了記録を残してください）", output)
         self.assertIn(f"例外として残すズレ {R2}", human)
         completion = self.complete()
         self.assertEqual([item["topic"] for item in completion["exceptions"]], [R2])
@@ -3443,6 +3469,14 @@ class WorkflowTest(ProjectTest):
         return self.run_cli("record-test", "count", "--plan", "--actor", "確認者", "--evidence", "網羅性確認",
                             *args, expected=expected)
 
+    def test_plan_rejects_versions_with_result_guidance(self):
+        state = self.checked()
+        rejected = self.map_tests("--revision", state["revision"], "--implementation",
+                                  state["implementation_version"], expected=2)
+        self.assertIn("--plan では --revision と --implementation を外し、実行結果の記録時に指定", rejected["message"])
+        self.map_tests()
+        self.outcome(state, TEST)
+
     def test_outcome_human_summary(self):
         state = self.checked()
         self.map_tests()
@@ -4220,6 +4254,9 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(boundary["record"]["bindings"], [])
         rejected = self.run_cli("check", "count", "--after", expected=1)
         self.assertIn(f"{SPEC} の Implements がありません", rejected["message"])
+        self.assertIn("部分実装では先に進めません", rejected["message"])
+        self.assertIn("対象と上流のすべてのSPECに Implements: の束縛が必要です", rejected["message"])
+        self.assertIn("実装範囲を分ける場合は変更単位を分けてください", rejected["message"])
         code.write_text(f"# Implements: {SPEC}\n" + code.read_text())
         self.assertEqual(self.run_cli("check", "count", "--after")["phase"], "検証")
 

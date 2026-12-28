@@ -56,7 +56,9 @@ PACKS = """初期化後は core（核）が常に有効です。画面があれ�
 どれもなければ核のみで足り、必要になった時点で後から追加できます。screen は data を、data は operations を追加します。
 design と operations は単独で追加できます。任意の参照からの自動追加はありません。
 packs は有効なパック名の一覧です。"""
+VALIDATE_REASON_LIMIT = 3
 VALIDATION = f"""errors は構造・参照・パック・承認記録のエラー、warnings は判断事項です。
+人向け表示では停止理由の総数と先頭{VALIDATE_REASON_LIMIT}件までを示します。全件は next、status または validate --json で確認できます。
 error_count はエラー件数、warning_count は警告件数です。
 changes には変更単位ごとの id、phase（工程）、stop_reasons（停止理由）を示します。
 用語集の deprecated_synonyms と specs/tora.yaml の forbidden_terms に該当する本文の表現は警告です。
@@ -218,6 +220,7 @@ implementation の files、bindings、tests、semantic_targets を記録しま�
 境界を再記録しても、編集途中で誤って追加した束縛は実装記録が成立する前に取り消せます。
 初回の境界から同じパス、種類、ID、アンカーの対象外の束縛は維持できます。
 追加する Implements は対象と上流、Verifies は検証対象の TEST に限ります。
+check --after には対象と上流のすべてのSPECに Implements: の束縛が必要です。部分実装では先に進めません。実装範囲を分ける場合は変更単位を分けてください。
 有効な test_plan の回帰 TEST も含めます。--test での再指定は不要です。
 承認済みの targets.delete の束縛は取り除き、他の束縛は維持してください。
 関数名やファイルを変える場合は、編集前に両方のパスを境界に含めます。編集後に次の形で移動を記録します。
@@ -230,6 +233,7 @@ check <変更ID> --after --move Implements SPEC-COUNT-001 code.py count util.py 
 検証では現物と最新の実装記録の束縛を集合として照合します。束縛を追加したら再記録してください。""",
     "record-test": """--plan --actor <確認者> --evidence <根拠> に回帰 --regression <TEST-ID> と
 除外 --exclude <TEST-ID=理由> を必要な数だけ追加し、全候補の対応付けを確認します。
+--plan では --revision と --implementation を外し、実行結果の記録時に指定してください。
 test_plan の version は完了記録の test_plan_version と照合します。
 """ + RESULT + """
 test は --acceptance と --input も必要です。実行時に確認した対象TESTの test_inputs の値を指定します。
@@ -597,7 +601,8 @@ def print_pack_contents(packs, names):
 def print_guidance(unit, packs):
     for item in unit["next_actions"]:
         if item.startswith(WITHDRAWAL_GUIDANCE):
-            print("中止する場合", item.removeprefix(WITHDRAWAL_GUIDANCE).strip())
+            print("中止する場合", item.removeprefix(WITHDRAWAL_GUIDANCE).strip(),
+                  "（AIが最新の提示と照合するために依頼IDを使用します。依頼者の入力は不要です）")
         elif item.startswith(POLICY_CHECK):
             print("確認点", item)
         elif "\n" in item:
@@ -609,7 +614,7 @@ def print_guidance(unit, packs):
             print(label, item)
     if converge := unit.get("converge"):
         if converge["ready"]:
-            print("収束チェック　完了可能")
+            print("収束チェック　完了可能（complete で完了記録を残してください）")
             if converge["exceptions"]:
                 print("例外として残すズレ", "、".join(converge["exceptions"]))
         else:
@@ -691,7 +696,15 @@ def human(result):
     if result["command"] in ("status", "next") and "generated_state" in result:
         print("生成物", result["generated_state"], result["generated_outputs"])
     record = result.get("record", {})
-    for unit in result.get("changes") or [result]:
+    units = result.get("changes") or [result]
+    remaining = VALIDATE_REASON_LIMIT
+    if result["command"] == "validate":
+        count = sum(len(unit["stop_reasons"]) for unit in units if unit.get("phase"))
+        if count:
+            print(f"停止理由 {count}件")
+        if count > remaining:
+            print(f"先頭{remaining}件を表示します。全件は next または status で確認してください。")
+    for unit in units:
         if not unit.get("phase"):
             continue
         phase = unit["phase"]
@@ -699,7 +712,11 @@ def human(result):
             phase += "（再レビュー待ち）"
         print(f"工程　{unit.get('id', '')}　{phase}")
         if result["command"] in ("validate", "build"):
-            for reason in unit["stop_reasons"]:
+            reasons = unit["stop_reasons"]
+            if result["command"] == "validate":
+                reasons = reasons[:remaining]
+                remaining -= len(reasons)
+            for reason in reasons:
                 print("停止理由", reason)
             continue
         if route := unit.get("route"):
@@ -743,7 +760,7 @@ def human(result):
         if unit.get("test_plan_version"):
             print("テストの対応付けの版", unit["test_plan_version"])
         if unit.get("presentation") and unit["presentation"]["request_id"] != record.get("request_id"):
-            print("依頼ID", unit["presentation"]["request_id"])
+            print("依頼ID（AIが承認・取り下げに使用）", unit["presentation"]["request_id"])
             for ref in [unit["presentation"]["digest"], *unit["presentation"]["detail"]]:
                 print("提示", ref["path"])
         for target, version in unit.get("test_inputs", {}).items():
