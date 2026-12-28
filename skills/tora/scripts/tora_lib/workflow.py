@@ -32,6 +32,7 @@ def interview_action(proposal):
 
 PRESENTATION_GUIDANCE = "提示文は references/review.md の定型に従い、返信に依頼IDを含めるよう求めない"
 POLICY_CHECK = "specs/tora.yaml の review_policy を確認する"
+REREVIEW_ACTION = "現在の仕様を再レビューし、結果を記録する"
 WITHDRAWAL_GUIDANCE = "人が中止を決めた場合は"
 POLICY_GUIDANCE = {
     "personal": "個人（personal）は通常利用を中心に考える",
@@ -264,7 +265,7 @@ def review_prep(project, change, records, unit):
         for row in project.paths(key, "upstream"):
             if row["id"] in changed:
                 dependent.update(row["path"])
-    prep["affected_items"] = sorted(changed | dependent | set(unit.get("impact_candidates", [])))
+    prep["affected_items"] = sorted((dependent | set(unit.get("impact_candidates", []))) - changed)
     prep["settings_changed"] = [label for key, label in SETTING_LABELS.items()
                                 if before.get(key) != current.get(key)]
     if prep["settings_changed"]:
@@ -525,6 +526,10 @@ def impact_waiting(result, review, change, *, changes=None, completing=False):
     return waiting
 
 
+def missing_target_message(key):
+    return f"変更対象 {key} がありません。"
+
+
 def pending_stage(records, questions, topics, waived, waiting, *, needs_targets=False):
     if not latest(records, "interview"):
         if needs_targets:
@@ -556,7 +561,7 @@ def sequence_problem(records, revision, at, policy):
             reason = "レビュー後に仕様が変わりました。現在の版を再レビューしてください。"
             if latest(records, "approval"):
                 reason += " 以前の承認は失効しました。"
-            return stage("作成", [reason], action="現在の仕様を再レビューし、結果を記録する")
+            return stage("作成", [reason], action=REREVIEW_ACTION)
         return stage("レビュー", ["仕様レビューの記録がありません。"], back="作成")
     if problem := review_problem(review, policy):
         return stage("作成", [problem], action="仕様レビューの指摘を解消し、独立したレビューを記録する")
@@ -764,7 +769,7 @@ def evaluate(project, change, records, deleted, at, active_changes):
     missing = [key for key in targets["add"] + targets["update"] if key not in project.nodes]
     for key in missing:
         if key not in deleted and key not in project.unavailable:
-            project.issue("reference", ident, f"変更対象 {key} がありません。")
+            project.issue("reference", ident, missing_target_message(key))
     for key in targets["delete"]:
         if key in project.nodes:
             project.issue("judgment", ident, f"削除対象 {key} が残っています。")

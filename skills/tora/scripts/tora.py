@@ -15,8 +15,8 @@ from tora_lib.build import build, check_build_record_path
 from tora_lib.definitions import enabled_packs
 from tora_lib.project import CLI_VERSION, CONFIG, Project
 from tora_lib.revision import specification
-from tora_lib.workflow import (POLICY_CHECK, WITHDRAWAL_GUIDANCE, completion_problem, load_changes,
-                               make_completion, workflow)
+from tora_lib.workflow import (POLICY_CHECK, REREVIEW_ACTION, WITHDRAWAL_GUIDANCE, completion_problem,
+                               load_changes, make_completion, missing_target_message, workflow)
 from tora_lib.records import COMPLETION_GUIDANCE, append_record, recorded_at, validate_record
 
 
@@ -45,7 +45,7 @@ COMMANDS = {
     "next": "次にやることとして、変更単位ごとの工程、停止理由、戻り先、次の行動、人の判断、参照文書を表示します。",
     "validate": "構造、参照、承認記録の合否を表示します。全体像は status、次の行動は next で確認します。判断事項は警告です。工程の停止理由は検証結果と別に表示します。",
     "complete": "正本、実装、記録を再検証し、完了条件がそろった変更にだけ完了記録を追記します。",
-    "build": "検証に通った正本から生成目次 specs/spec.md、項目別Markdown specs/markdown/ 以下、閲覧HTML specs/spec.html を生成します。files は生成先です。",
+    "build": "検証に通った正本から生成目次 specs/spec.md、項目別Markdown specs/markdown/ 以下、閲覧HTML specs/spec.html を生成します。生成先の一覧は --json の files で確認できます。",
     "impact": "IDから上流と下流をたどります。直接は1辺、間接は2辺以上です。path は起点からの最短経路です。",
     "context": "IDと上下流の経路、関連する正本、関係、変更提案と判断記録を表示します。",
     "help": "全体の使い方を表示します。tora help <コマンド> と tora <コマンド> --help は同じ個別ヘルプを表示します。",
@@ -102,6 +102,7 @@ review_prep はレビュー依頼の下ごしらえです。mechanical_check は
 mode は full（全体）、diff（前回レビューからの差分と影響項目だけ）、current（現在の版はレビュー済み）のいずれかです。
 scope_items は全体レビューの対象範囲、context_items は上流・兄弟経路の文脈項目です。
 diff では changed_items（変わった項目）、affected_items（影響を受ける項目）、deleted_items（削除項目）、previous_findings（前回指摘）を示します。
+変更・影響・文脈の順に各項目を一度だけ数えます。削除項目は変更項目の内訳です。
 previous_findings は必須指摘だけです。削除項目の削除前の内容は保存済み正本 specs/.tora/revisions/<previous_revision>.json の content で確認します。
 前回レビューした版の保存済み正本がない場合や、設定・提案が変わった場合は full に戻し、reason に理由を示します。
 対象範囲が大きく変わったかどうかは機械では判定しません。大きく変わったと判断したら全体レビューに戻します。
@@ -120,7 +121,8 @@ changes の各要素も同じ項目だけです。仕様リビジョン、実装
 review_policy の確認点と中止する場合の案内は、人向け表示では次の行動と分けて示します。
 JSON の next_actions には両方の案内を含めます。
 references はスキルルート（SKILL.md のあるディレクトリ）からの相対パスです。
-レビュー工程では next_actions に review_prep の下ごしらえ案内（機械チェックの合否、全体／差分レビューの別、読む項目の件数と status 参照、判断観点）を含めます。項目の一覧は status の review_prep で確認します。
+targets.add の項目が未作成なら正本の作成とIDの確認を案内します。個別の検証エラーは --json の errors で確認できます。
+レビュー工程や作成工程での再レビュー待ちには next_actions に review_prep の下ごしらえ案内（機械チェックの合否、全体／差分レビューの別、読む項目の件数と status 参照、判断観点）を含めます。項目の一覧は status の review_prep で確認します。
 変更がない場合や全件が完了・取り下げ済みの場合も、全体の generated_state に生成物の状態、generated_outputs に案内を示します。
 review_prep がある変更単位にも generated_state を示します。current（一致）なら生成済み、stale（要再生成）や missing（未生成）なら再レビューの前にも build が必要です。
 工程が止まっていても検証に通れば成功します。
@@ -174,6 +176,7 @@ specs/tora.yaml の review_limit は連続レビューの上限（既定 2、詳
 判断事項 judgments（各 digest と解決 resolved）、停止理由 stop_reasons と警告 warnings を示します。"""
               + "\n" + INTAKE_EXCLUDE,
     "build": """project_revision は正本全体の版です。全体と各変更の revision の正本を保存します。
+人向け表示は生成結果と工程・停止理由の要約です。全体像は status、次の行動は next、保存した版と生成先の一覧は build --json の project_revision と files で確認します。
 生成物の照合に使う版とファイルごとの SHA-256 を specs/.tora/build.json に保存します。
 base_revision は保存した版、新規は empty です。完了後も承認時の受入条件の proposal を表示します。
 取り下げた変更の受入条件は、最新の提示の digest.json に保存した proposal を表示します。
@@ -479,7 +482,34 @@ def pack_command(project, args, result):
     return 0
 
 
-def execute(args, result):
+def guide_pending_additions(project, result, human_output):
+    """追加予定の正本だけを案内し、更新対象の欠落や他の参照エラーは個別に示す。"""
+    pending = {(ident, missing_target_message(key))
+               for ident, change in project.changes.items() for key in change["targets"]["add"]
+               if key not in project.nodes}
+    counts = {}
+    for error in project.errors:
+        ident = error["target"]
+        if error["category"] == "reference" and (ident, error["message"]) in pending:
+            counts[ident] = counts.get(ident, 0) + 1
+    if human_output:
+        result["errors"] = [
+            error for error in project.errors
+            if counts.get(error["target"], 0) <= 1 or error["category"] != "reference"
+            or (error["target"], error["message"]) not in pending
+        ]
+    for unit in result["changes"]:
+        count = counts.get(unit["id"])
+        if not count:
+            continue
+        action = (f"targets.add に登録した{count}件の正本が未作成です。"
+                  "作成途中なら登録したIDで項目・登録簿の行を作成する。"
+                  "作成済みならIDの書き間違い・作成漏れを確認する")
+        unit["next_actions"].insert(0, action)
+        result["next_actions"].insert(0, f"{unit['id']} の{action}")
+
+
+def execute(args, result, *, human_output=False):
     project = Project(Path.cwd())
     result["versions"] = project.versions
     if args.command == "pack":
@@ -505,6 +535,8 @@ def execute(args, result):
     base = result.copy()
     result.update(errors=project.errors, warnings=project.warnings, **state)
     if project.errors:
+        if args.command == "next":
+            guide_pending_additions(project, result, human_output)
         if args.command == "approve" and not any(error["category"] == "pack" for error in project.errors):
             result["message"] = "提示内容と検証エラーを確認し、request で新しい差分を提示してください。"
         return 1
@@ -626,6 +658,11 @@ def human(result):
     if result["command"] == "validate":
         print("検証合格" if result["ok"] else "検証不合格",
               f"エラー{result['error_count']}件", f"警告{result['warning_count']}件")
+    if result["command"] == "build":
+        print("生成成功" if result["ok"] else "生成失敗",
+              f"生成物 {result.get('generated_state', '不明')}",
+              f"エラー{len(result['errors'])}件", f"警告{len(result['warnings'])}件",
+              f"生成ファイル{len(result.get('files', []))}件")
     if "message" in result:
         print(result["message"])
     if "available" in result:
@@ -645,9 +682,11 @@ def human(result):
                 print(f"　依存込みで書けるもの（{labels}）")
                 print_pack_contents(available, names)
     for key, label in (("errors", "エラー"), ("warnings", "警告")):
+        if result["command"] == "build" and key == "warnings":
+            continue
         for issue in result[key]:
             print(f"{label}　{issue['target']}　{issue['message']}")
-    if result.get("project_revision"):
+    if result.get("project_revision") and result["command"] != "build":
         print("正本全体の仕様リビジョン", result["project_revision"])
     if result["command"] in ("status", "next") and "generated_state" in result:
         print("生成物", result["generated_state"], result["generated_outputs"])
@@ -655,8 +694,11 @@ def human(result):
     for unit in result.get("changes") or [result]:
         if not unit.get("phase"):
             continue
-        print(f"工程　{unit.get('id', '')}　{unit['phase']}")
-        if result["command"] == "validate":
+        phase = unit["phase"]
+        if phase == "作成" and REREVIEW_ACTION in unit.get("next_actions", []):
+            phase += "（再レビュー待ち）"
+        print(f"工程　{unit.get('id', '')}　{phase}")
+        if result["command"] in ("validate", "build"):
             for reason in unit["stop_reasons"]:
                 print("停止理由", reason)
             continue
@@ -695,7 +737,7 @@ def human(result):
             print("レビュー範囲",
                   f"対象{len(prep['scope_items'])}件、変更{len(prep['changed_items'])}件、"
                   f"影響{len(prep['affected_items'])}件、文脈{len(prep['context_items'])}件、"
-                  f"削除{len(prep['deleted_items'])}件（項目の一覧は status --json の review_prep）")
+                  f"削除{len(prep['deleted_items'])}件（変更の内訳。項目の一覧は status --json の review_prep）")
             if prep["mode"] != "current" and prep["previous_findings"]:
                 print(f"前回指摘{len(prep['previous_findings'])}件の解消確認を行う")
         if unit.get("test_plan_version"):
@@ -716,6 +758,8 @@ def human(result):
         if "completion_template" in unit:
             print("完了記録の雛形（確認用）")
             print(yaml.safe_dump([unit["completion_template"]], allow_unicode=True, sort_keys=False), end="")
+    if result["command"] == "build":
+        return
     if result["command"] == "request" and "files" in result:
         print("確認ダイジェスト specs/markdown/_project/digest.md（閲覧HTML specs/spec.html）")
     if record and result["command"] in ("request", "approve"):
@@ -798,7 +842,7 @@ def main(argv):
         elif args.command in RECORD_COMMANDS and not args.id:
             raise ValueError(f"変更IDを指定してください。{args.command} <変更ID> の形で実行します。")
         else:
-            code = execute(args, result)
+            code = execute(args, result, human_output=not output_json)
     except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
         result["message"] = str(error)
         result["stop_reasons"] = [str(error)]

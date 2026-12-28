@@ -386,6 +386,27 @@ class WorkflowTest(ProjectTest):
         self.assertIn("次の行動", output)
         self.assertNotIn("仕様リビジョン", output)
 
+    def test_next_groups_pending_additions_but_keeps_other_errors(self):
+        self.sample()
+        change = self.read(self.change)
+        added = [f"REQ-COUNT-{number:03d}" for number in range(2, 30)]
+        change["targets"]["add"] = added
+        self.write(self.change, change)
+        output = self.run_cli("next", expected=1, human=True)
+        self.assertIn("28件の正本が未作成", output)
+        self.assertIn("項目・登録簿の行を作成", output)
+        self.assertIn("IDの書き間違い・作成漏れ", output)
+        self.assertNotIn("変更対象 REQ-COUNT-", output)
+        for command in ("next", "validate"):
+            result = self.run_cli(command, expected=1)
+            self.assertEqual([error["message"] for error in result["errors"]],
+                             [f"変更対象 {key} がありません。" for key in added])
+        change["targets"]["update"] = ["REQ-COUNT-030"]
+        self.write(self.change, change)
+        output = self.run_cli("next", expected=1, human=True)
+        self.assertIn("28件の正本が未作成", output)
+        self.assertIn("変更対象 REQ-COUNT-030 がありません。", output)
+
     def test_interview_steps_and_reference_priority(self):
         self.run_cli("init", "--packs", "design,operations")
         interview = (SKILL / "references/interview.md").read_text()
@@ -840,7 +861,7 @@ class WorkflowTest(ProjectTest):
         for line in ("対象を差し替えるとき、`withdraw` は正本を元に戻さないため、取り下げ直後の正本を基準にすると引き継いだ変更が差分に出ない。",
                      "変更を引き継ぐ場合は、元の編集前の全体版、または元の変更単位の基準版から、差し替え後の全対象について追加対象のIDがなく、更新・削除対象のIDがある保存済みの版を選び、新しい変更単位の `base_revision` に指定する。",
                      "元の基準版が変更単位の版で、別の既存項目を更新・削除対象に加えるためにそのIDが基準版にない場合は、元の編集前の全体版で全対象の区分と引き継ぐ変更を確認する。",
-                     "全体版は、編集前の `build` が出力した `project_revision` の値で特定し、保存先は `specs/.tora/revisions/<版>.json` である。",
+                     "全体版は、編集前の `build --json` が出力した `project_revision` の値で特定し、保存先は `specs/.tora/revisions/<版>.json` である。",
                      "元の基準が `empty` で、差し替え後の対象がすべて追加対象の場合は、`empty` を新しい変更単位の `base_revision` に引き継ぐ。",
                      "適合する保存済みの版がなく、`empty` も引き継げない場合は、提示を止め、対象を分けるか当初の範囲で進めるかを依頼者に相談する。",
                      "提示前に、引き継ぐ変更が差分に含まれていることを確認する。"):
@@ -1151,6 +1172,22 @@ class WorkflowTest(ProjectTest):
         self.assertIn('lang="ja"', html)
         self.assertIn('type="search"', html)
         self.assertNotIn("<script src", html)
+
+    def test_build_human_summary_and_errors(self):
+        self.sample()
+        build = self.run_cli("build")
+        output = self.run_cli("build", human=True)
+        self.assertIn(f"生成成功 生成物 current エラー0件 警告0件 生成ファイル{len(build['files'])}件", output)
+        self.assertIn("工程　count　レビュー", output)
+        self.assertIn(build["changes"][0]["stop_reasons"][0], output)
+        for detail in ("仕様リビジョン", "レビュー範囲", "次の行動", "受入条件", *build["files"]):
+            self.assertNotIn(detail, output)
+        self.write(self.req, {**self.read(self.req), "uses_terms": ["未登録"]})
+        failure = self.run_cli("build", expected=1)
+        output = self.run_cli("build", expected=1, human=True)
+        self.assertIn("生成失敗 生成物 stale エラー1件", output)
+        self.assertIn(failure["errors"][0]["message"], output)
+        self.assertNotIn("次の行動", output)
 
     def test_generated_output_details(self):
         self.sample()
@@ -4935,8 +4972,15 @@ class WorkflowTest(ProjectTest):
         prep = unit["review_prep"]
         self.assertEqual(prep["mode"], "diff")
         self.assertEqual(prep["changed_items"], [REQ])
-        self.assertIn(REQ, prep["affected_items"])
+        self.assertEqual(unit["phase"], "作成")
+        self.assertNotIn(REQ, prep["affected_items"])
         self.assertIn(SPEC, prep["affected_items"])
+        items = prep["changed_items"] + prep["affected_items"] + prep["context_items"]
+        self.assertEqual(len(items), len(set(items)))
+        output = self.run_cli("next", human=True)
+        self.assertIn("工程　count　作成（再レビュー待ち）", output)
+        self.assertIn("現在の仕様を再レビューし、結果を記録する", output)
+        self.assertIn(f"変更項目1件と影響項目{len(prep['affected_items'])}件", output)
         self.assertEqual(prep["previous_findings"], ["空文字の扱いを明記する。"])
         guidance = next(action for action in unit["next_actions"] if "status の review_prep" in action)
         self.assertIn("差分レビュー", guidance)
@@ -5079,7 +5123,7 @@ class WorkflowTest(ProjectTest):
         prep = self.run_cli("status")["changes"][0]["review_prep"]
         self.assertEqual(prep["mode"], "diff")
         self.assertEqual(prep["changed_items"], [REQ])
-        self.assertTrue({REQ, SPEC, TEST} <= set(prep["affected_items"]))
+        self.assertTrue({SPEC, TEST} <= set(prep["affected_items"]))
 
     def add_second_spec(self):
         spec = self.read(self.sources / "items/SPEC-COUNT-001.yaml")
@@ -5105,7 +5149,8 @@ class WorkflowTest(ProjectTest):
         req["description"] = "入力の文字数を大きく表示する。"
         self.write(self.req, req)
         prep = self.run_cli("status")["changes"][0]["review_prep"]
-        self.assertTrue({REQ, SPEC, "SPEC-COUNT-002", TEST} <= set(prep["affected_items"]))
+        self.assertEqual(prep["changed_items"], [REQ])
+        self.assertTrue({SPEC, "SPEC-COUNT-002", TEST} <= set(prep["affected_items"]))
 
     def test_review_prep_affected_intermediate_problems_block(self):
         self.sample()
