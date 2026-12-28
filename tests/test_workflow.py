@@ -643,6 +643,13 @@ class WorkflowTest(ProjectTest):
                      "自由記述も受け付ける", "本文で番号付き選択肢を示す"):
             self.assertIn(term, interview)
 
+    def test_skill_entry_sections_and_terms(self):
+        entry = (SKILL / "SKILL.md").read_text().split("## 入口")[1].split("## 役割")[0]
+        headings = [line for line in entry.splitlines() if line.startswith("### ")]
+        self.assertEqual(headings, ["### 工程の流れ", "### 始め方", "### 依頼者への案内"])
+        self.assertIn("依頼者が提示された仕様を正式承認する", entry)
+        self.assertNotIn("提示された依頼を正式承認", entry)
+
     def test_requester_explanation_guidance(self):
         entry = (SKILL / "SKILL.md").read_text().split("## 入口")[1].split("## 役割")[0]
         for term in ("依頼者への説明では、スキル名や内部の決まり・手順書の文言を根拠として引用しない",
