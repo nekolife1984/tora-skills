@@ -93,7 +93,17 @@ intake は原典対応表ごとの配列です。取り込み以外では [] で
 提示済みで未完了の変更は can_withdraw が true なら withdraw で取り下げられます。
 取り下げた変更は工程が「取り下げ」になり、withdrawal に判断者、理由、日時と依頼IDを示します。
 重なる変更の先行順位は最初の承認日時で決まり、再承認後も維持されます。
-確認待ちの blocks は聞き取り、作成、レビュー、承認、実装、検証、完了のいずれかです。"""
+確認待ちの blocks は聞き取り、作成、レビュー、承認、実装、検証、完了のいずれかです。
+review_prep はレビュー依頼の下ごしらえです。mechanical_check は構造と必須欄、参照とリンク、未決事項と確認待ち、記録の形式、受入条件の有無を機械で確認した結果で、passed が真のときだけレビューを依頼します。
+mode は full（全体）、diff（前回レビューからの差分と影響項目だけ）、current（現在の版はレビュー済み）のいずれかです。
+scope_items は全体レビューの対象範囲、context_items は上流・兄弟経路の文脈項目です。
+diff では changed_items（変わった項目）、affected_items（影響を受ける項目）、deleted_items（削除項目）、previous_findings（前回指摘）を示します。
+previous_findings は必須指摘だけです。削除項目の削除前の内容は保存済み正本 specs/.tora/revisions/<previous_revision>.json の content で確認します。
+前回レビューした版の保存済み正本がない場合や、設定・提案が変わった場合は full に戻し、reason に理由を示します。
+対象範囲が大きく変わったかどうかは機械では判定しません。大きく変わったと判断したら全体レビューに戻します。
+警告（judgment）は mechanical_check の合否に入れず、warning_count に件数を示します。
+レビュー依頼前に build し、生成物が現在の正本と一致することを確認します。
+viewpoints はレビュアーに渡す判断観点です。観点ごとに担当を分けません。"""
 NEXT_STATE = f"""next は次にやること専用です。phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）と、
 操作できる場合の can_request、can_approve、can_implement、can_withdraw と、確認待ちで止まっている場合の confirmation_block を示します。
@@ -104,6 +114,7 @@ changes の各要素も同じ項目だけです。仕様リビジョン、実装
 review_policy の確認点と中止する場合の案内は、人向け表示では次の行動と分けて示します。
 JSON の next_actions には両方の案内を含めます。
 references はスキルルート（SKILL.md のあるディレクトリ）からの相対パスです。
+レビュー工程では next_actions に review_prep の下ごしらえ案内（機械チェックの合否、全体／差分レビューの別、読む項目の件数と status 参照、判断観点）を含めます。項目の一覧は status の review_prep で確認します。
 工程が止まっていても検証に通れば成功します。
 {IMAGE_IMPACT}
 確認待ちの blocks は聞き取り、作成、レビュー、承認、実装、検証、完了のいずれかです。"""
@@ -626,6 +637,20 @@ def human(result):
                 print("影響判断の根拠", target, unit["impact_basis"][target])
         if unit.get("review_policy"):
             print("レビュー方針", unit["review_policy"])
+        # 聞き取り記録がまだ無い単位では、機械チェックやレビュー方式を出さない。
+        if (prep := unit.get("review_prep")) and unit["phase"] != "聞き取り":
+            check = prep["mechanical_check"]
+            print("機械チェック", "合格" if check["passed"] else
+                  f"未合格（検証エラー{check['error_count']}件、未決・確認待ち{check['unresolved_count']}件）",
+                  f"警告{check['warning_count']}件")
+            modes = {"full": "全体レビュー", "diff": "差分レビュー", "current": "現在の版はレビュー済み"}
+            print("レビュー方式", modes[prep["mode"]], prep["reason"])
+            print("レビュー範囲",
+                  f"対象{len(prep['scope_items'])}件、変更{len(prep['changed_items'])}件、"
+                  f"影響{len(prep['affected_items'])}件、文脈{len(prep['context_items'])}件、"
+                  f"削除{len(prep['deleted_items'])}件（項目の一覧は status --json の review_prep）")
+            if prep["mode"] != "current" and prep["previous_findings"]:
+                print(f"前回指摘{len(prep['previous_findings'])}件の解消確認を行う")
         if unit.get("test_plan_version"):
             print("テストの対応付けの版", unit["test_plan_version"])
         if unit.get("presentation") and unit["presentation"]["request_id"] != record.get("request_id"):

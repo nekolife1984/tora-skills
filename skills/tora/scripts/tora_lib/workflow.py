@@ -12,7 +12,7 @@ from .intake import load_maps, summarize
 from .project import CHANGES, read_yaml
 from .testing import latest_test_results, plan_problem, test_requirements
 from .records import CHANGE, PHASES, recorded_at, validate_change, validate_record
-from .revision import digest, implementation_files, implementation_version, specification
+from .revision import digest, implementation_files, implementation_version, snapshot, specification
 
 
 def interview_action(proposal):
@@ -160,6 +160,148 @@ def review_problem(review, policy):
     if findings := required_findings(review, policy):
         return "必須指摘が残っています。 " + "、".join(findings)
     return None
+
+
+REVIEW_VIEWPOINTS = [
+    "想定する使い方で必要な振る舞いが決まっているか",
+    "項目間の意味の整合が取れているか",
+    "実現できる内容になっているか",
+    "利用者範囲に応じた必須と推奨の線引きが妥当か",
+    "初見で何をすべきか分かるか",
+]
+MECHANICAL_CHECKS = ["構造と必須欄", "参照とリンク", "未決事項と確認待ち", "記録の形式", "受入条件の有無"]
+SETTING_LABELS = {"purpose": "目的", "title": "題名", "domains": "ドメイン名", "proposal": "提案",
+                  "preserved_behaviors": "変えない振る舞い", "review_policy": "レビュー方針",
+                  "definitions": "項目定義", "references": "参照資料", "source_maps": "原典対応表",
+                  "targets": "変更対象", "base_revision": "基準版", "format": "形式の版", "id": "ID規則"}
+
+
+def review_prep(project, change, records, unit):
+    """レビュー依頼の下ごしらえ。機械チェックの結果と、読む範囲を機械で出す。"""
+    scope = project.scope(change)
+    prep = {
+        "mechanical_check": {"passed": False, "checks": list(MECHANICAL_CHECKS),
+                             "error_count": 0, "unresolved_count": 0, "warning_count": 0},
+        "mode": "full", "reason": "前回のレビューがないため、対象範囲全体をレビューします。",
+        "previous_revision": None, "scope_items": sorted(scope),
+        "changed_items": [], "affected_items": [], "context_items": [], "deleted_items": [],
+        "settings_changed": [], "previous_findings": [],
+        "previous_findings_scope": "previous_findings は前回レビューの必須指摘だけです。推奨指摘は含みません。",
+        "viewpoints": list(REVIEW_VIEWPOINTS),
+        "generated_outputs": "レビュー依頼前に build し、生成物が現在の正本と一致することを確認してください。",
+        "warnings_note": "警告（judgment）は機械チェックの合否には入れません。読む範囲の警告はレビュアーが判断してください。",
+        "scope_change_note": "対象範囲が大きく変わったかどうかは機械では判定しません。大きく変わったと判断したら全体レビューに戻してください。",
+    }
+
+    def finish():
+        # レビューで読む項目（対象範囲・影響候補・変更項目・影響項目）の
+        # エラー・未決を機械チェックに数える。
+        # 差分レビューでは対象範囲内の上流も文脈に含める。
+        context = {row["id"] for key in (set(prep["changed_items"]) | set(prep["affected_items"])
+                                         | set(unit.get("impact_candidates", [])))
+                   for row in project.paths(key, "upstream")}
+        context -= set(prep["changed_items"]) | set(prep["affected_items"])
+        if prep["mode"] != "diff":
+            context -= scope
+        prep["context_items"] = sorted(context)
+        checked = (scope | set(unit.get("impact_candidates", []))
+                   | set(prep["changed_items"]) | set(prep["affected_items"]))
+        questions, topics, waived = pending(records, unit.get("revision"), date.today())
+        unresolved = set(questions) | {topic for topic in topics if not waived.get(topic)}
+        # 取り込みの未解決の判断事項は停止理由に含まれる。
+        for summary in unit.get("intake", []):
+            unresolved.update(summary.get("stop_reasons", []))
+        for key in sorted(checked):
+            item = project.nodes.get(key, {})
+            unresolved.update(item.get("open_questions", []))
+            # 後工程を止めるだけの確認待ちは、レビュー依頼を止める理由にしない。
+            unresolved.update(row["what"] for row in item.get("pending_confirmations", [])
+                              if row["blocks"] in ("聞き取り", "作成", "レビュー")
+                              and not waived.get(row["what"]))
+        # 他の変更単位の項目だけのエラーは除く。登録簿の行（glossary:行キー形式）や
+        # ファイル全体のエラーは当該単位にも数える。自単位と共有する項目は除かない。
+        others = {key for key in set(project.nodes) - checked if ":" not in key}
+        others |= set(project.changes) - {change["id"]}
+        others |= {key for ident, other in project.changes.items() if ident != change["id"]
+                   for ids in other["targets"].values() for key in ids}
+        others -= checked
+        errors = [error for error in project.errors if error["target"] not in others]
+        warning_targets = checked | context | {change["id"], "glossary"}
+        warnings = [warning for warning in project.warnings if warning["target"] in warning_targets]
+        prep["mechanical_check"] = {
+            "passed": not errors and not unresolved and bool(unit.get("semantic_targets")),
+            "checks": list(MECHANICAL_CHECKS),
+            "error_count": len(errors), "unresolved_count": len(unresolved),
+            "warning_count": len(warnings)}
+        return prep
+
+    review = latest(records, "review")
+    if not review:
+        return finish()
+    prep["previous_revision"] = review["revision"]
+    prep["previous_findings"] = required_findings(review, project.config["review_policy"])
+    if review["revision"] == unit.get("revision"):
+        prep.update(mode="current", reason="現在の版はレビュー済みです。")
+        return finish()
+    try:
+        before = load_snapshot(project, review["revision"])
+    except (OSError, ValueError, KeyError, TypeError):
+        prep["reason"] = "前回レビューした版の保存済み正本がないため、対象範囲全体をレビューします。"
+        return finish()
+    current = snapshot(project, change)
+    before_content, current_content = before.get("content", {}), current.get("content", {})
+    changed = {key for key in set(before_content) | set(current_content)
+               if before_content.get(key) != current_content.get(key)
+               or before.get("image_hashes", {}).get(key) != current.get("image_hashes", {}).get(key)}
+    prep["changed_items"] = sorted(changed)
+    prep["deleted_items"] = sorted(key for key in changed
+                                   if before_content.get(key) is not None
+                                   and current_content.get(key) is None)
+    targets = {key for ids in change["targets"].values() for key in ids}
+    # 変更項目に依存する下流項目は、対象でなくても影響項目に入れる。
+    # 複数経路の中間項目や、非対象の上流項目を変更した場合のその他の下流も含む。
+    dependent = {row["id"] for key in changed for row in project.paths(key, "downstream")}
+    for key in targets | set(unit.get("impact_candidates", [])):
+        for row in project.paths(key, "upstream"):
+            if row["id"] in changed:
+                dependent.update(row["path"])
+    prep["affected_items"] = sorted(changed | dependent | set(unit.get("impact_candidates", [])))
+    prep["settings_changed"] = [label for key, label in SETTING_LABELS.items()
+                                if before.get(key) != current.get(key)]
+    if prep["settings_changed"]:
+        prep["reason"] = ("設定や提案が変わったため、対象範囲全体をレビューします（"
+                          + "、".join(prep["settings_changed"]) + "）。")
+        return finish()
+    prep.update(mode="diff",
+                reason="前回レビューからの差分と影響を受ける項目、前回指摘の解消確認だけをレビューします。")
+    return finish()
+
+def review_prep_guidance(prep):
+    check = prep["mechanical_check"]
+    if not check["passed"]:
+        return (f"機械チェック未合格（検証エラー{check['error_count']}件、"
+                f"未決・確認待ち{check['unresolved_count']}件）。"
+                "レビューを依頼する前に直して再検証する")
+    head = ("レビュー依頼の下ごしらえ: 機械チェック合格済み（" + "、".join(check["checks"]) + "）。"
+            "依頼前に build し、生成物が現在の正本と一致することを確認する。"
+            f"警告（judgment）{check['warning_count']}件は合否に入れていないため、読む範囲の警告はレビュアーが判断する。")
+    viewpoints = "判断観点（" + "、".join(prep["viewpoints"]) + "）"
+    previous = ""
+    if prep["previous_revision"]:
+        previous = (f"前回指摘（必須指摘{len(prep['previous_findings'])}件、推奨は含まない）の"
+                    "解消確認も行う。")
+    deleted = ""
+    if prep["deleted_items"]:
+        deleted = (f"削除項目{len(prep['deleted_items'])}件の削除前の内容は、保存済み正本 "
+                   f"specs/.tora/revisions/{prep['previous_revision']}.json の content で確認する。")
+    if prep["mode"] == "diff":
+        return (head + f"差分レビューとし、status の review_prep にある変更項目{len(prep['changed_items'])}件と"
+                f"影響項目{len(prep['affected_items'])}件と文脈項目（上流・兄弟経路）{len(prep['context_items'])}件だけを読む。"
+                f"{previous}{deleted}{viewpoints}で判断し、全体を読み直さない。"
+                "対象範囲が大きく変わったと判断したら全体レビューに戻す（機械では判定しない）")
+    return (head + f"全体レビューとし、status の review_prep にある対象範囲{len(prep['scope_items'])}件と"
+            f"文脈項目{len(prep['context_items'])}件を読む。{previous}{deleted}{viewpoints}だけを渡し、"
+            "機械で確認済みのことを再確認させない。観点ごとに担当を分けない")
 
 
 def apply_review_limit(unit, records, config):
@@ -713,6 +855,10 @@ def workflow(project, completion_id=None, completed_at=None):
                       active_changes)
              for ident, change in project.changes.items()]
     serialize(project, units, records)
+    for unit in units:
+        if unit["phase"] not in ("完了", "取り下げ"):
+            unit["review_prep"] = review_prep(project, project.changes[unit["id"]],
+                                              records[unit["id"]], unit)
     focus = POLICY_GUIDANCE[project.config["review_policy"]]
     guidance = (f"{POLICY_CHECK}。{focus}。"
                 "個人情報・認証情報・金銭・法規制の確認は全範囲で必須")
@@ -726,6 +872,13 @@ def workflow(project, completion_id=None, completed_at=None):
                     "--actor <判断者> --reason <理由> で取り下げを記録する")
                 if "references/review.md" not in unit["references"]:
                     unit["references"].append("references/review.md")
+        prep = unit.get("review_prep")
+        if prep and (unit["phase"] == "レビュー"
+                     or (prep["previous_revision"] and prep["mode"] != "current")) \
+                and not any("上限" in reason and "人の判断" in reason for reason in unit["stop_reasons"]):
+            unit["next_actions"].append(review_prep_guidance(prep))
+            if "references/review.md" not in unit["references"]:
+                unit["references"].append("references/review.md")
         if unit["phase"] == "作成" or (unit["phase"] == "実装" and not project.errors):
             unit["next_actions"].append(guidance)
         if unit["intake"]:

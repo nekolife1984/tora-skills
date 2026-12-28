@@ -4518,3 +4518,350 @@ class WorkflowTest(ProjectTest):
         self.write(path, {"id": "broken"})
         self.assertNotIn("tora complete", self.run_cli("next", expected=1, human=True))
         self.assertNotIn("completion_template", self.run_cli("next", expected=1)["changes"][0])
+
+    def test_review_prep_full_then_diff(self):
+        self.sample()
+        unit = self.run_cli("status")["changes"][0]
+        prep = unit["review_prep"]
+        self.assertEqual(prep["mode"], "full")
+        self.assertTrue(prep["mechanical_check"]["passed"])
+        self.assertIn("参照とリンク", prep["mechanical_check"]["checks"])
+        self.assertTrue(any("機械チェック合格済み" in action for action in unit["next_actions"]))
+        self.assertTrue(any("観点ごとに担当を分けない" in action for action in unit["next_actions"]))
+        self.run_cli("build")
+        review = self.review(unit["revision"], unit["impact_basis"])
+        review["findings"] = ["空文字の扱いを明記する。"]
+        self.append(review)
+        req = self.read(self.req)
+        req["description"] = "入力の文字数を大きく表示する。"
+        self.write(self.req, req)
+        unit = self.run_cli("status")["changes"][0]
+        prep = unit["review_prep"]
+        self.assertEqual(prep["mode"], "diff")
+        self.assertEqual(prep["changed_items"], [REQ])
+        self.assertIn(REQ, prep["affected_items"])
+        self.assertIn(SPEC, prep["affected_items"])
+        self.assertEqual(prep["previous_findings"], ["空文字の扱いを明記する。"])
+        guidance = next(action for action in unit["next_actions"] if "status の review_prep" in action)
+        self.assertIn("差分レビュー", guidance)
+        self.assertNotIn(REQ, guidance)
+        self.assertIn("前回指摘（必須指摘1件、推奨は含まない）の解消確認も行う", guidance)
+        self.assertIn("文脈項目（上流・兄弟経路）4件", guidance)
+        self.assertIn("判断観点（", guidance)
+        self.assertIn("項目間の意味の整合が取れているか", guidance)
+        human = self.run_cli("status", human=True)
+        self.assertIn("機械チェック 合格", human)
+        self.assertIn("レビュー方式 差分レビュー", human)
+
+    def test_review_prep_unresolved_and_missing_snapshot(self):
+        self.sample()
+        self.append({"type": "question", "topic": "表示位置"})
+        unit = self.run_cli("status")["changes"][0]
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+        self.assertEqual(unit["review_prep"]["mechanical_check"]["unresolved_count"], 1)
+        self.append({"type": "decision", "topic": "表示位置", "actor": "依頼者",
+                     "reason": "決めた", "outcome": "resolved"})
+        unit = self.run_cli("status")["changes"][0]
+        self.assertTrue(unit["review_prep"]["mechanical_check"]["passed"])
+        # build していない版をレビューしたことにすると、保存済み正本がなく全体に戻る。
+        review = self.review(unit["revision"], unit["impact_basis"])
+        self.append(review)
+        req = self.read(self.req)
+        req["description"] = "入力の文字数を大きく表示する。"
+        self.write(self.req, req)
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertEqual(prep["mode"], "full")
+        self.assertIn("保存済み正本がない", prep["reason"])
+
+    def test_review_prep_guidance_documented(self):
+        text = (SKILL / "references/review.md").read_text(encoding="utf-8")
+        for phrase in ("レビュー依頼の下ごしらえと差分レビュー", "機械チェック合格済み",
+                       "changed_items", "affected_items", "観点ごとに担当を分けて並列にレビューしない"):
+            self.assertIn(phrase, text)
+        self.assertIn("review_prep", self.run_cli("help", "status", human=True))
+
+    def test_review_prep_late_confirmation_and_reference_change(self):
+        self.sample()
+        req = self.read(self.req)
+        req["pending_confirmations"] = [{"what": "実機確認", "owner": "依頼者",
+                                         "evidence": "操作結果", "blocks": "完了"}]
+        self.write(self.req, req)
+        unit = self.run_cli("status")["changes"][0]
+        self.assertEqual(unit["phase"], "レビュー")
+        self.assertTrue(unit["review_prep"]["mechanical_check"]["passed"])
+        self.run_cli("build")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        change = self.read(self.change)
+        change["references"] = [{"source": "依頼文", "version": "2"}]
+        self.write(self.change, change)
+        unit = self.run_cli("status")["changes"][0]
+        prep = unit["review_prep"]
+        self.assertEqual(prep["mode"], "full")
+        self.assertIn("参照資料", prep["settings_changed"])
+        self.assertTrue(any("機械チェック合格済み" in action for action in unit["next_actions"]))
+
+    def test_review_prep_glossary_error_blocks(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        data = self.read(glossary)
+        data["terms"].append({"term": "長さ", "definition": "入力の長さ。", "aliases": ["文字数"]})
+        self.write(glossary, data)
+        unit = self.run_cli("status", expected=1)["changes"][0]
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+        self.assertGreaterEqual(unit["review_prep"]["mechanical_check"]["error_count"], 1)
+
+    def test_review_prep_shared_item_error_blocks(self):
+        self.sample()
+        other = self.read(self.change)
+        other["id"] = "other"
+        other["targets"] = {"add": [], "update": [REQ], "delete": []}
+        self.write(self.specs / "changes/other.yaml", other)
+        req = self.read(self.req)
+        req["upstream"].append({"relation": "governed_by", "id": "POL-COUNT-999"})
+        self.write(self.req, req)
+        units = self.run_cli("status", expected=1)["changes"]
+        unit = next(row for row in units if row["id"] == "count")
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+        self.assertGreaterEqual(unit["review_prep"]["mechanical_check"]["error_count"], 1)
+
+    def test_review_prep_registry_row_duplicate_blocks(self):
+        self.sample()
+        glossary = self.sources / "glossary.yaml"
+        data = self.read(glossary)
+        row = {"term": "長さ", "definition": "入力の長さ。"}
+        data["terms"].extend([row, dict(row)])
+        self.write(glossary, data)
+        unit = self.run_cli("status", expected=1)["changes"][0]
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+        self.assertGreaterEqual(unit["review_prep"]["mechanical_check"]["error_count"], 1)
+
+    def test_review_prep_impact_candidate_problems_block(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"].remove(TEST)
+        self.write(self.change, change)
+        test_path = self.sources / "items/TEST-COUNT-001.yaml"
+        test = self.read(test_path)
+        test["open_questions"] = ["絵文字の数え方をどうするか"]
+        self.write(test_path, test)
+        unit = self.run_cli("status")["changes"][0]
+        self.assertIn(TEST, unit["impact_candidates"])
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+        self.assertGreaterEqual(unit["review_prep"]["mechanical_check"]["unresolved_count"], 1)
+        test.pop("open_questions")
+        test["upstream"].append({"relation": "verifies", "id": "SPEC-COUNT-999"})
+        self.write(test_path, test)
+        unit = self.run_cli("status", expected=1)["changes"][0]
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+        self.assertGreaterEqual(unit["review_prep"]["mechanical_check"]["error_count"], 1)
+
+    def test_review_prep_diff_includes_intermediate_items(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"] = {"add": [TEST], "update": [], "delete": []}
+        self.write(self.change, change)
+        unit = self.run_cli("status")["changes"][0]
+        self.run_cli("build")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        req = self.read(self.req)
+        req["description"] = "入力の文字数を大きく表示する。"
+        self.write(self.req, req)
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertEqual(prep["mode"], "diff")
+        self.assertEqual(prep["changed_items"], [REQ])
+        self.assertTrue({REQ, SPEC, TEST} <= set(prep["affected_items"]))
+
+    def add_second_spec(self):
+        spec = self.read(self.sources / "items/SPEC-COUNT-001.yaml")
+        spec["id"] = "SPEC-COUNT-002"
+        spec["title"] = "文字数の計算（別経路）"
+        self.write(self.sources / "items/SPEC-COUNT-002.yaml", spec)
+        return spec
+
+    def test_review_prep_diff_includes_all_paths(self):
+        self.sample()
+        self.add_second_spec()
+        test_path = self.sources / "items/TEST-COUNT-001.yaml"
+        test = self.read(test_path)
+        test["upstream"].append({"relation": "verifies", "id": "SPEC-COUNT-002"})
+        self.write(test_path, test)
+        change = self.read(self.change)
+        change["targets"] = {"add": [TEST], "update": [], "delete": []}
+        self.write(self.change, change)
+        unit = self.run_cli("status")["changes"][0]
+        self.run_cli("build")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        req = self.read(self.req)
+        req["description"] = "入力の文字数を大きく表示する。"
+        self.write(self.req, req)
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertTrue({REQ, SPEC, "SPEC-COUNT-002", TEST} <= set(prep["affected_items"]))
+
+    def test_review_prep_affected_intermediate_problems_block(self):
+        self.sample()
+        spec2 = self.add_second_spec()
+        spec2["open_questions"] = ["別経路の数え方をどうするか"]
+        self.write(self.sources / "items/SPEC-COUNT-002.yaml", spec2)
+        test_path = self.sources / "items/TEST-COUNT-001.yaml"
+        test = self.read(test_path)
+        test["upstream"].append({"relation": "verifies", "id": "SPEC-COUNT-002"})
+        self.write(test_path, test)
+        change = self.read(self.change)
+        change["targets"] = {"add": [SPEC], "update": [], "delete": []}
+        self.write(self.change, change)
+        unit = self.run_cli("status")["changes"][0]
+        self.assertIn(TEST, unit["impact_candidates"])
+        self.run_cli("build")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        req = self.read(self.req)
+        req["description"] = "入力の文字数を大きく表示する。"
+        self.write(self.req, req)
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertIn("SPEC-COUNT-002", prep["affected_items"])
+        self.assertFalse(prep["mechanical_check"]["passed"])
+        self.assertGreaterEqual(prep["mechanical_check"]["unresolved_count"], 1)
+
+    def test_review_prep_recommendations_scope_context_and_guidance(self):
+        self.sample()
+        unit = self.run_cli("status")["changes"][0]
+        prep = unit["review_prep"]
+        self.assertTrue({REQ, SPEC, TEST} <= set(prep["scope_items"]))
+        self.assertIn("必須指摘だけ", prep["previous_findings_scope"])
+        self.assertIn("build", prep["generated_outputs"])
+        self.assertIn("judgment", prep["warnings_note"])
+        self.assertIn("機械では判定しません", prep["scope_change_note"])
+        self.assertIn("review_prep", self.run_cli("help", "next", human=True))
+        text = (SKILL / "references/review.md").read_text(encoding="utf-8")
+        for phrase in ("scope_items", "context_items", "deleted_items", "形式の版・ID規則",
+                       "全体レビューに戻った場合も、前回指摘の解消確認",
+                       "大きく変わったかどうかは機械では判定せず"):
+            self.assertIn(phrase, text)
+
+    def test_review_prep_other_unit_error_and_record_format(self):
+        self.sample()
+        other = self.read(self.change)
+        other["id"] = "other"
+        other["targets"] = {"add": [], "update": [], "delete": []}
+        other["records"] = [{"type": "interview", "agreed": [], "unresolved": []},
+                            {"type": "question"}]
+        self.write(self.specs / "changes/other.yaml", other)
+        units = self.run_cli("status", expected=1)["changes"]
+        unit = next(row for row in units if row["id"] == "count")
+        # 他単位だけの記録形式エラーでは、当該単位の機械チェックを落とさない。
+        self.assertTrue(unit["review_prep"]["mechanical_check"]["passed"])
+        # 自単位の記録形式エラーは落とす。
+        self.append({"type": "question"})
+        unit = next(row for row in self.run_cli("status", expected=1)["changes"]
+                    if row["id"] == "count")
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+
+    def test_review_prep_no_interview_human_display(self):
+        self.sample()
+        change = self.read(self.change)
+        change["records"] = []
+        self.write(self.change, change)
+        human = self.run_cli("status", human=True)
+        self.assertNotIn("機械チェック", human)
+        self.assertNotIn("レビュー方式", human)
+
+    def test_review_prep_intake_judgment_blocks(self):
+        shutil.copytree(ROOT / "examples/sample-intake/specs", self.specs,
+                        ignore=shutil.ignore_patterns("spec.md", "spec.html", "markdown"))
+        shutil.copytree(ROOT / "examples/sample-intake/docs", self.root / "docs")
+        self.run_cli("init")
+        source_map = self.specs / "intake/count.source-map.yaml"
+        data = self.read(source_map)
+        data["judgments"] = [{"topic": "数え方の食い違い", "kind": "conflict",
+                              "reason": "原典と仕様で数え方が違う。", "entries": ["result"]}]
+        self.write(source_map, data)
+        unit = self.run_cli("status")["changes"][0]
+        self.assertTrue(unit["intake"])
+        # 判断事項が未解決の間は機械チェック合格にしない。
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+        self.assertEqual(unit["review_prep"]["mechanical_check"]["unresolved_count"], 1)
+
+    def test_review_prep_full_context_warning_only(self):
+        self.sample()
+        self.add_second_spec()
+        test_path = self.sources / "items/TEST-COUNT-001.yaml"
+        test = self.read(test_path)
+        test["upstream"].append({"relation": "verifies", "id": "SPEC-COUNT-002"})
+        self.write(test_path, test)
+        change = self.read(self.change)
+        change["targets"] = {"add": ["SPEC-COUNT-002"], "update": [], "delete": []}
+        self.write(self.change, change)
+        spec_path = self.sources / "items/SPEC-COUNT-001.yaml"
+        spec = self.read(spec_path)
+        spec["open_questions"] = ["別経路の数え方をどうするか"]
+        self.write(spec_path, spec)
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertEqual(prep["mode"], "full")
+        self.assertEqual(prep["context_items"], [SPEC])
+        self.assertTrue(set(prep["context_items"]).isdisjoint(prep["scope_items"]))
+        self.assertEqual(prep["mechanical_check"]["warning_count"], 1)
+        self.assertTrue(prep["mechanical_check"]["passed"])
+
+    def test_review_prep_deleted_and_sibling_context(self):
+        self.sample()
+        spec2 = self.add_second_spec()
+        test_path = self.sources / "items/TEST-COUNT-001.yaml"
+        test = self.read(test_path)
+        test["upstream"].append({"relation": "verifies", "id": "SPEC-COUNT-002"})
+        self.write(test_path, test)
+        change = self.read(self.change)
+        change["targets"] = {"add": ["SPEC-COUNT-002"], "update": [], "delete": []}
+        self.write(self.change, change)
+        unit = self.run_cli("status")["changes"][0]
+        self.run_cli("build")
+        review = self.review(unit["revision"], unit["impact_basis"])
+        review["findings"] = ["必須の指摘。"]
+        self.append(review)
+        # 非対象の上流を変えると、兄弟経路の項目が文脈または影響に入る。
+        req = self.read(self.req)
+        req["description"] = "入力の文字数を大きく表示する。"
+        self.write(self.req, req)
+        unit = self.run_cli("status")["changes"][0]
+        prep = unit["review_prep"]
+        self.assertIn("SPEC-COUNT-002", prep["affected_items"] + prep["context_items"])
+        self.assertEqual(prep["previous_findings"], ["必須の指摘。"])
+        # 対象項目を消すと削除項目として出て、保存済み正本への案内が出る。
+        (self.sources / "items/SPEC-COUNT-002.yaml").unlink()
+        unit = self.run_cli("status", expected=1)["changes"][0]
+        prep = unit["review_prep"]
+        self.assertIn("SPEC-COUNT-002", prep["deleted_items"])
+
+    def test_review_prep_context_includes_scope_upstream(self):
+        self.sample()
+        unit = self.run_cli("status")["changes"][0]
+        self.run_cli("build")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        spec = self.read(self.sources / "items/SPEC-COUNT-001.yaml")
+        spec["title"] = "文字数の計算（改題）"
+        self.write(self.sources / "items/SPEC-COUNT-001.yaml", spec)
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertEqual(prep["mode"], "diff")
+        self.assertIn(REQ, prep["context_items"])
+
+    def test_review_prep_deleted_guidance_on_full_review(self):
+        self.sample()
+        unit = self.run_cli("status")["changes"][0]
+        self.run_cli("build")
+        review = self.review(unit["revision"], unit["impact_basis"])
+        review["findings"] = ["必須の指摘。"]
+        self.append(review)
+        (self.sources / "items/TEST-COUNT-001.yaml").unlink()
+        change = self.read(self.change)
+        for group in change["targets"].values():
+            if TEST in group:
+                group.remove(TEST)
+        change["references"] = [{"source": "依頼文", "version": "2"}]
+        self.write(self.change, change)
+        unit = self.run_cli("status")["changes"][0]
+        prep = unit["review_prep"]
+        self.assertEqual(prep["mode"], "full")
+        self.assertIn(TEST, prep["deleted_items"])
+        guidance = next(action for action in unit["next_actions"] if "status の review_prep" in action)
+        self.assertIn("前回指摘（必須指摘1件、推奨は含まない）の解消確認も行う", guidance)
+        self.assertIn(f"保存済み正本 specs/.tora/revisions/{review['revision']}.json", guidance)
+        human = self.run_cli("status", human=True)
+        self.assertIn("前回指摘1件の解消確認を行う", human.splitlines())
