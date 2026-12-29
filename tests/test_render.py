@@ -675,6 +675,40 @@ class RenderTest(ProjectTest):
         self.assertIn("表示位置", listing.split("確認待ち　1件")[1])
         self.assertIn("確認待ち 1件", pages["_digest"]["main"])
 
+    def test_confirmation_rows_match_markdown_and_html_counts_and_links(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"].remove(TEST)
+        self.write(self.change, change)
+        common, downstream = "文字の数え方", "期待値の確認"
+        pending = {"what": common, "owner": "依頼者", "evidence": "回答", "blocks": "レビュー"}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "pending_confirmations": [
+            pending, {**pending, "what": downstream}, {**pending, "what": "検証方法", "blocks": "検証"},
+        ]})
+        self.defer_impacts(self.run_cli("status"))
+        self.run_cli("build")
+
+        pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_open-questions", "_digest"])
+        self.assertIn("確認待ち（2件）", pages[""]["menu"])
+        self.assertIn("確認待ち　2件", (self.specs / "spec.md").read_text())
+        for name, heading in (("open-questions", "確認待ち　2件"), ("digest", "確認待ち 2件")):
+            markdown = (self.specs / "markdown/_project" / f"{name}.md").read_text()
+            html = pages[f"_{name}"]["main"]
+            self.assertIn(heading, markdown)
+            self.assertIn(heading, html)
+            markdown = markdown.split("## 確認待ち", 1)[1].split("\n## ", 1)[0]
+            html = html.split("<h3>確認待ち", 1)[1].split("</section>", 1)[0]
+            for content in (markdown, html):
+                self.assertNotIn("検証方法", content)
+                for topic in (common, downstream):
+                    self.assertEqual(content.count(topic), 1)
+            for topic, link in ((common, "../changes/change-count.md"), (downstream, f"../items/{TEST}.md")):
+                self.assertIn(link, next(line for line in markdown.splitlines() if topic in line))
+            for topic, link in ((common, "#_changes/count"), (downstream, f"#{TEST}")):
+                self.assertIn(link, html.split(topic)[0].rsplit("<tr>", 1)[-1])
+
     def test_empty_digest_and_project_pages(self):
         self.run_cli("init")
         self.run_cli("build")

@@ -240,8 +240,8 @@ class Project:
         self.edges = []
         self.changes = {}
         self.change_questions = {}
-        self.change_confirmations = {}
-        self.impact_confirmations = set()
+        self.confirmation_rows = []
+        self.approval_confirmations = {}
         self.change_paths = {}
         self.source_maps = {}
         self.source_digests = {}

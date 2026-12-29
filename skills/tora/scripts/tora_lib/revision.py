@@ -151,8 +151,8 @@ def build_inputs(project, revision, units):
             # 完了・取り下げ済みの変更では原典がなくても生成できる。
             sources[name] = None
     rendering = {"units": [rendering_unit(unit) for unit in units],
-                 "questions": project.change_questions, "confirmations": project.change_confirmations,
-                 "impact_confirmations": sorted(project.impact_confirmations),
+                 "questions": project.change_questions, "confirmations": project.confirmation_rows,
+                 "approval_confirmations": project.approval_confirmations,
                  "warnings": project.warnings, "errors": project.errors}
     return {"revision": revision, "changes": digest(project.changes), "rendering": digest(rendering),
             "config": digest(project.config), "source_maps": digest(project.source_maps),

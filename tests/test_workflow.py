@@ -1,6 +1,7 @@
 from contextlib import redirect_stdout
 import hashlib
 from io import StringIO
+from itertools import permutations, product
 import json
 import os
 from datetime import date, datetime, timedelta
@@ -26,7 +27,7 @@ from tora_lib.project import Project
 from tora_lib.records import validate_record
 from tora_lib.revision import implementation, snapshot, specification
 from tora_lib.testing import make_plan
-from tora_lib.workflow import load_changes, unchanged_bugfix
+from tora_lib.workflow import collect_pending_sources, confirmation_rows, load_changes, review_topics, unchanged_bugfix
 from tora_lib.workflow import completion_digest, completion_problem, review_problem
 
 REQ = "REQ-COUNT-001"
@@ -234,6 +235,148 @@ class ProjectTest(unittest.TestCase):
     def approve(self, record, expected=0):
         return self.run_cli("approve", "count", "--request-id", record["request_id"],
                             "--actor", "依頼者", expected=expected)
+
+
+class ConfirmationAggregationTest(unittest.TestCase):
+    def test_unit_scope_exceptions_and_stages(self):
+        today = date(2026, 1, 1)
+
+        def collect(ident, targets, scope, impacts, records):
+            change = {"id": ident, "targets": {"add": targets}}
+            unit = {"revision": ident, "impact_candidates": impacts}
+            if ident in exceptions:
+                records = [*records, {"type": "exception", "topic": topic,
+                                      "revision": ident, "expires": today.isoformat()}]
+            return collect_pending_sources(nodes, change, unit, records, today, scope, scope | set(impacts))
+
+        for relation, assigned, same, exceptions, blocks in product(
+                ("target", "upstream", "record"), (False, True), (False, True),
+                ((), ("parent",), ("child",), ("parent", "child")),
+                ("聞き取り", "作成", "レビュー", "承認", "実装", "検証", "完了")):
+            with self.subTest(relation=relation, assigned=assigned, same=same, exceptions=exceptions, blocks=blocks):
+                topic = "共通" if same else "下流"
+                nodes = {
+                    "base": {"pending_confirmations": [{"what": "共通", "blocks": "レビュー"}]},
+                    "test": {"pending_confirmations": [{"what": topic, "blocks": blocks}]},
+                }
+                targets = ["base"] if relation == "target" else ["target"]
+                scope = set(targets)
+                records = []
+                if relation == "upstream":
+                    scope.add("base")
+                if relation == "record":
+                    records.append({"type": "confirmation", "topic": "共通"})
+
+                sources = {"parent": collect("parent", targets, scope, ["test"], records)}
+                if assigned:
+                    sources["child"] = collect("child", ["test"], {"test"}, [], [])
+                impact = next(s for s in sources["parent"] if s.relation == "impact")
+                self.assertEqual((impact.source_id, impact.blocks, impact.waived),
+                                 ("test", blocks, "parent" in exceptions))
+                rows, approval = confirmation_rows(sources)
+                reversed_sources = {key: tuple(reversed(group)) for key, group in reversed(sources.items())}
+                self.assertEqual(confirmation_rows(reversed_sources), (rows, approval))
+
+                early = blocks in ("聞き取り", "作成", "レビュー")
+                parent_scope = not (same and "parent" in exceptions)
+                parent_impact = early and "parent" not in exceptions
+                child_scope = assigned and early and "child" not in exceptions
+                expected = {"共通"} if parent_scope else set()
+                if parent_impact:
+                    expected.add(topic)
+                self.assertEqual(set(review_topics(sources["parent"])[1]), expected)
+                self.assertEqual([row.topic for row in approval["parent"]], ["共通"] if parent_scope else [])
+                if assigned:
+                    self.assertEqual(set(review_topics(sources["child"])[1]), {topic} if child_scope else set())
+                    self.assertEqual([row.topic for row in approval["child"]], [topic] if child_scope else [])
+
+                displayed = []
+                if parent_scope:
+                    displayed.append(("change", "parent", "共通"))
+                if child_scope:
+                    displayed.append(("change", "child", topic))
+                elif parent_impact and not same:
+                    displayed.append(("item", "test", topic))
+                self.assertCountEqual([row[:3] for row in rows], displayed)
+                represented = [(s.unit, s.relation, s.source_id, s.text) for row in rows for s in row.sources]
+                required = []
+                if parent_scope:
+                    required.append(("parent", relation, "parent" if relation == "record" else "base", "共通"))
+                if parent_impact:
+                    required.append(("parent", "impact", "test", topic))
+                if child_scope:
+                    required.append(("child", "target", "test", topic))
+                self.assertCountEqual(represented, required)
+
+    def test_shared_impact_and_unrelated_same_text(self):
+        nodes = {key: {"pending_confirmations": [{"what": "表示位置", "blocks": "レビュー"}]}
+                 for key in ("test", "other")}
+        sources = {}
+        for ident, scope, impacts in (("a", set(), ["test"]), ("b", set(), ["test"]),
+                                      ("c", {"other"}, [])):
+            change = {"id": ident, "targets": {"add": list(scope)}}
+            unit = {"impact_candidates": impacts}
+            sources[ident] = collect_pending_sources(nodes, change, unit, [], date.today(),
+                                                     scope, scope | set(impacts))
+        rows, approval = confirmation_rows(sources)
+        self.assertEqual([row[:3] for row in rows], [("change", "c", "表示位置"), ("item", "test", "表示位置")])
+        self.assertEqual([s.unit for s in rows[1].sources], ["a", "b"])
+        self.assertEqual([len(approval[key]) for key in ("a", "b", "c")], [0, 0, 1])
+
+    def test_shared_nonrepresentative_impact_confirmation(self):
+        nodes = {key: {"pending_confirmations": [{"what": "期待値", "blocks": "レビュー"}]}
+                 for key in ("TEST-001", "TEST-002")}
+        sources = {}
+        for ident, impacts in (("a", ["TEST-001", "TEST-002"]), ("b", ["TEST-002"])):
+            change = {"id": ident, "targets": {"add": []}}
+            unit = {"impact_candidates": impacts}
+            sources[ident] = collect_pending_sources(nodes, change, unit, [], date.today(), set(), set(impacts))
+            self.assertEqual(set(review_topics(sources[ident])[1]), {"期待値"})
+
+        rows, approval = confirmation_rows(sources)
+        self.assertEqual(approval, {"a": [], "b": []})
+        self.assertEqual([row[:3] for row in rows], [("item", "TEST-001", "期待値")])
+        self.assertEqual([(s.unit, s.source_id) for s in rows[0].sources],
+                         [("a", "TEST-001"), ("a", "TEST-002"), ("b", "TEST-002")])
+
+    def test_impact_confirmation_bridges_existing_rows(self):
+        first, second = "TEST-001", "TEST-002"
+        nodes = {key: {"pending_confirmations": [{"what": "期待値", "blocks": "レビュー"}]}
+                 for key in (first, second)}
+
+        def collect(ident, keys):
+            change = {"id": ident, "targets": {"add": []}}
+            unit = {"impact_candidates": keys}
+            return collect_pending_sources(nodes, change, unit, [], date.today(), set(), set(keys))
+
+        sources = {"a": collect("a", [first]), "b": collect("b", [second]), "c": collect("c", [first, second])}
+        for order in permutations(sources):
+            with self.subTest(order=order):
+                ordered = {ident: sources[ident] for ident in order}
+                rows, approval = confirmation_rows(ordered)
+                self.assertEqual(approval, {"a": [], "b": [], "c": []})
+                self.assertEqual([row[:3] for row in rows], [("item", first, "期待値")])
+                self.assertEqual([(s.unit, s.source_id) for s in rows[0].sources],
+                                 [("a", first), ("b", second), ("c", first), ("c", second)])
+
+        # 統合で消えた行の項目を後続の変更が参照しても、同じ行に加わる。
+        rows, _ = confirmation_rows({**sources, "d": collect("d", [second])})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([s.unit for s in rows[0].sources], ["a", "b", "c", "c", "d"])
+
+    def test_intake_alias_and_exception_use_original_text(self):
+        change = {"id": "count", "targets": {"add": ["req"]}}
+        judgment = {"topic": "入力", "questions": ["空文字", "空白"], "resolved": False, "digest": "judgment"}
+        unit = {"revision": "rev", "impact_candidates": [], "intake": [{"judgments": [judgment]}]}
+        nodes = {"req": {"pending_confirmations": [{"what": text, "blocks": "作成"} for text in ("空文字", "空白")]}}
+        records = [{"type": "exception", "topic": "空文字", "revision": "rev", "expires": "2026-01-01"}]
+        sources = collect_pending_sources(nodes, change, unit, records, date(2026, 1, 1), {"req"}, {"req"})
+        self.assertEqual({s.text: s.waived for s in sources}, {"入力": False, "空文字": True, "空白": False})
+        questions, confirmations = review_topics(sources)
+        self.assertEqual(set(questions), {"入力"})
+        self.assertEqual({s.source_id for s in questions["入力"]}, {"judgment", "req"})
+        self.assertFalse(confirmations)
+        self.assertEqual(confirmation_rows({"count": sources}), ([], {"count": []}))
 
 
 class WorkflowTest(ProjectTest):
@@ -2020,6 +2163,62 @@ class WorkflowTest(ProjectTest):
         payload, _ = json.JSONDecoder().raw_decode(html.split("const DATA = ", 1)[1])
         self.assertEqual([(row["kind"], row["id"], row["text"]) for row in payload["digest"]["confirmations"]],
                          [("item", TEST, topic)])
+
+    def test_other_change_exception_keeps_parent_impact_confirmation(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"].remove(TEST)
+        self.write(self.change, change)
+        topic = "追加テストの期待値"
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "pending_confirmations": [
+            {"what": topic, "owner": "依頼者", "evidence": "回答", "blocks": "レビュー"},
+        ]})
+        self.defer_impacts(self.run_cli("status"))
+        extra = self.change.with_name("extra.yaml")
+        self.write(extra, {
+            "id": "extra", "kind": "new", "base_revision": "empty", "proposal": "検証を追加する。",
+            "targets": {"add": [TEST], "update": [], "delete": []},
+            "references": change["references"], "records": change["records"][:1],
+        })
+        parent, child = self.run_cli("status")["changes"]
+        self.assertIn(TEST, parent["impact_candidates"])
+        self.write(extra, {**self.read(extra), "records": [
+            *change["records"][:1], self.exception(child["revision"], topic),
+        ]})
+        parent, child = self.run_cli("build")["changes"]
+        self.assertEqual(parent["review_prep"]["mechanical_check"]["unresolved_count"], 1)
+        self.assertEqual(child["review_prep"]["mechanical_check"]["unresolved_count"], 0)
+        listing = (self.specs / "markdown/_project/open-questions.md").read_text()
+        self.assertIn("確認待ち　1件", listing)
+        self.assertEqual(listing.count(topic), 1)
+        self.assertIn(f"](../items/{TEST}.md)", next(line for line in listing.splitlines() if topic in line))
+
+    def test_same_confirmation_on_target_or_record_and_impact_is_listed_once(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"].remove(TEST)
+        self.write(self.change, change)
+        topic = "絵文字の数え方"
+        pending = {"what": topic, "owner": "依頼者", "evidence": "回答", "blocks": "レビュー"}
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "pending_confirmations": [pending]})
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        original = self.read(spec)
+        for source in ("target", "record"):
+            with self.subTest(source=source):
+                if source == "target":
+                    self.write(spec, {**original, "pending_confirmations": [pending]})
+                else:
+                    self.write(spec, original)
+                    self.append({"type": "confirmation", "topic": topic, "owner": "依頼者", "evidence": "回答"})
+                self.defer_impacts(self.run_cli("status"))
+                check = self.run_cli("build")["review_prep"]["mechanical_check"]
+                self.assertEqual(check["unresolved_count"], 1)
+                listing = (self.specs / "markdown/_project/open-questions.md").read_text()
+                self.assertIn("確認待ち　1件", listing)
+                self.assertEqual(listing.count(topic), 1)
+                self.assertIn("count", next(line for line in listing.splitlines() if topic in line))
 
     def test_approval_excludes_downstream_test_confirmation_from_other_change(self):
         unit = self.sample()
@@ -5456,7 +5655,9 @@ class WorkflowTest(ProjectTest):
 
             clock.now.return_value = expires
             calendar.today.return_value = expires.date()
-            self.assertEqual(self.run_cli("status")["generated_state"], "current")
+            on_deadline = self.run_cli("status")
+            self.assertEqual(on_deadline["generated_state"], "current")
+            self.assertEqual(on_deadline["review_prep"]["mechanical_check"], check)
             clock.now.return_value = expires + timedelta(days=1)
             calendar.today.return_value = clock.now.return_value.date()
             for command in ("status", "next"):
@@ -5470,6 +5671,9 @@ class WorkflowTest(ProjectTest):
                 self.assertEqual(after["generated_state"], "stale")
             self.run_cli("build")
             self.assertEqual(self.run_cli("next")["generated_state"], "current")
+            listing = (self.specs / "markdown/_project/open-questions.md").read_text()
+            self.assertIn("確認待ち　1件", listing)
+            self.assertEqual(listing.count(pending["what"]), 1)
             for path in outputs:
                 self.assertNotIn("機械チェック", path.read_text())
 

@@ -604,14 +604,12 @@ class Converter:
         return result
 
     def confirmations(self):
-        rows = [{"kind": "change", "id": ident, "stem": change_stem(ident), "text": topic}
-                for ident, topics in self.project.change_confirmations.items()
-                if self.delta is None or ident == self.delta["change_id"]
-                for topic in topics]
-        if not self.single:
-            rows.extend({"kind": "item", "id": key, "label": self.label(key), "text": topic}
-                        for key, topic in sorted(self.project.impact_confirmations) if self.is_item(key))
-        return rows
+        rows = self.project.confirmation_rows
+        if self.delta is not None:
+            rows = self.project.approval_confirmations.get(self.delta["change_id"], [])
+        return [{"kind": row.kind, "id": row.id, "text": row.topic,
+                 **({"stem": change_stem(row.id)} if row.kind == "change" else {"label": self.label(row.id)})}
+                for row in rows if row.kind == "change" or (not self.single and self.is_item(row.id))]
 
     def decisions(self):
         result = {"agreed": [], "delegated": []}

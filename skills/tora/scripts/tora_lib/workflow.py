@@ -1,6 +1,8 @@
 """変更単位の履歴と正本から工程を導出する。"""
 
+from collections import defaultdict
 from datetime import date, datetime
+from typing import NamedTuple
 
 from jsonschema import Draft202012Validator
 import yaml
@@ -179,6 +181,136 @@ SETTING_LABELS = {"purpose": "目的", "title": "題名", "domains": "ドメイ�
                   "targets": "変更対象", "base_revision": "基準版", "format": "形式の版", "id": "ID規則"}
 
 
+class PendingSource(NamedTuple):
+    unit: str
+    topic: str
+    kind: str
+    source_id: str
+    relation: str
+    text: str
+    blocks: str
+    waived: bool
+    question: bool
+
+
+class ConfirmationRow(NamedTuple):
+    kind: str
+    id: str
+    topic: str
+    sources: tuple[PendingSource, ...]
+
+
+def collect_pending_sources(nodes, change, unit, records, on_date, scope, checked):
+    """変更単位ごとに元の文言で例外を判定し、取り込みの対応で論点をそろえる。"""
+    ident = change["id"]
+    targets = {key for ids in change["targets"].values() for key in ids}
+    impacts = set(unit["impact_candidates"])
+    intake = unit.get("intake", [])
+    aliases = question_topics(intake)
+    questions, topics, waived = pending(records, unit.get("revision"), on_date)
+    sources = []
+
+    def add(kind, source_id, relation, text, blocks, *, question=False):
+        sources.append(PendingSource(
+            ident, aliases.get(text, text), kind, source_id, relation, text, blocks,
+            not question and bool(waived.get(text)), question))
+
+    for text in questions:
+        add("record", ident, "record", text, "聞き取り", question=True)
+    for text, record in topics.items():
+        add(record["type"], ident, "record", text, "作成")
+    for summary in intake:
+        for judgment in summary["judgments"]:
+            if not judgment["resolved"]:
+                add("intake", judgment["digest"], "intake", judgment["topic"], "作成", question=True)
+    for key in checked:
+        if key in targets:
+            relation = "target"
+        elif key in scope:
+            relation = "upstream"
+        elif key in impacts:
+            relation = "impact"
+        else:
+            relation = "review"
+        item = nodes.get(key, {})
+        for text in item.get("open_questions", []):
+            add("item", key, relation, text, "聞き取り", question=True)
+        for row in item.get("pending_confirmations", []):
+            add("item", key, relation, row["what"], row["blocks"])
+    return tuple(sources)
+
+
+def review_topics(sources):
+    """一単位のレビュー対象を論点別にまとめ、未決事項を確認待ちより優先する。"""
+    grouped = defaultdict(list)
+    for source in sorted(sources):
+        # 後工程を止める確認待ちは工程判定で扱う。
+        if not source.waived and source.blocks in ("聞き取り", "作成", "レビュー"):
+            grouped[source.topic].append(source)
+    questions = {}
+    confirmations = {}
+    for topic, group in grouped.items():
+        if any(s.question for s in group):
+            questions[topic] = tuple(group)
+        else:
+            confirmations[topic] = tuple(group)
+    return questions, confirmations
+
+
+def confirmation_rows(sources_by_unit):
+    """承認資料は単位内の対象・上流・記録に限定し、全体一覧には影響候補も載せる。"""
+    approval = {}
+    changes = {}
+    impacts = []
+    for ident, sources in sorted(sources_by_unit.items()):
+        _, topics = review_topics(s for s in sources if s.relation in ("target", "upstream", "record", "intake"))
+        approval[ident] = [ConfirmationRow("change", ident, topic, group)
+                           for topic, group in topics.items()]
+        _, topics = review_topics(s for s in sources if s.relation != "review")
+        for topic, group in topics.items():
+            if any(s.relation != "impact" for s in group):
+                changes[ident, topic] = list(group)
+            else:
+                impacts.append(group)
+
+    # 同じ項目の同じ確認に実際の表示行がある場合だけ、別単位の影響候補をそこへまとめる。
+    # 例外で消えた行や、文言だけが一致する別の項目は代表にできない。
+    representatives = {}
+    for key, group in changes.items():
+        for source in group:
+            if source.kind == "item":
+                representatives.setdefault((source.source_id, source.text, source.topic), key)
+    items = {}
+    item_representatives = {}
+    for group in impacts:
+        keys = [(s.source_id, s.text, s.topic) for s in group]
+        match = next((representatives[key] for key in keys if key in representatives), None)
+        # 一つの変更単位が複数の影響候補の行をつなぐ場合は、既存行の出典もまとめて移す。
+        matches = {item_representatives[key] for key in keys if key in item_representatives}
+        if match is None:
+            representative = min(matches, default=keys[0])
+            matches.discard(representative)
+        merged = list(group)
+        for previous in matches:
+            merged.extend(items.pop(previous))
+        if match is not None:
+            changes[match].extend(merged)
+        else:
+            items.setdefault(representative, []).extend(merged)
+        for source in merged:
+            key = (source.source_id, source.text, source.topic)
+            if match is not None:
+                item_representatives.pop(key, None)
+                representatives.setdefault(key, match)
+            else:
+                item_representatives[key] = representative
+    rows = [ConfirmationRow("change", ident, topic, tuple(sorted(group)))
+            for (ident, topic), group in changes.items()]
+    rows.extend(ConfirmationRow("item", key, topic, tuple(sorted(group)))
+                for (key, _, topic), group in sorted(items.items()))
+    return rows, approval
+
+
 def review_prep(project, change, records, unit, on_date):
     """レビュー依頼の下ごしらえ。機械チェックの結果と、読む範囲を機械で出す。"""
     scope = project.scope(change)
@@ -208,38 +340,11 @@ def review_prep(project, change, records, unit, on_date):
         prep["context_items"] = sorted(context)
         checked = (scope | set(unit.get("impact_candidates", []))
                    | set(prep["changed_items"]) | set(prep["affected_items"]))
-        questions, topics, waived = pending(records, unit.get("revision"), on_date)
-        unresolved = set(questions)
-        confirmations = {topic for topic in topics if not waived.get(topic)}
-        # 承認資料は変更記録と対象・上流に限る。影響候補は機械チェックに含める。
-        presentation_confirmations = confirmations.copy()
-        impact_topics = []
+        sources = collect_pending_sources(project.nodes, change, unit, records, on_date, scope, checked)
+        unresolved, confirmations = review_topics(sources)
         intake = unit.get("intake", [])
         # 対応付けなどの作業待ちも停止条件だが、回答が必要な論点には数えない。
         intake_blocked = any(summary["stop_reasons"] for summary in intake)
-        unresolved.update(j["topic"] for summary in intake for j in summary["judgments"] if not j["resolved"])
-        for key in sorted(checked):
-            item = project.nodes.get(key, {})
-            unresolved.update(item.get("open_questions", []))
-            # 後工程を止めるだけの確認待ちは、レビュー依頼を止める理由にしない。
-            pending_topics = {row["what"] for row in item.get("pending_confirmations", [])
-                              if row["blocks"] in ("聞き取り", "作成", "レビュー")
-                              and not waived.get(row["what"])}
-            confirmations.update(pending_topics)
-            if key in scope:
-                presentation_confirmations.update(pending_topics)
-            elif key in unit["impact_candidates"]:
-                impact_topics.extend((key, topic) for topic in pending_topics)
-        aliases = question_topics(intake)
-        unresolved = {aliases.get(text, text) for text in unresolved}
-        # 同じ論点が両方にある場合は未決事項として一度だけ数える。
-        confirmations = {aliases.get(text, text) for text in confirmations} - unresolved
-        project.change_confirmations[change["id"]] = sorted(
-            {aliases.get(text, text) for text in presentation_confirmations} - unresolved)
-        for key, text in impact_topics:
-            topic = aliases.get(text, text)
-            if topic in confirmations:
-                project.impact_confirmations.add((key, topic))
         # 他の変更単位の項目だけのエラーは除く。登録簿の行（glossary:行キー形式）や
         # ファイル全体のエラーは当該単位にも数える。自単位と共有する項目は除かない。
         others = {key for key in set(project.nodes) - checked if ":" not in key}
@@ -258,7 +363,7 @@ def review_prep(project, change, records, unit, on_date):
             "warning_count": len(warnings)}
         if intake:
             prep["mechanical_check"].update(question_count=len(unresolved), confirmation_count=len(confirmations))
-        return prep
+        return prep, sources
 
     review = latest(records, "review")
     if not review:
@@ -899,8 +1004,6 @@ def priority(records, unit, *, independent=False):
 def workflow(project, completion_id=None, completed_at=None, building=False):
     now = datetime.now().astimezone()
     project.change_questions.clear()
-    project.change_confirmations.clear()
-    project.impact_confirmations.clear()
     records = {ident: validate_change(project, change) for ident, change in project.changes.items()}
     active_changes = {ident: change for ident, change in project.changes.items()
                       if not latest(records[ident], "withdrawal")}
@@ -910,15 +1013,14 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
                       active_changes)
              for ident, change in project.changes.items()]
     serialize(project, units, records)
+    sources_by_unit = {}
     for unit in units:
         if unit["phase"] not in ("完了", "取り下げ"):
-            apply_review_limit(unit, records[unit["id"]], project.config)
-            unit["review_prep"] = review_prep(project, project.changes[unit["id"]],
-                                              records[unit["id"]], unit, now.date())
-    # 複数の変更から参照される影響候補も、対象・上流に含む変更があれば変更側で表示する。
-    covered = {key for unit in units if "review_prep" in unit for key in unit["review_prep"]["scope_items"]}
-    project.impact_confirmations = {(key, topic) for key, topic in project.impact_confirmations
-                                    if key not in covered}
+            ident = unit["id"]
+            apply_review_limit(unit, records[ident], project.config)
+            unit["review_prep"], sources_by_unit[ident] = review_prep(
+                project, project.changes[ident], records[ident], unit, now.date())
+    project.confirmation_rows, project.approval_confirmations = confirmation_rows(sources_by_unit)
     focus = POLICY_GUIDANCE[project.config["review_policy"]]
     guidance = (f"{POLICY_CHECK}。{focus}。"
                 "個人情報・認証情報・金銭・法規制の確認は全範囲で必須")
