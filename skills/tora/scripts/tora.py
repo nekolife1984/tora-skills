@@ -11,12 +11,13 @@ import yaml
 
 from tora_lib.actions import action, intake_records, semantic_material
 from tora_lib.approval import save_snapshot
+from tora_lib.bindings import SPLIT_GUIDANCE
 from tora_lib.build import build, check_build_record_path
 from tora_lib.definitions import enabled_packs
 from tora_lib.project import CLI_VERSION, CONFIG, Project
 from tora_lib.revision import specification
-from tora_lib.workflow import (POLICY_CHECK, REREVIEW_ACTION, WITHDRAWAL_GUIDANCE, completion_problem,
-                               load_changes, make_completion, missing_target_message, workflow)
+from tora_lib.workflow import (MISSING_COMPLETION, POLICY_CHECK, REREVIEW_ACTION, WITHDRAWAL_GUIDANCE,
+                               completion_problem, load_changes, make_completion, missing_target_message, workflow)
 from tora_lib.records import COMPLETION_GUIDANCE, append_record, recorded_at, validate_record
 
 
@@ -213,14 +214,14 @@ withdrawal は最新の提示の版と依頼ID、判断者、理由、日時、�
 正本から消えたIDの削除履歴は維持します。そのIDを更新する変更は対象の復旧まで作成工程で待ちます。
 追記後の再判定で検証エラーが出た場合は終了コード1です。記録は追記済みです。修正後に validate を実行してください。
 取り下げた変更は閉じ、続きは新しい変更単位で扱います。生成物の更新には build を使います。""",
-    "check": """check --before --file <パス> は項目と決定を表示します。--author を付けると boundary を記録します。
+    "check": f"""check --before --file <パス> は項目と決定を表示します。--author を付けると boundary を記録します。
 check --after は境界内のファイル、Implements: SPEC-ID、Verifies: TEST-ID と任意の @定義名を検査し、
 implementation の files、bindings、tests、semantic_targets を記録します。--file と --test は繰り返せます。
 同じ承認後に各パスを初めて記録した境界の束縛と、現在の仕様の版で成立した最新の実装記録の束縛を保護します。
 境界を再記録しても、編集途中で誤って追加した束縛は実装記録が成立する前に取り消せます。
 初回の境界から同じパス、種類、ID、アンカーの対象外の束縛は維持できます。
 追加する Implements は対象と上流、Verifies は検証対象の TEST に限ります。
-check --after には対象と上流のすべてのSPECに Implements: の束縛が必要です。部分実装では先に進めません。実装範囲を分ける場合は変更単位を分けてください。
+check --after には対象と上流のすべてのSPECに Implements: の束縛が必要です。部分実装では先に進めません。{SPLIT_GUIDANCE}
 有効な test_plan の回帰 TEST も含めます。--test での再指定は不要です。
 承認済みの targets.delete の束縛は取り除き、他の束縛は維持してください。
 関数名やファイルを変える場合は、編集前に両方のパスを境界に含めます。編集後に次の形で移動を記録します。
@@ -599,6 +600,7 @@ def print_pack_contents(packs, names):
 
 
 def print_guidance(unit, packs):
+    converge = unit.get("converge")
     for item in unit["next_actions"]:
         if item.startswith(WITHDRAWAL_GUIDANCE):
             print("中止する場合", item.removeprefix(WITHDRAWAL_GUIDANCE).strip(),
@@ -611,8 +613,10 @@ def print_guidance(unit, packs):
             print("次の行動", item)
     for key, label in (("stop_reasons", "停止理由"), ("human_decisions", "人の判断")):
         for item in unit[key]:
+            if key == "stop_reasons" and converge and converge["ready"] and item == MISSING_COMPLETION:
+                continue
             print(label, item)
-    if converge := unit.get("converge"):
+    if converge:
         if converge["ready"]:
             print("収束チェック　完了可能（complete で完了記録を残してください）")
             if converge["exceptions"]:
@@ -656,7 +660,7 @@ def slim_state(result):
     return slim
 
 
-def human(result):
+def human(result, target_id=None):
     if "help" in result:
         print(result["help"], end="")
         return
@@ -693,10 +697,12 @@ def human(result):
             print(f"{label}　{issue['target']}　{issue['message']}")
     if result.get("project_revision") and result["command"] != "build":
         print("正本全体の仕様リビジョン", result["project_revision"])
+    units = result.get("changes") or [result]
     if result["command"] in ("status", "next") and "generated_state" in result:
         print("生成物", result["generated_state"], result["generated_outputs"])
+        if result["generated_state"] == "stale" and any(unit.get("converge", {}).get("ready") for unit in units):
+            print("完了可能な変更単位は、現在の正本・実装・検証記録を直接照合しているため、生成物が古くても完了できます。")
     record = result.get("record", {})
-    units = result.get("changes") or [result]
     remaining = VALIDATE_REASON_LIMIT
     if result["command"] == "validate":
         count = sum(len(unit["stop_reasons"]) for unit in units if unit.get("phase"))
@@ -711,6 +717,8 @@ def human(result):
         if phase == "作成" and REREVIEW_ACTION in unit.get("next_actions", []):
             phase += "（再レビュー待ち）"
         print(f"工程　{unit.get('id', '')}　{phase}")
+        if target_id is not None and unit.get("id") != target_id:
+            continue
         if result["command"] in ("validate", "build"):
             reasons = unit["stop_reasons"]
             if result["command"] == "validate":
@@ -750,7 +758,11 @@ def human(result):
                   f"未合格（検証エラー{check['error_count']}件、未決・確認待ち{check['unresolved_count']}件）",
                   f"警告{check['warning_count']}件")
             modes = {"full": "全体レビュー", "diff": "差分レビュー", "current": "現在の版はレビュー済み"}
-            print("レビュー方式", modes[prep["mode"]], prep["reason"])
+            mode = modes[prep["mode"]]
+            if prep["reason"] == f"{mode}です。":
+                print("レビュー方式", mode)
+            else:
+                print("レビュー方式", mode, prep["reason"])
             print("レビュー範囲",
                   f"対象{len(prep['scope_items'])}件、変更{len(prep['changed_items'])}件、"
                   f"影響{len(prep['affected_items'])}件、文脈{len(prep['context_items'])}件、"
@@ -847,9 +859,12 @@ def main(argv):
         "human_decisions": [], "references": [], "revision": None, "project_revision": None,
         "implementation_version": None, "errors": [], "warnings": [], "changes": [], "intake": [],
     }
+    target_id = None
     try:
         choices = parsers()
         args = choices[""].parse_args(argv)
+        if args.command in RECORD_COMMANDS:
+            target_id = args.id
         if args.help or args.command in (None, "help"):
             topic = (args.topic or ("help" if args.help else None)) if args.command == "help" else args.command
             result.update(command="help", help=choices[topic or ""].format_help())
@@ -871,7 +886,7 @@ def main(argv):
     if output_json:
         print(json.dumps(result, ensure_ascii=False))
     else:
-        human(result)
+        human(result, target_id)
     return code
 
 

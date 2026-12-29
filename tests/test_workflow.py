@@ -296,6 +296,8 @@ class WorkflowTest(ProjectTest):
                          "許可されていないチャンクを除去したPNGを再登録"),
             "check": ("対象と上流のすべてのSPECに Implements: の束縛が必要です", "Verifies:", "対象外",
                       "実装範囲を分ける場合は変更単位を分けてください",
+                      "承認依頼の提示前なら対象を分けてください", "withdraw で取り下げて新しい変更単位に分け直す",
+                      "check --after を再実行して完了まで進めてください",
                       "--move で指定した束縛の移動を認めた人"),
             "approve": ("差分と詳細を確認して正式承認した人（承認者）", "最新の提示の request_id", "承認日時"),
             "record-test": ("test_inputs", "--acceptance", "--plan では --revision と --implementation を外し",
@@ -481,6 +483,10 @@ class WorkflowTest(ProjectTest):
                      "要らない場合", "`pack list` の出力を一覧の正本として使う",
                      "提案するパックごとに、選ぶ理由と、選ぶと書けるようになる項目種別（仕様書の種類）・登録簿の一覧を示す",
                      "依頼者にはパック、項目種別、登録簿を日本語名だけで示す",
+                     "正式な日本語名を残し、専門用語の初出に平易な言い換えを添える",
+                     "登録簿は「共通の決まりや設定をまとめた一覧」", "フロー（操作の流れ）",
+                     "インターフェース（外部とのやり取りの約束）", "論理データ（何を記録するか）",
+                     "物理データ（どこにどう保存するか）", "配備（使う場所にプログラムを設置する手順）",
                      "AIは選ばれたパックの日本語名を `pack list` のコードに変換して有効化する",
                      "同時に有効になるパックの名前を伝え、「依存込みで書けるもの」の一覧を示す",
                      "常に有効な核で書けるものは共通の一覧として一度示す",
@@ -612,7 +618,9 @@ class WorkflowTest(ProjectTest):
         before, coding, environment, testing, errors = guidance.split("\n- ")
         for section, terms in (
             (before, ("AGENTS.md", "pyproject.toml", "設定ファイル", "先に読む", "聞き直さない",
-                      "関係する範囲", "決まっていないことだけ", "まとめて確認")),
+                      "関係する範囲", "決まっていないことだけ", "まとめて確認",
+                      "推奨案と理由をまとめて示し", "この案でよいですか？", "一度だけ聞く",
+                      "そのまま合意できたら", "変更したい項目だけを個別に聞き")),
             (coding, ("コーディング規約", "docstring", "型ヒント", "命名", "コメントの言語")),
             (environment, ("言語と実行環境", "言語の版", "対応OS", "動かす場所")),
             (testing, ("テストの方針", "枠組み", "主要な流れ", "条件ごと", "境界値", "異常系",
@@ -709,6 +717,8 @@ class WorkflowTest(ProjectTest):
                       .replace("収束チェック", "仕様と実装のズレが残っていないかの最終確認"),
                       interview)
         for term in ("聞き取りの最初に", "各段階で依頼者に必要な行動", "未決事項は依頼者に判断を求める",
+                     "全体の流れの予告は、各段階と依頼者の出番の説明に留める",
+                     "承認依頼の文面は、[レビューと承認](review.md) に沿って実際に差分と詳細を提示するときに示す",
                      "承認、修正点の指摘、保留、取り下げ", "確認用の資料を示して", "AIが確認結果と使い方、残っている課題を依頼者に報告",
                      "作成過程を見ていない独立したサブエージェント", "依頼者は既定の担当にしない",
                      "必ず確認するものは手動テストで確かめる",
@@ -896,6 +906,10 @@ class WorkflowTest(ProjectTest):
                      "依頼者を実行者としてAIが報告に基づく実行結果と受入判定を記録"):
             self.assertIn(term, overview)
         for term in ("実装レビューと意味的チェックの既定担当は、実装過程を見ていない独立したサブエージェント",
+                     "機械で照合できるのは担当者名の違いだけ", "別名を使っていても同一人物かどうか",
+                     "記録の `evidence` と依頼者への報告の両方に、対象と「自己判定」であることを明記",
+                     "別の担当者による確認を依頼する",
+                     "生成物が古くても、現在の正本、実装、検証記録を直接照合して完了条件を満たしていれば",
                      "サブエージェントを使えない環境では、別のセッションやエージェントに依頼",
                      "依頼者を既定の担当にしない",
                      "AIは受入確認の資料を準備", "受入条件ごとに仕様、実装箇所、テスト結果（自動・手動）、未確認範囲を対応付ける",
@@ -2234,6 +2248,35 @@ class WorkflowTest(ProjectTest):
         self.append({**semantic, "target": R2}, {**semantic, "target": R1, "result": "fail"})
         self.assertEqual(self.run_cli("status")["phase"], "検証")
 
+    def test_ready_with_stale_outputs_only_needs_completion_record(self):
+        revision = self.sample()["revision"]
+        self.run_cli("build")
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        for command in ("status", "next"):
+            result = self.run_cli(command)
+            self.assertTrue(result["converge"]["ready"])
+            self.assertEqual(result["generated_state"], "stale")
+            self.assertEqual(result["stop_reasons"], ["完了記録（completion）がありません。"])
+            output = self.run_cli(command, human=True)
+            self.assertIn("収束チェック　完了可能（complete で完了記録を残してください）", output)
+            self.assertNotIn("停止理由", output)
+            self.assertIn("生成物 stale", output)
+            self.assertIn("現在の正本・実装・検証記録を直接照合", output)
+            self.assertIn("生成物が古くても完了できます", output)
+        self.complete()
+
+    def test_ready_shows_completion_evidence_mismatch(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.append_completion_record({**self.ready(), "tests": [TEST, "未実行"]})
+        for command in ("status", "next"):
+            with self.subTest(command=command):
+                output = self.run_cli(command, human=True)
+                self.assertIn("収束チェック　完了可能", output)
+                self.assertIn("停止理由 完了記録（completion）と証拠が一致しません。", output)
+
     def test_converge_check_bundles_blockers_and_exceptions(self):
         revision = self.sample()["revision"]
         semantic = self.start_verification(revision)
@@ -3515,6 +3558,41 @@ class WorkflowTest(ProjectTest):
         self.assertNotIn("completion_template", completed)
         self.assertEqual(completed["changes"], self.run_cli("status")["changes"])
 
+    def test_record_commands_summarize_other_completed_units_only_in_human_output(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        path, child = self.add_child_test()
+        extra = self.run_cli("status")["changes"][1]
+        child["records"].append(self.review(extra["revision"]))
+        child["records"].extend(self.approval(extra["revision"], "2026-01-11T00:00:00Z"))
+        self.write(path, child)
+        self.run_cli("check", "extra", "--before", "--file", "code.py", "--author", "作成者")
+        self.run_cli("check", "extra", "--after")
+        self.run_cli("record-test", "extra", "--plan", "--actor", "確認者", "--evidence", "網羅性確認")
+        parent, unit = self.run_cli("status")["changes"]
+        common = ("extra", "--revision", unit["revision"], "--implementation", unit["implementation_version"],
+                  "--actor", "判定者", "--evidence", "実行ログ", "--result", "pass")
+        target = child["targets"]["add"][0]
+        for args in (("record-test", *common, "--target", target, "--input", unit["test_inputs"][target],
+                      "--acceptance", "pass"), ("semantic", *common, "--target", R1)):
+            with self.subTest(command=args[0]):
+                output = self.run_cli(*args, human=True)
+                self.assertIn("工程　count　完了\n工程　extra　検証", output)
+                self.assertNotIn(parent["revision"], output)
+                self.assertIn(unit["revision"], output)
+                self.assertIn("判定対象", output)
+                self.assertEqual(output.count("参照文書（パスはスキルフォルダ基準）"), 1)
+                result = self.run_cli(*args)
+                self.assertEqual(result["changes"][0], parent)
+                self.assertEqual(result["changes"][1]["id"], "extra")
+        self.assertIn(parent["revision"], self.run_cli("status", human=True))
+
+    def test_human_check_reports_missing_file_argument(self):
+        output = self.run_cli("check", "count", "--after", "--file", expected=2, human=True)
+        self.assertIn("引数を確認してください", output)
+
     def test_human_check_before_shows_items_and_bindings_when_recording_boundary(self):
         self.sample()
         self.approve(self.request()["record"])
@@ -4257,6 +4335,13 @@ class WorkflowTest(ProjectTest):
         self.assertIn("部分実装では先に進めません", rejected["message"])
         self.assertIn("対象と上流のすべてのSPECに Implements: の束縛が必要です", rejected["message"])
         self.assertIn("実装範囲を分ける場合は変更単位を分けてください", rejected["message"])
+        guide = (SKILL / "references/implementation.md").read_text()
+        for term in ("承認依頼の提示前", "対象を分け", "取り下げて", "完了まで進め", "check --after"):
+            self.assertIn(term, rejected["message"])
+            self.assertIn(term, guide)
+        for term in ("`withdraw` で判断者と理由を記録", "新しい変更単位ごとに対象と基準版を確認",
+                     "仕様レビューと承認依頼をやり直す"):
+            self.assertIn(term, guide)
         code.write_text(f"# Implements: {SPEC}\n" + code.read_text())
         self.assertEqual(self.run_cli("check", "count", "--after")["phase"], "検証")
 
@@ -4988,6 +5073,16 @@ class WorkflowTest(ProjectTest):
                     self.assertFalse((self.specs / "spec.md").exists())
                     self.assertEqual(self.change.read_bytes(), original)
             link.unlink()
+
+    def test_review_prep_current_human_shows_mode_once(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision))
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertEqual(prep["mode"], "current")
+        self.assertEqual(prep["reason"], "現在の版はレビュー済みです。")
+        output = self.run_cli("status", human=True)
+        self.assertIn("レビュー方式 現在の版はレビュー済み\n", output)
+        self.assertEqual(output.count("現在の版はレビュー済み"), 1)
 
     def test_review_prep_full_then_diff(self):
         self.sample()

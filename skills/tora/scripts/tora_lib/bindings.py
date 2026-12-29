@@ -6,6 +6,14 @@ import re
 from .comments import lexical_lines
 
 
+SPLIT_GUIDANCE = (
+    "実装範囲を分ける場合は変更単位を分けてください。"
+    "承認依頼の提示前なら対象を分けてください。"
+    "提示後は依頼者に確認し、withdraw で取り下げて新しい変更単位に分け直すか、"
+    "当初の範囲で不足する実装と束縛を補い、check --after を再実行して完了まで進めてください。"
+)
+
+
 COMMENT = re.compile(r"^(?:#|//|--|;|/\*+|\*|<!--)\s*(Implements|Verifies):\s*(.*?)\s*(?:\*/|-->)?$")
 ENTRY = re.compile(r"([A-Z]+-[A-Z]+-[0-9]+)(?:\s+@([\w$]+))?")
 DEFINITION = re.compile(
@@ -177,7 +185,7 @@ def binding_problems(project, change, boundary, files, tests, *, implementation=
     if missing:
         problems.extend(f"{key} の Implements がありません。" for key in missing)
         problems.append("部分実装では先に進めません。対象と上流のすべてのSPECに Implements: の束縛が必要です。"
-                        "実装範囲を分ける場合は変更単位を分けてください。")
+                        + SPLIT_GUIDANCE)
     for key in sorted(tests):
         item = project.nodes.get(key, {})
         if item.get("automation") == "automated" and not any(

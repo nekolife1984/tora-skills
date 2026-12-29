@@ -32,6 +32,7 @@ def interview_action(proposal):
 
 PRESENTATION_GUIDANCE = "提示文は references/review.md の定型に従い、返信に依頼IDを含めるよう求めない"
 POLICY_CHECK = "specs/tora.yaml の review_policy を確認する"
+MISSING_COMPLETION = "完了記録（completion）がありません。"
 REREVIEW_ACTION = "現在の仕様を再レビューし、結果を記録する"
 WITHDRAWAL_GUIDANCE = "人が中止を決めた場合は"
 POLICY_GUIDANCE = {
@@ -655,7 +656,7 @@ def completion_guidance(change, result, topics, waived, confirmations):
         return stage("検証", waiting, waiting, action="影響候補の対応範囲を判断し、変更記録に追記する")
     version = result["implementation_version"]
     targets = result["semantic_targets"]
-    reason = "完了記録（completion）がありません。"
+    reason = MISSING_COMPLETION
     if latest(records, "completion"):
         reason = "完了記録（completion）と証拠が一致しません。"
     state = stage("検証", [reason])
@@ -682,7 +683,7 @@ def converge(unit, errors):
     template = unit.get("completion_template")
     ready = bool(template) and not errors
     blockers = [] if ready else [reason for reason in unit["stop_reasons"]
-                                  if not reason.startswith("完了記録（completion）")]
+                                  if reason != MISSING_COMPLETION]
     if not ready and not blockers:
         blockers = ["検証エラーを修正してください。"]
     return {"ready": ready, "blockers": blockers,
