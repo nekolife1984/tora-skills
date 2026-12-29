@@ -60,7 +60,8 @@ def differences(base, current):
         old, new = before.get(key), after.get(key)
         old_hash = base.get("image_hashes", {}).get(key)
         new_hash = current.get("image_hashes", {}).get(key)
-        if old == new and old_hash == new_hash:
+        # 仕様リビジョンと同じく、入れ子の値も真偽値・整数・浮動小数点数を区別する。
+        if old_hash == new_hash and digest(old) == digest(new):
             continue
         if new is None:
             action = "削除" if key in targets["delete"] else "依存解除"
@@ -72,6 +73,33 @@ def differences(base, current):
         if old_hash != new_hash:
             entry["image_change"] = {"before": old_hash, "after": new_hash}
         changes.append(entry)
+    return changes
+
+
+def setting_changes(base, current):
+    """承認資料と承認待ちの例外判定で、同じ設定差分を使う。"""
+    changes = []
+    for key, label in (("purpose", "目的"), ("title", "題名"), ("domains", "ドメイン名"),
+                       ("review_policy", "レビュー方針"), ("format", "形式の版"), ("id", "ID規則")):
+        before, after = base.get(key), current.get(key)
+        if digest(before) == digest(after):
+            continue
+        # empty には比較元の方針や規則がない。
+        if key in ("review_policy", "format", "id") and "definitions" not in base:
+            continue
+        if key in ("domains", "id"):
+            before, after = ("、".join(f"{k}={v}" for k, v in sorted((value or {}).items())) or None
+                             for value in (before, after))
+        changes.append({"label": label, "before": before, "after": after})
+
+    # 全体版にだけ含まれる対象外の項目定義は比較から除く。
+    if "definitions" in base:
+        for kind, after in sorted(current["definitions"].items()):
+            before = base["definitions"].get(kind)
+            if digest(before) != digest(after):
+                changes.append({"label": f"項目定義（{kind}）",
+                                "before": json.dumps(before, ensure_ascii=False, sort_keys=True) if before else None,
+                                "after": json.dumps(after, ensure_ascii=False, sort_keys=True)})
     return changes
 
 
@@ -91,17 +119,11 @@ def presentation_files(project, change, revision):
              "targets": change["targets"], "changes": differences(base, data)}
     if base.get("purpose") != data.get("purpose"):
         delta["purpose_change"] = {"before": base.get("purpose"), "after": data.get("purpose")}
-    setting_changes = []
-    for key, label in (("purpose", "目的"), ("title", "題名")):
-        if base.get(key) != data.get(key):
-            setting_changes.append({"label": label, "before": base.get(key), "after": data.get(key)})
-    if base.get("domains") != data.get("domains"):
-        def format_domains(value):
-            return "、".join(f"{code}={name}" for code, name in sorted((value or {}).items())) or None
-        setting_changes.append({"label": "ドメイン名", "before": format_domains(base.get("domains")),
-                                "after": format_domains(data.get("domains"))})
-    if setting_changes:
-        delta["setting_changes"] = setting_changes
+    settings = setting_changes(base, data)
+    if settings:
+        delta["setting_changes"] = settings
+    if data.get("kind") == "bugfix":
+        delta.update(kind="bugfix", symptom=data["symptom"], reproduction=data["reproduction"])
     if "proposal" in data:
         delta["proposal"] = data["proposal"]
     if "preserved_behaviors" in data:

@@ -262,16 +262,17 @@ def _single_markdown(files):
         out.extend(_INLINE.sub(rewrite, line) if active else line
                    for line, active in lines)
         out += ["", "---", ""]
-    return "\n".join(out).rstrip("\n") + "\n"
+    return "\n".join(out).replace(render_md._EXAMPLE_BRACKET, "[").rstrip("\n") + "\n"
 
 
 def render(project, revision, units, scope=None, changes=None):
     """生成物の {path: content} を返す。scope指定時は単一ファイル版。"""
     data = legacy.convert(project, revision, units, scope=scope, delta=changes)
-    markdown = render_md.render_markdown(data)
+    markdown = render_md.render_markdown(data, protect_examples=scope is not None)
     html = render_html.render_html(data)
     # 単一版の組み立てで制御文字が行区切りとして消える前に検査する。
-    check_text(markdown, "生成物")
+    for page in markdown.values():
+        check_text(page.replace(render_md._EXAMPLE_BRACKET, "["), "生成物")
     check_text(html, "生成物 specs/spec.html")
     if scope is not None:
         return {"specs/spec.md": _single_markdown(markdown), "specs/spec.html": html}

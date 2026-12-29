@@ -5,6 +5,7 @@ from collections import defaultdict
 from .approval import ARCHIVE, load_snapshot, presented_delta
 from .project import references
 from .records import recorded_at
+from .revision import digest
 from .workflow import frozen_completion, latest
 
 
@@ -12,7 +13,7 @@ COVERAGE_LABELS = ("承認済みあり", "接続あり・承認未確認", "未�
 
 
 def matches(project, snapshot, key):
-    return (project.nodes.get(key) == snapshot["content"][key]
+    return (digest(project.nodes.get(key)) == digest(snapshot["content"][key])
             and project.image_hashes.get(key) == snapshot.get("image_hashes", {}).get(key))
 
 
@@ -35,6 +36,8 @@ def history(project, units):
             delta = presented_delta(project, unit["id"], shown)
             unit = {**unit, "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
                     "route": dict(delta["route"]) if delta.get("route") else {"mode": "standard"}}
+            if delta.get("kind") == "bugfix":
+                unit.update(kind="bugfix", symptom=delta["symptom"], reproduction=delta["reproduction"])
             if "proposal" in delta:
                 unit = {**unit, "proposal": delta["proposal"]}
         elif approved:

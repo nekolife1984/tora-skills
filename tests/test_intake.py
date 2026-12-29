@@ -166,6 +166,130 @@ class IntakeTest(ProjectTest):
         result = self.run_cli("validate", expected=1)
         self.assertTrue(any(e["category"] == "pack" and MAP in e["message"] for e in result["errors"]))
 
+    def test_initial_display_groups_unmapped_rows(self):
+        self.write(self.change, {**self.unit, "records": []})
+        self.data["entries"] = [
+            {"id": "result", "locator": "送信結果", "status": "pending", "order": 1},
+            {"id": "later", "locator": "後続", "status": "pending"},
+            {"id": "appendix", "locator": "付録", "status": "pending"},
+            {"id": "unknown", "locator": "例外", "status": "unconfirmed", "order": 2, "reason": "条件が不明"},
+            {"id": "deferred", "locator": "補足", "status": "unconfirmed", "reason": "出典が不明"},
+        ]
+        self.data["judgments"] = [{"kind": "unresolved", "topic": "空入力", "reason": "許可するか",
+                                   "entries": ["result"]}]
+        self.write(self.map, self.data)
+        output = self.run_cli("import", "count", human=True)
+        self.assertIn("未対応 3件（今回の対象 1件、後回し 2件）", output)
+        self.assertIn("粒度確認が必要", output)
+        self.assertIn("判断待ち 空入力", output)
+        self.assertEqual(output.count("許可するか"), 1)
+        self.assertEqual(output.count("条件が不明"), 1)
+        self.assertIn("未確認（今回の対象） unknown 例外", output)
+        self.assertIn("未確認（後回し） deferred 補足", output)
+        self.assertNotIn("項目への対応付けがありません", output)
+        result = self.run_cli("import", "count")
+        self.assertEqual(result["intake"][0]["entries"], self.data["entries"])
+        self.assertIn("送信結果", str(result["stop_reasons"]))
+        self.assertIn("後続", str(result["warnings"]))
+        self.assertIn("例外", str(result["stop_reasons"]))
+        self.assertIn("補足", str(result["warnings"]))
+        check = result["review_prep"]["mechanical_check"]
+        self.assertFalse(check["passed"])
+        self.assertEqual(check["unresolved_count"], 1)
+
+    def test_intake_questions_count_topics_once(self):
+        self.data["judgments"] = [
+            {"kind": "unresolved", "topic": "空入力", "reason": "許可するか",
+             "questions": ["空文字を保存するか", "空文字を検索するか"]},
+            {"kind": "unresolved", "topic": "表示位置", "reason": "どこに出すか"},
+        ]
+        self.write(self.map, self.data)
+        self.write(self.req, {**self.read(self.req), "open_questions": [
+            "空文字を保存するか", "表示位置", "別の論点"]})
+        spec = self.req.with_name(SPEC + ".yaml")
+        self.write(spec, {**self.read(spec), "open_questions": ["空文字を検索するか", "別の論点"]})
+        self.append({"type": "question", "topic": "空入力"}, {"type": "question", "topic": "表示位置"})
+        result = self.run_cli("build")
+        self.assertEqual(result["review_prep"]["mechanical_check"]["unresolved_count"], 3)
+        self.assertIn("未決事項　3件", (self.specs / "spec.md").read_text())
+        questions = (self.specs / "markdown/_project/open-questions.md").read_text()
+        for topic in ("空入力", "表示位置", "別の論点"):
+            self.assertEqual(questions.count(topic), 1)
+        self.assertIn("空文字を検索するか", (self.specs / f"markdown/items/{SPEC}.md").read_text())
+
+    def test_duplicate_title_across_maps_shows_pending_judgment_count(self):
+        other = "specs/intake/other.source-map.yaml"
+        data = deepcopy(self.data)
+        data["id"] = "second"
+        data["candidates"][0].pop("item")
+        self.write(self.root / other, data)
+        self.write(self.change, {**self.unit, "source_maps": [MAP, other]})
+        self.record("--present")
+        self.record("--confirm")
+        topic = self.candidate["title"]
+        output = self.run_cli("import", "count", human=True)
+        self.assertEqual(output.count(f"判断待ち {topic}"), 2)
+        result = self.run_cli("build")
+        judgments = [j for summary in result["changes"][0]["intake"] for j in summary["judgments"]]
+        self.assertEqual(len({j["digest"] for j in judgments}), 2)
+        self.assertEqual(result["review_prep"]["mechanical_check"]["question_count"], 1)
+        self.assertIn("未決事項　1件", (self.specs / "spec.md").read_text())
+        for name in ("markdown/_project/open-questions.md", "markdown/_project/digest.md", "spec.html"):
+            self.assertIn(f"{topic}（判断事項2件）", (self.specs / name).read_text())
+
+        self.append({"type": "decision", "topic": topic, "outcome": "resolved",
+                     "actor": "依頼者", "reason": "同じ要件にまとめる", "judgment": judgments[0]["digest"]})
+        self.run_cli("build")
+        listing = (self.specs / "markdown/_project/open-questions.md").read_text()
+        self.assertIn(topic, listing)
+        self.assertNotIn("判断事項2件", listing)
+
+    def test_withdrawn_intake_keeps_item_questions_visible(self):
+        shown = self.request()["record"]
+        self.run_cli("withdraw", "count", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", "--reason", "取り込み範囲を見直す")
+        question = "空文字を保存するか"
+        self.data["judgments"] = [{"kind": "unresolved", "topic": "空入力", "reason": "許可するか",
+                                   "questions": [question]}]
+        self.write(self.map, self.data)
+        self.write(self.req, {**self.read(self.req), "open_questions": [question]})
+        self.run_cli("build")
+        self.assertIn("未決事項　1件", (self.specs / "spec.md").read_text())
+        questions = (self.specs / "markdown/_project/open-questions.md").read_text()
+        self.assertIn(question, questions)
+        self.assertIn(REQ, questions)
+
+    def test_recorded_confirmation_is_separate_from_intake_questions(self):
+        self.append({"type": "confirmation", "topic": "表示位置", "owner": "担当者", "evidence": "画面確認"})
+        for count in (0, 1):
+            if count:
+                self.append({"type": "question", "topic": "表示位置"})
+            check = self.run_cli("build")["review_prep"]["mechanical_check"]
+            self.assertEqual((check["question_count"], check["confirmation_count"]), (count, 1 - count))
+            index = (self.specs / "spec.md").read_text()
+            listing = (self.specs / "markdown/_project/open-questions.md").read_text()
+            for content in (index, listing):
+                self.assertIn(f"未決事項　{count}件", content)
+                self.assertEqual("確認待ち　1件" in content, not count)
+            self.assertEqual(listing.count("表示位置"), 1)
+            self.assertIn("表示位置", listing.split("未決事項　1件" if count else "確認待ち　1件")[1])
+
+    def test_mechanical_check_shows_questions_and_confirmations(self):
+        self.data["judgments"] = [{"kind": "unresolved", "topic": "空入力", "reason": "許可するか",
+                                   "questions": ["空文字を保存するか"]}]
+        self.write(self.map, self.data)
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [
+            {"what": text, "owner": "担当者", "evidence": "回答", "blocks": stage}
+            for text, stage in (("空文字を保存するか", "レビュー"), ("表示位置", "作成"), ("動作", "実装"))
+        ]})
+        result = self.run_cli("status")
+        check = result["review_prep"]["mechanical_check"]
+        self.assertEqual(check["unresolved_count"], 2)
+        self.assertEqual(check["question_count"], 1)
+        self.assertEqual(check["confirmation_count"], 1)
+        for command in (("status",), ("import", "count")):
+            self.assertIn("未決事項1件、確認待ち1件", self.run_cli(*command, human=True))
+
     def test_presentation_before_items(self):
         change = {**self.unit, "records": [], "targets": {"add": [], "update": [], "delete": []}}
         self.write(self.change, change)
@@ -333,17 +457,22 @@ class IntakeTest(ProjectTest):
     def test_same_topic_judgments_resolve_independently(self):
         self.data["judgments"] = [
             {"kind": "unresolved", "topic": "例外の扱い", "reason": "空入力の扱い"},
+            {"kind": "unresolved", "topic": "例外の扱い", "reason": "空入力の扱い"},
             {"kind": "unresolved", "topic": "例外の扱い", "reason": "上限超過の扱い"}]
         self.write(self.map, self.data)
-        judgments = self.run_cli("status")["changes"][0]["intake"][0]["judgments"]
-        self.assertEqual([row["resolved"] for row in judgments], [False, False])
-        for row in judgments:
+        judgments = self.run_cli("build")["changes"][0]["intake"][0]["judgments"]
+        self.assertEqual([row["resolved"] for row in judgments], [False, False, False])
+        self.assertEqual(judgments[0]["digest"], judgments[1]["digest"])
+        listing = self.specs / "markdown/_project/open-questions.md"
+        self.assertIn("例外の扱い（判断事項2件）", listing.read_text())
+        for row in (judgments[0], judgments[2]):
             self.append({"type": "decision", "topic": "例外の扱い", "outcome": "resolved",
                          "actor": "依頼者", "reason": "確認済み", "judgment": row["digest"]})
-            current = self.run_cli("status")["changes"][0]["intake"][0]["judgments"]
+            current = self.run_cli("build")["changes"][0]["intake"][0]["judgments"]
             # 先に解決した判断事項が、後続の解決記録で未解決に戻らない
-            self.assertTrue(next(r for r in current if r["digest"] == row["digest"])["resolved"])
-        self.assertEqual([row["resolved"] for row in current], [True, True])
+            self.assertTrue(all(r["resolved"] for r in current if r["digest"] == row["digest"]))
+            self.assertNotIn("判断事項2件", (self.specs / "markdown/_project/digest.md").read_text())
+        self.assertEqual([row["resolved"] for row in current], [True, True, True])
         self.assertEqual(self.run_cli("status")["phase"], "レビュー")
 
     def test_new_duplicate_after_resolved_judgment_blocks(self):

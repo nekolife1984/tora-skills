@@ -14,10 +14,12 @@ from tora_lib.approval import save_snapshot
 from tora_lib.bindings import SPLIT_GUIDANCE
 from tora_lib.build import build, check_build_record_path
 from tora_lib.definitions import enabled_packs
+from tora_lib.intake import pending_message
 from tora_lib.project import CLI_VERSION, CONFIG, Project
 from tora_lib.revision import specification
 from tora_lib.workflow import (MISSING_COMPLETION, POLICY_CHECK, REREVIEW_ACTION, WITHDRAWAL_GUIDANCE,
-                               completion_problem, load_changes, make_completion, missing_target_message, workflow)
+                               completion_problem, load_changes, make_completion, mechanical_check_failure,
+                               missing_target_message, workflow)
 from tora_lib.records import COMPLETION_GUIDANCE, append_record, recorded_at, validate_record
 
 
@@ -181,7 +183,8 @@ specs/tora.yaml の review_limit は連続レビューの上限（既定 2、詳
     "next": NEXT_STATE + "\n" + REVIEW_LIMIT,
     "import": """intake の各要素に path、原典 source と現在の source_digest、候補の版 digest、
 提示 presented、粒度確認 confirmed、候補 candidates、節 entries、状態別件数 counts、
-判断事項 judgments（各 digest と解決 resolved）、停止理由 stop_reasons と警告 warnings を示します。"""
+判断事項 judgments（各 digest と解決 resolved）、停止理由 stop_reasons と警告 warnings を示します。
+粒度確認前の通常表示では未対応行を件数にまとめ、判断待ちの論点と区別します。行ごとの詳細は --json で確認できます。"""
               + "\n" + INTAKE_EXCLUDE,
     "build": """project_revision は正本全体の版です。全体と各変更の revision の正本を保存します。
 人向け表示は生成結果と工程・停止理由の要約です。全体像は status、次の行動は next、保存した版と生成先の一覧は build --json の project_revision と files で確認します。
@@ -577,25 +580,56 @@ def show_intake(summary):
     print("候補提示", "提示済み" if summary["presented"] else "未提示",
           "粒度確認", "確認済み" if summary["confirmed"] else "未確認")
     labels = {"pending": "未対応", "mapped": "対応済み", "out_of_scope": "対象外", "unconfirmed": "未確認"}
-    print("　".join(f"{label} {summary['counts'][key]}件" for key, label in labels.items()))
+    counts = {key: f"{label} {summary['counts'][key]}件" for key, label in labels.items()}
+    if not summary["confirmed"] and summary["counts"]["pending"]:
+        current = sum(1 for entry in summary["entries"] if entry["status"] == "pending" and "order" in entry)
+        later = summary["counts"]["pending"] - current
+        counts["pending"] += f"（今回の対象 {current}件、後回し {later}件）"
+    print("　".join(counts.values()))
     locators = {entry["id"]: entry["locator"] for entry in summary["entries"]}
     for candidate in summary["candidates"]:
         print("REQ候補", candidate["id"], candidate["title"], candidate.get("item", ""))
         print("　粒度の理由", candidate["rationale"])
         print("　根拠", "、".join(f"{key}（{locators.get(key, '参照先なし')}）" for key in candidate["entries"]))
+    if not summary["confirmed"] and summary["counts"]["pending"]:
+        print("未対応の行は粒度確認後に対応付けます。行ごとの詳細は --json で確認できます。")
     for entry in summary["entries"]:
-        print(labels[entry["status"]], entry["id"], entry["locator"], "、".join(entry.get("items", [])),
+        if not summary["confirmed"] and entry["status"] == "pending":
+            continue
+        label = labels[entry["status"]]
+        if not summary["confirmed"] and entry["status"] == "unconfirmed":
+            scope = "今回の対象" if "order" in entry else "後回し"
+            label += f"（{scope}）"
+        print(label, entry["id"], entry["locator"], "、".join(entry.get("items", [])),
               entry.get("reason", ""))
         if "divergence" in entry:
             print("　原典との差異", entry["divergence"], entry["decision"])
     for judgment in summary["judgments"]:
-        print("判断事項", judgment["topic"], judgment["kind"], judgment["reason"],
-              "自動検出" if judgment.get("detected") else "手書き",
-              "解決済み" if judgment["resolved"] else "判断待ち")
+        print("判断事項", "解決済み" if judgment["resolved"] else "判断待ち",
+              judgment["topic"], judgment["kind"], judgment["reason"],
+              "自動検出" if judgment.get("detected") else "手書き")
         print("　判断事項digest（decision の judgment に転記）", judgment["digest"])
         if judgment.get("entries") or judgment.get("items"):
             print("　関係する節", "、".join(judgment.get("entries", [])) or "なし",
                   "関係する項目", "、".join(judgment.get("items", [])) or "なし")
+
+
+def compact_import(unit):
+    """初回は対応表で説明する行を警告、停止理由、人の判断に繰り返さない。"""
+    hidden = set()
+    for summary in unit["intake"]:
+        if summary["confirmed"]:
+            continue
+        for entry in summary["entries"]:
+            if entry["status"] in ("pending", "unconfirmed"):
+                message = pending_message(entry)
+                hidden.update((message, f"{summary['path']} {message}"))
+        for judgment in summary["judgments"]:
+            if not judgment["resolved"]:
+                message = f"判断事項（{judgment['topic']}） {judgment['reason']}"
+                hidden.update((message, f"{summary['path']} {message}", judgment["topic"]))
+    return {**unit, **{key: [text for text in unit[key] if text not in hidden]
+                       for key in ("stop_reasons", "human_decisions")}}, hidden
 
 
 def print_pack_contents(packs, names):
@@ -693,6 +727,10 @@ def human(result, target_id=None):
         print(result["help"], end="")
         return
     units = result.get("changes") or [result]
+    hidden = set()
+    if result["command"] == "import" and result.get("intake"):
+        unit, hidden = compact_import(result)
+        units = [unit]
     version_shortened = needs_shortening(result.get("project_revision")) or any(
         needs_shortening(unit.get("revision"))
         or needs_shortening(unit.get("implementation_version"))
@@ -730,6 +768,8 @@ def human(result, target_id=None):
         if result["command"] == "build" and key == "warnings":
             continue
         for issue in result[key]:
+            if key == "warnings" and issue["target"] == target_id and issue["message"] in hidden:
+                continue
             print(f"{label}　{issue['target']}　{issue['message']}")
     if result.get("project_revision") and result["command"] != "build":
         print("正本全体の仕様リビジョン", version_text(result["project_revision"]))
@@ -819,8 +859,7 @@ def human(result, target_id=None):
         # 聞き取り記録がまだ無い単位では、機械チェックやレビュー方式を出さない。
         if (prep := unit.get("review_prep")) and unit["phase"] != "聞き取り":
             check = prep["mechanical_check"]
-            print("機械チェック", "合格" if check["passed"] else
-                  f"未合格（検証エラー{check['error_count']}件、未決・確認待ち{check['unresolved_count']}件）",
+            print("機械チェック", "合格" if check["passed"] else mechanical_check_failure(check),
                   f"警告{check['warning_count']}件")
             modes = {"full": "全体レビュー", "diff": "差分レビュー", "current": "現在の版はレビュー済み"}
             mode = modes[prep["mode"]]

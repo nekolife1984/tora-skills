@@ -8,6 +8,7 @@
 確認ダイジェスト・トレーサビリティ対応表・繋がり図・変更提案の
 判定は3.00の意味で変換層が組み立て、ここでは同じ見せ方で描く。
 """
+from html import escape
 import os
 import pathlib
 import re
@@ -2235,15 +2236,50 @@ def _route_lines(route):
     return [f"{route['label']}ルート（選んだ人: {route['actor']}）", "", str(route["reason"])]
 
 
+# 単一版の結合時にだけ、入力例の角括弧をリンクの書き換えから保護する。
+_EXAMPLE_BRACKET = "\x00tora-example-bracket\x00"
+
+
+def _bugfix_text(value):
+    """入力例のコードスパンを保ち、本文でだけHTMLの解釈を防ぐ。"""
+    parts = []
+    start = 0
+    for match in _CODE_SPAN.finditer(value):
+        parts.append(escape(value[start:match.start()], quote=False))
+        parts.append(match.group())
+        start = match.end()
+    parts.append(escape(value[start:], quote=False))
+    text = "".join(parts)
+    return text.replace("[", _EXAMPLE_BRACKET) if _data.get("single") else text
+
+
+def _proposal_sections(data):
+    bugfix = data.get("bugfix")
+    sections = [(title, [_bugfix_text(value)]) for title, value in (bugfix or {}).items()]
+    if bugfix:
+        sections.append(("修正後の動作", [_bugfix_text(data["proposal"])]))
+    elif "proposal_label" in data:
+        sections.append((data["proposal_label"], [str(data["proposal"] or "（提案内容なし）")]))
+    elif data.get("proposal") is not None:
+        sections.append(("受入条件（変更提案）", [str(data["proposal"])]))
+    if data.get("preserved_behaviors"):
+        sections.append(("変えない振る舞い", [
+            "- " + (_bugfix_text(value) if bugfix else value) for value in data["preserved_behaviors"]]))
+    return sections
+
+
+def _topic_table(rows, items_dir, proj_dir):
+    return _md_table(["項目・変更ID", "内容"],
+                     [[_question_cell(row, items_dir, proj_dir), row["text"]] for row in rows])
+
+
 def _digest_sections(items_dir, proj_dir):
     digest = _data.get("digest") or {}
+    questions = digest.get("questions") or []
+    confirmations = digest.get("confirmations") or []
     if digest.get("delta"):
         sections = [(None, [f"変更ID　{digest['change_id']}　基準リビジョン　{digest['base_label']}"])]
-        if digest.get("proposal") is not None:
-            sections.append(("受入条件（変更提案）", [str(digest["proposal"])]))
-        if digest.get("preserved_behaviors"):
-            sections.append(("変えない振る舞い",
-                             [f"- {behavior}" for behavior in digest["preserved_behaviors"]]))
+        sections.extend(_proposal_sections(digest))
         if digest.get("route"):
             sections.append(("工程の重さ", _route_lines(digest["route"])))
         target_rows = []
@@ -2264,7 +2300,9 @@ def _digest_sections(items_dir, proj_dir):
                 for c in setting_changes
             ]))
         changes = digest.get("changes") or []
-        if changes or not differences:
+        if digest.get("bugfix") and not changes and not differences:
+            differences.append("仕様の差分は0件です。")
+        elif changes or not differences:
             if differences:
                 differences.append("")
             differences.extend(_md_table(
@@ -2273,24 +2311,23 @@ def _digest_sections(items_dir, proj_dir):
                   _node_cell(c["key"], c["label"], items_dir, proj_dir),
                   "、".join(c["fields"])] for c in changes]))
         sections.append(("差分", differences))
-        questions = digest.get("questions") or []
-        sections.append(("未決事項", _md_table(
-            ["項目・変更ID", "内容"],
-            [[_question_cell(q, items_dir, proj_dir), q["text"]]
-             for q in questions])))
+        sections.append(("未決事項", _topic_table(questions, items_dir, proj_dir)))
+        if confirmations:
+            sections.append(("確認待ち", _topic_table(confirmations, items_dir, proj_dir)))
         sections.append(("承認するとどうなるか",
                          list(digest.get("approval_guide") or [])))
         return sections
     waiting = digest.get("waiting") or []
-    questions = digest.get("questions") or []
     changed = digest.get("changed") or []
     counts = digest.get("coverage_counts") or {}
-    summary = (f"承認待ち {len(waiting)}件　未決事項 {len(questions)}件　"
-               f"承認後に変わった項目 {len(changed)}件")
+    summary = f"承認待ち {len(waiting)}件　未決事項 {len(questions)}件　"
+    if confirmations:
+        summary += f"確認待ち {len(confirmations)}件　"
+    summary += f"承認後に変わった項目 {len(changed)}件"
     sections = []
     sections.append(("確認の要点", [summary, "",
-        "承認待ち、未決事項、承認後に変わった項目を先に確認してください。"
-        if waiting or questions or changed else
+        f"承認待ち、未決事項、{'確認待ち、' if confirmations else ''}承認後に変わった項目を先に確認してください。"
+        if waiting or questions or confirmations or changed else
         "承認待ち、未決事項、承認後に変わった項目はありません。"]))
     waiting_rows = _md_table(
         ["変更ID", "提案", "工程", "次の行動"],
@@ -2309,10 +2346,9 @@ def _digest_sections(items_dir, proj_dir):
     if route_rows:
         sections.append(("工程の重さ", _md_table(
             ["変更ID", "ルート", "理由"], route_rows)))
-    sections.append(("未決事項", _md_table(
-        ["項目・変更ID", "内容"],
-        [[_question_cell(q, items_dir, proj_dir), q["text"]]
-         for q in questions])))
+    sections.append(("未決事項", _topic_table(questions, items_dir, proj_dir)))
+    if confirmations:
+        sections.append(("確認待ち", _topic_table(confirmations, items_dir, proj_dir)))
     sections.append(("承認後に変わった項目", _md_table(
         ["対象", "承認時の変更ID", "現在の状態"],
         [[_node_cell(c["key"], c["label"], items_dir, proj_dir),
@@ -2473,11 +2509,7 @@ def _write_change_detail(tora, items_dir, changes_dir):
     sections = []
     if tora.get("approval_notice"):
         sections.append(("承認の状況", [tora["approval_notice"]]))
-    sections.append((tora["proposal_label"],
-                     [str(tora["proposal"] or "（提案内容なし）")]))
-    if tora.get("preserved_behaviors"):
-        sections.append(("変えない振る舞い",
-                         [f"- {behavior}" for behavior in tora["preserved_behaviors"]]))
+    sections.extend(_proposal_sections(tora))
     if tora.get("route"):
         sections.append(("工程の重さ", _route_lines(tora["route"])))
     sections.append(("変更の種類", [str(tora["kind"])]))
@@ -2655,17 +2687,18 @@ def _write_project_common(items_dir):
                      "*読み方　矢印は参照する側から参照先へ向かい、ラベルは参照する項目名や関係の種類を表す。*"])])
         (proj_dir / "data.md").write_text(text, encoding="utf-8")
 
-    # 未決事項。項目の未決事項と変更単位の質問を集める。
-    questions = (_data.get("digest") or {}).get("questions") or []
-    if questions:
+    digest = _data.get("digest") or {}
+    questions = digest.get("questions") or []
+    confirmations = digest.get("confirmations") or []
+    if questions or confirmations:
+        title = f"未決事項　{len(questions)}件"
+        listing = [("一覧", _topic_table(questions, items_dir, proj_dir))] if questions else []
+        if confirmations:
+            listing.append((f"確認待ち　{len(confirmations)}件", _topic_table(confirmations, items_dir, proj_dir)))
         text = _page(
-            f"未決事項　{len(questions)}件",
+            title,
             "[← 仕様目次へ戻る](../../spec.md)",
-            "生成物につき編集禁止。",
-            [("一覧", _md_table(
-                ["項目・変更ID", "内容"],
-                [[_question_cell(q, items_dir, proj_dir), q["text"]]
-                 for q in questions]))])
+            "生成物につき編集禁止。", listing)
         (proj_dir / "open-questions.md").write_text(text, encoding="utf-8")
 
     # 変更提案の一覧と詳細。状態は3.00の導出状態で分ける。
@@ -2696,16 +2729,22 @@ def _write_project_common(items_dir):
 def _write_generated_index(items_dir):
     proj_dir = items_dir / "_project"
     project = _proj.get("project") or {}
-    questions = (_data.get("digest") or {}).get("questions") or []
+    digest = _data.get("digest") or {}
+    questions = digest.get("questions") or []
+    confirmations = digest.get("confirmations") or []
     out = ["# 仕様目次", ""]
     out += [f"目的: {_md_cell(_md_project_purpose(project.get('purpose')))}", ""]
     if project.get("scope"):
         out += [f"対象範囲: {project['scope']}", ""]
     if _proj.get("notice"):
         out += [_proj["notice"], ""]
-    if questions:
-        out += [f"## 未決事項　{len(questions)}件", "",
-                "[未決事項の一覧へ](markdown/_project/open-questions.md)", ""]
+    if questions or confirmations:
+        label = "未決事項・確認待ち" if confirmations else "未決事項"
+        topic_summary = f"未決事項　{len(questions)}件"
+        if confirmations:
+            topic_summary += f"　確認待ち　{len(confirmations)}件"
+        out += [f"## {topic_summary}", "",
+                f"[{label}の一覧へ](markdown/_project/open-questions.md)", ""]
     if _data.get("overview") and not _data.get("single"):
         out += ["![プロジェクト概要図](markdown/_project/assets/overview.svg)", ""]
     common = [
@@ -2741,9 +2780,9 @@ def _write_generated_index(items_dir):
         common.append(("登録簿", _md_link("用語集", "markdown/_project/registry-glossary.md"),
                        f"{_REGISTRY_DESCRIPTIONS['glossary.yaml']}"
                        f"（{len(_registry('glossary.yaml', 'terms'))}件）"))
-    if questions:
-        common.append(("未決", _md_link("未決事項", "markdown/_project/open-questions.md"),
-                       f"未決事項{len(questions)}件を集めたページ"))
+    if questions or confirmations:
+        common.append(("未決", _md_link(label, "markdown/_project/open-questions.md"),
+                       f"{topic_summary}を集めたページ"))
     out += ["## プロジェクト共通", ""] + _md_table(["分類", "ページ", "概要"], common) + [""]
     if any("変更対象外" in (it.get("state_labels") or [it.get("status")])
            for it in items.values()):
@@ -2765,7 +2804,7 @@ def _write_generated_index(items_dir):
 
 
 
-def render_markdown(data):
+def render_markdown(data, *, protect_examples=False):
     """変換済みデータからMarkdown生成物の {path: content} を返す。"""
     global items, item_dirs, _registries, _registry_meta, _proj
     global _reading_start, _comp_ids, _overview_rel, _data, _files, _dirs
@@ -2793,6 +2832,8 @@ def render_markdown(data):
     for path, text in _files.items():
         # 生成リンクの目印は描画の内部だけで使い、生成物には残さない。
         text = text.replace(_LINK_MARK, "").replace(_LINK_MARK_END, "")
+        if not protect_examples:
+            text = text.replace(_EXAMPLE_BRACKET, "[")
         # build が古い生成ページを判別するための共通マーカー。
         result[path] = f"{HEADER}\n\n{text}"
     return result

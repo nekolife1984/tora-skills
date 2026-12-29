@@ -33,10 +33,12 @@ ENTRY = object_schema({
 JUDGMENT = object_schema({
     "topic": TEXT, "kind": {"enum": ["duplicate", "conflict", "unresolved"]},
     "reason": TEXT, "entries": IDS, "items": IDS,
-}, optional=("entries", "items"))
+    "questions": IDS,
+}, optional=("entries", "items", "questions"))
 MAP = Draft202012Validator(object_schema({
     "id": TEXT, "source": SOURCE, "target": TEXT,
-    "candidates": array(CANDIDATE, 1), "entries": array(ENTRY, 1), "judgments": array(JUDGMENT),
+    "candidates": array(CANDIDATE, 1), "entries": array(ENTRY, 1),
+    "judgments": {**array(JUDGMENT), "uniqueItems": False},
 }, optional=("target", "judgments")))
 
 
@@ -327,6 +329,16 @@ def duplicates(project, summaries):
             })
 
 
+def pending_message(entry):
+    label = f"{entry['id']}（{entry['locator']}）"
+    reason = entry.get("reason", "項目への対応付けがありません。")
+    status = "未対応" if entry["status"] == "pending" else "未確認"
+    message = f"{label} {status}（{reason}）"
+    if "order" in entry:
+        return message + " 対応付けるか、order を外して後回しにしてください。"
+    return message + " order がないため今回は後回しです。"
+
+
 def check_progress(project, change, summary, targets, scope):
     path = summary["path"]
     warnings = summary["warnings"]
@@ -368,12 +380,10 @@ def check_progress(project, change, summary, targets, scope):
             warnings.append(f"{label} は複数のREQ候補で共有されています。粒度が重なっていないか確認してください。")
         status = entry["status"]
         if status in ("pending", "unconfirmed"):
-            reason = entry.get("reason", "項目への対応付けがありません。")
-            message = f"{label} {'未対応' if status == 'pending' else '未確認'}（{reason}）"
             if "order" in entry:
-                stops.append(message + " 対応付けるか、order を外して後回しにしてください。")
+                stops.append(pending_message(entry))
             else:
-                warnings.append(message + " order がないため今回は後回しです。")
+                warnings.append(pending_message(entry))
         if status == "mapped":
             if "verified_at" not in entry:
                 warnings.append(f"{label} は原典との突き合わせ未確認です。"
@@ -392,6 +402,18 @@ def check_progress(project, change, summary, targets, scope):
                 stops.append(message)
             else:
                 warnings.append(message)
+
+
+def question_topics(summaries):
+    """同じ判断に結び付いた質問文を、変更単位内で一つの論点にまとめる。"""
+    topics = defaultdict(set)
+    for summary in summaries:
+        for judgment in summary["judgments"]:
+            if not judgment["resolved"]:
+                for question in judgment.get("questions", []):
+                    topics[question].add(judgment["topic"])
+    # 複数の論点にまたがる質問は独立して残す。
+    return {question: next(iter(names)) for question, names in topics.items() if len(names) == 1}
 
 
 def summarize(project, change, records, *, frozen=False):
@@ -435,8 +457,10 @@ def summarize(project, change, records, *, frozen=False):
                     summaries[0]["stop_reasons"].append(f"{key} は候補にない未確認の粒度です。候補一覧を見直してください。")
     for summary in summaries:
         for judgment in summary["judgments"]:
-            judgment["digest"] = digest({key: judgment.get(key) for key in
-                                         ("topic", "kind", "reason", "entries", "items")})
+            content = {key: judgment.get(key) for key in ("topic", "kind", "reason", "entries", "items")}
+            if "questions" in judgment:
+                content["questions"] = judgment["questions"]
+            judgment["digest"] = digest(content)
             record = decisions.get((judgment["topic"], judgment["digest"]), {})
             judgment["resolved"] = record.get("outcome") == "resolved"
             if not frozen and not judgment["resolved"]:

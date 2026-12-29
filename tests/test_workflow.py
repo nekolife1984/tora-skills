@@ -26,7 +26,7 @@ from tora_lib.project import Project
 from tora_lib.records import validate_record
 from tora_lib.revision import implementation, snapshot, specification
 from tora_lib.testing import make_plan
-from tora_lib.workflow import load_changes
+from tora_lib.workflow import load_changes, unchanged_bugfix
 from tora_lib.workflow import completion_digest, completion_problem, review_problem
 
 REQ = "REQ-COUNT-001"
@@ -1918,6 +1918,375 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(unit["revision"], revision)
         self.assertEqual(unit["implementation_version"], semantic["implementation"])
         self.assertFalse((self.change.parent / ".tora").exists())
+
+    def bugfix(self):
+        self.sample()
+        return self.write_bugfix(self.read(self.change))
+
+    def write_bugfix(self, template):
+        base = self.run_cli("build")["project_revision"]
+        change = {**template, "kind": "bugfix", "base_revision": base,
+                  "targets": {"add": [], "update": [SPEC], "delete": []},
+                  "proposal": "空文字なら0と表示する。",
+                  "symptom": "空文字で表示が消える。",
+                  "reproduction": {"steps": "空文字を送信する。", "test": "空文字の送信テスト",
+                                   "actual": "表示が消えて失敗した。"},
+                  "preserved_behaviors": ["一文字なら1と表示する。"]}
+        self.write(self.change, change)
+        unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == change["id"])
+        self.defer_impacts(unit)
+        return self.read(self.change)
+
+    def test_bugfix_presentation_and_revision(self):
+        change = self.bugfix()
+        requested = self.request()
+        delta = requested["delta"]
+        self.assertEqual(delta["changes"], [])
+        for key in ("kind", "proposal", "symptom", "reproduction", "preserved_behaviors"):
+            self.assertEqual(delta[key], change[key])
+        for ref in requested["record"]["detail"]:
+            content = (self.root / ref["path"]).read_text()
+            for value in ("バグ修正", "症状", "再現手順", "再現テスト", "修正前の結果",
+                          "修正後の動作", "変えない振る舞い", change["proposal"], change["symptom"],
+                          *change["reproduction"].values(), *change["preserved_behaviors"]):
+                self.assertIn(value, content)
+            self.assertNotIn("（提案内容なし）", content)
+            self.assertNotIn(requested["record"]["request_id"], content)
+            self.assertNotIn(delta["revision"], content)
+            self.assertNotIn(delta["base_revision"], content)
+            self.assertIn("仕様の差分は0件です。", content)
+        for key, value in (("proposal", "修正後の動作を変更"), ("symptom", "別の症状"),
+                           ("reproduction", {"steps": "再現手順を変更"})):
+            self.write(self.change, {**self.read(self.change), key: value})
+            self.assertNotEqual(self.run_cli("status")["revision"], delta["revision"])
+            self.approve(requested["record"], expected=1)
+        for key, value in (("symptom", " "), ("reproduction", {"steps": " "}),
+                           ("kind", "change"), ("proposal", " ")):
+            self.write(self.change, {**change, key: value})
+            self.run_cli("validate", expected=1)
+
+    def test_bugfix_presentation_excludes_other_change_confirmation(self):
+        self.bugfix()
+        topic = "別画面の表示位置"
+        self.write(self.change.with_name("another.yaml"), {
+            "id": "another", "kind": "change", "proposal": "別画面を変更する。", "base_revision": "empty",
+            "targets": {"add": [], "update": [], "delete": []}, "references": [],
+            "records": [{"type": "confirmation", "topic": topic, "owner": "担当者", "evidence": "画面確認"}],
+        })
+        units = self.run_cli("status")["changes"]
+        count = next(unit for unit in units if unit["id"] == "count")
+        self.append(self.review(count["revision"], count["impact_basis"]))
+        requested = self.run_cli("request", "count")
+        self.assertEqual(requested["delta"]["changes"], [])
+        for ref in requested["record"]["detail"]:
+            path = self.root / ref["path"]
+            content = path.read_text()
+            if path.suffix == ".html":
+                payload, _ = json.JSONDecoder().raw_decode(content.split("const DATA = ", 1)[1])
+                self.assertEqual(payload["digest"]["confirmations"], [])
+            else:
+                self.assertNotIn("another", content)
+                self.assertNotIn(topic, content)
+
+        self.run_cli("build")
+        self.assertIn("確認待ち　1件", (self.specs / "spec.md").read_text())
+        for name in ("markdown/_project/open-questions.md", "markdown/_project/digest.md", "spec.html"):
+            content = (self.specs / name).read_text()
+            self.assertIn("another", content)
+            self.assertIn(topic, content)
+
+    def test_build_lists_unassigned_downstream_test_confirmation(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"].remove(TEST)
+        self.write(self.change, change)
+        topic = "絵文字の数え方"
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "pending_confirmations": [
+            {"what": topic, "owner": "依頼者", "evidence": "回答", "blocks": "レビュー"},
+        ]})
+        unit = self.run_cli("status")
+        self.assertIn(TEST, unit["impact_candidates"])
+        self.defer_impacts(unit)
+        check = self.run_cli("build")["review_prep"]["mechanical_check"]
+        self.assertFalse(check["passed"])
+        self.assertEqual(check["unresolved_count"], 1)
+        self.assertIn("確認待ち　1件", (self.specs / "spec.md").read_text())
+        for name in ("digest.md", "open-questions.md"):
+            listing = (self.specs / "markdown/_project" / name).read_text()
+            self.assertEqual(listing.count(topic), 1)
+            self.assertIn(f"](../items/{TEST}.md)", next(line for line in listing.splitlines() if topic in line))
+        html = (self.specs / "spec.html").read_text()
+        payload, _ = json.JSONDecoder().raw_decode(html.split("const DATA = ", 1)[1])
+        self.assertEqual([(row["kind"], row["id"], row["text"]) for row in payload["digest"]["confirmations"]],
+                         [("item", TEST, topic)])
+
+    def test_approval_excludes_downstream_test_confirmation_from_other_change(self):
+        unit = self.sample()
+        change = self.read(self.change)
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        topic = "追加テストの期待値"
+        child = "TEST-COUNT-002"
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test.with_name(f"{child}.yaml"), {
+            **self.read(test), "id": child,
+            "pending_confirmations": [{"what": topic, "owner": "依頼者", "evidence": "回答", "blocks": "レビュー"}],
+        })
+        self.write(self.change.with_name("extra.yaml"), {
+            "id": "extra", "kind": "new", "base_revision": "empty", "proposal": "検証を追加する。",
+            "targets": {"add": [child], "update": [], "delete": []},
+            "references": change["references"], "records": change["records"][:1],
+        })
+        parent, extra = self.run_cli("status")["changes"]
+        self.assertIn(child, parent["impact_candidates"])
+        for current in (parent, extra):
+            self.assertFalse(current["review_prep"]["mechanical_check"]["passed"])
+        requested = self.run_cli("request", "count")
+        for ref in requested["record"]["detail"]:
+            self.assertNotIn(topic, (self.root / ref["path"]).read_text())
+        self.run_cli("build")
+        for name in ("markdown/_project/open-questions.md", "markdown/_project/digest.md"):
+            listing = (self.specs / name).read_text()
+            self.assertEqual(listing.count(topic), 1)
+            self.assertIn("extra", next(line for line in listing.splitlines() if topic in line))
+        html = (self.specs / "spec.html").read_text()
+        payload, _ = json.JSONDecoder().raw_decode(html.split("const DATA = ", 1)[1])
+        self.assertEqual([(row["id"], row["text"]) for row in payload["digest"]["confirmations"]],
+                         [("extra", topic)])
+
+    def test_bugfix_review_policy_change_in_approval(self):
+        self.bugfix()
+        self.run_cli("init", "--review-policy", "personal")
+        self.defer_impacts(self.run_cli("status"))
+        project = Project(self.root)
+        project.configure()
+        project.load()
+        load_changes(project)
+        self.assertFalse(unchanged_bugfix(project, project.changes["count"]))
+
+        requested = self.request()
+        self.assertEqual(requested["delta"]["changes"], [])
+        self.assertEqual(requested["delta"].get("setting_changes"), [
+            {"label": "レビュー方針", "before": "public", "after": "personal"}])
+        for ref in requested["record"]["detail"]:
+            path = self.root / ref["path"]
+            content = path.read_text()
+            if path.suffix == ".html":
+                payload, _ = json.JSONDecoder().raw_decode(content.split("const DATA = ", 1)[1])
+                digest = payload["digest"]
+                self.assertTrue(digest["bugfix"])
+                self.assertEqual(digest["changes"], [])
+                self.assertEqual(digest["setting_changes"], requested["delta"]["setting_changes"])
+                self.assertRegex(content, r"if \(d\.bugfix && !changeRows && !settingChanges\.length\)"
+                                          r'\s+h \+= `<p class="body">仕様の差分は0件です。</p>`;')
+            else:
+                self.assertNotIn("仕様の差分は0件です。", content)
+                for value in ("レビュー方針", "public", "personal"):
+                    self.assertIn(value, content)
+
+    def test_bugfix_markdown_preserves_code_and_escapes_html_in_both_sections(self):
+        change = self.bugfix()
+        change["symptom"] = "入力 <b> と `<b>` と [送信](submit) が消える。"
+        change["reproduction"].update(steps="入力に <br> と `<br>` と [送信](submit) を使う。",
+                                      actual="<b>空文字</b> & `&lt;br&gt;` [結果](result.md)")
+        change["proposal"] = "<br> と `<br>` と [仕様](../items/SPEC-COUNT-001.md) を表示する。"
+        change["preserved_behaviors"] = ["<b> と ``a`<b>&`` と [送信](submit) を維持する。"]
+        self.write(self.change, change)
+        self.defer_impacts(self.run_cli("status"))
+        requested = self.request()
+        self.assertEqual(requested["delta"]["reproduction"], change["reproduction"])
+        detail = next(ref for ref in requested["record"]["detail"] if ref["path"].endswith(".md"))
+        content = (self.root / detail["path"]).read_text()
+        for title, expected in (("症状", "入力 &lt;b&gt; と `<b>` と [送信](submit) が消える。"),
+                                ("再現手順", "入力に &lt;br&gt; と `<br>` と [送信](submit) を使う。"),
+                                ("修正前の結果", "&lt;b&gt;空文字&lt;/b&gt; &amp; `&lt;br&gt;` [結果](result.md)"),
+                                ("修正後の動作", "&lt;br&gt; と `<br>` と [仕様](../items/SPEC-COUNT-001.md) を表示する。"),
+                                ("変えない振る舞い", "- &lt;b&gt; と ``a`<b>&`` と [送信](submit) を維持する。")):
+            self.assertEqual(content.count(f"## {title}\n\n{expected}"), 2)
+
+    def test_bugfix_while_waiting_for_approval(self):
+        change = self.bugfix()
+        earlier = self.change.with_name("earlier.yaml")
+        prior = {**change, "id": "earlier", "kind": "change"}
+        del prior["symptom"], prior["reproduction"]
+        self.write(earlier, prior)
+        self.change = earlier
+        unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == "earlier")
+        self.defer_impacts(unit)
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        shown = self.run_cli("request", "earlier")["record"]
+        self.change = earlier.with_name("count.yaml")
+        for missing in ("preserved_behaviors", "test", "actual", "base_revision", "missing_base"):
+            candidate = self.read(self.change)
+            if missing == "missing_base":
+                candidate["base_revision"] = "0" * 64
+            elif missing == "base_revision":
+                candidate[missing] = "empty"
+            elif missing == "preserved_behaviors":
+                del candidate[missing]
+            else:
+                del candidate["reproduction"][missing]
+            self.write(self.change, candidate)
+            current = self.run_cli("status")["changes"][0]
+            self.defer_impacts(current)
+            self.append(self.review(current["revision"], current["impact_basis"]))
+            blocked = self.run_cli("request", "count", expected=1)
+            self.assertIn("完了待ち（earlier）", " ".join(blocked["stop_reasons"]))
+            self.write(self.change, change)
+        current = self.run_cli("status")["changes"][0]
+        self.append(self.review(current["revision"], current["impact_basis"]))
+        requested = self.run_cli("request", "count")
+        self.assertTrue(requested["changes"][0]["can_approve"])
+        self.assertTrue(requested["changes"][1]["can_approve"])
+        self.assertEqual(self.approve(requested["record"])["changes"][0]["phase"], "実装")
+        self.run_cli("approve", "earlier", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", expected=1)
+
+    def test_approved_bugfix_keeps_priority_over_added_test(self):
+        change = self.bugfix()
+        requested = self.request()
+        self.assertEqual(requested["delta"]["changes"], [])
+        self.assertTrue(self.approve(requested["record"])["can_implement"])
+
+        child_id = "TEST-COUNT-002"
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test.with_name(f"{child_id}.yaml"), {**self.read(test), "id": child_id})
+        child = {"id": "extra", "kind": "new", "base_revision": "empty",
+                 "proposal": "既存仕様の検証を追加する。",
+                 "targets": {"add": [child_id], "update": [], "delete": []},
+                 "references": change["references"], "records": change["records"][:1]}
+        path = self.change.with_name("extra.yaml")
+        self.write(path, child)
+        _, extra = self.run_cli("status")["changes"]
+        child["records"].append(self.review(extra["revision"], extra["impact_basis"]))
+        self.write(path, child)
+
+        bugfix, extra = self.run_cli("status")["changes"]
+        self.assertEqual(bugfix["phase"], "実装")
+        self.assertTrue(bugfix["can_implement"])
+        self.assertEqual(extra["phase"], "承認")
+        self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
+        self.assertNotIn("can_approve", extra)
+
+    def test_bugfix_cannot_approve_pending_spec(self):
+        self.assert_pending_change_blocks_bugfix(SPEC)
+
+    def test_bugfix_cannot_approve_pending_dependency(self):
+        self.assert_pending_change_blocks_bugfix(REQ)
+
+    def test_bugfix_cannot_approve_pending_purpose(self):
+        self.assert_pending_change_blocks_bugfix(SPEC, purpose_only=True)
+
+    def test_bugfix_cannot_approve_spec_waiting_on_shared_dependency(self):
+        self.assert_pending_change_blocks_bugfix(SPEC, shared_dependency=True)
+
+    def assert_pending_change_blocks_bugfix(self, key, shared_dependency=False, purpose_only=False):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        if shared_dependency:
+            second = self.add_second_spec()["id"]
+        base = self.run_cli("build")["project_revision"]
+        template = self.read(self.change)
+
+        def review_change(ident, target):
+            self.change = self.change.with_name(f"{ident}.yaml")
+            self.write(self.change, {**template, "id": ident, "kind": "change", "base_revision": base,
+                                     "targets": {"add": [], "update": [target], "delete": []},
+                                     "records": template["records"][:1]})
+            unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == ident)
+            self.defer_impacts(unit)
+            self.append(self.review(unit["revision"], unit["impact_basis"]))
+
+        if shared_dependency:
+            review_change("first", second)
+            self.run_cli("request", "first")
+        item = self.req.with_name(f"{key}.yaml")
+        if purpose_only:
+            config = self.specs / "tora.yaml"
+            self.write(config, {**self.read(config), "purpose": "先行単位の未承認変更"})
+        else:
+            self.write(item, {**self.read(item), "title": "先行単位の未承認変更"})
+        review_change("earlier", key)
+        if shared_dependency:
+            blocked = self.run_cli("request", "earlier", expected=1)
+            self.assertIn("完了待ち（first）", " ".join(blocked["stop_reasons"]))
+        else:
+            self.run_cli("request", "earlier")
+        self.change = self.change.with_name("bugfix.yaml")
+        self.write_bugfix({**template, "id": "bugfix", "records": template["records"][:1]})
+        unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == "bugfix")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        blocked = self.run_cli("request", "bugfix", expected=1)
+        self.assertIn("完了待ち（earlier）", " ".join(blocked["stop_reasons"]))
+        self.run_cli("build")
+        if not purpose_only:
+            self.assertIn("承認後に変更", (self.specs / f"markdown/items/{key}.md").read_text())
+
+    def test_bugfix_param_type_change_is_a_difference(self):
+        self.sample()
+        params = self.sources / "params.yaml"
+        data = self.read(params)
+        for before, after in ((0, False), (1, True), (1, 1.0)):
+            with self.subTest(before=before, after=after):
+                data["parameters"][0]["value"] = before
+                self.write(params, data)
+                change = self.write_bugfix(self.read(self.change))
+                original = self.run_cli("status")["revision"]
+                data["parameters"][0]["value"] = after
+                self.write(params, data)
+                unit = self.run_cli("status")
+                self.assertNotEqual(unit["revision"], original)
+                self.defer_impacts(unit)
+                project = Project(self.root)
+                project.configure()
+                project.load()
+                load_changes(project)
+                self.assertFalse(unchanged_bugfix(project, project.changes["count"]))
+                delta = self.request()["delta"]
+                self.assertEqual([entry["id"] for entry in delta["changes"]], ["params:空文字の結果"])
+                entry = delta["changes"][0]
+                self.assertIs(type(entry["before"]["value"]), type(before))
+                self.assertIs(type(entry["after"]["value"]), type(after))
+                self.write(self.change, {**change, "records": change["records"][:1]})
+
+    def test_param_type_change_in_approval_report(self):
+        self.bugfix()
+        self.approve(self.request()["record"])
+        params = self.sources / "params.yaml"
+        data = self.read(params)
+        data["parameters"][0]["value"] = False
+        self.write(params, data)
+        self.run_cli("build")
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        self.assertIn("承認後に変わった項目 1件", digest)
+        self.assertIn("空文字の結果", digest)
+
+    def test_param_type_change_in_review_prep_and_presentation(self):
+        self.sample()
+        self.write_bugfix(self.read(self.change))
+        self.request()
+        params = self.sources / "params.yaml"
+        data = self.read(params)
+        data["parameters"][0]["value"] = False
+        self.write(params, data)
+        unit = self.run_cli("status")
+        prep = unit["changes"][0]["review_prep"]
+        self.assertEqual(prep["mode"], "diff")
+        self.assertEqual(prep["changed_items"], ["params:空文字の結果"])
+        self.defer_impacts(unit)
+        requested = self.request()
+        for ref in requested["record"]["detail"]:
+            path = self.root / ref["path"]
+            content = path.read_text()
+            if path.suffix == ".html":
+                payload, _ = json.JSONDecoder().raw_decode(content.split("const DATA = ", 1)[1])
+                change = payload["digest"]["changes"][0]
+                self.assertEqual(change["key"], "params:空文字の結果")
+                self.assertEqual(change["fields"], ["値"])
+            else:
+                self.assertRegex(content, r"空文字の結果.*\| 値 \|")
 
     def test_preserved_behaviors_revision_semantic_and_completion(self):
         baseline = self.sample()
@@ -5081,6 +5450,7 @@ class WorkflowTest(ProjectTest):
             check = before["review_prep"]["mechanical_check"]
             self.assertTrue(check["passed"])
             self.assertEqual(check["unresolved_count"], 0)
+            self.assertFalse((self.specs / "markdown/_project/open-questions.md").exists())
             for path in outputs:
                 self.assertNotIn("機械チェック", path.read_text())
 
@@ -5124,7 +5494,9 @@ class WorkflowTest(ProjectTest):
                 self.assertEqual(after["stop_reasons"], before["stop_reasons"])
                 self.assertEqual(after["generated_state"], "stale")
             self.run_cli("build")
-            self.assertIn("上限", questions.read_text())
+            self.assertIn("未決事項　1件", questions.read_text())
+            self.assertIn("確認待ち　1件", questions.read_text())
+            self.assertIn("上限", questions.read_text().split("確認待ち　1件")[1])
             self.assertEqual(self.run_cli("status")["generated_state"], "current")
 
     def test_generated_state_tracks_stop_reason_without_phase_change(self):

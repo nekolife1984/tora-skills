@@ -103,8 +103,14 @@ ROUTE = object_schema({
 })
 CHANGE = object_schema({
     "id": TEXT,
-    "kind": {"enum": ["new", "feature", "change", "import"]},
+    "kind": {"enum": ["new", "feature", "change", "import", "bugfix"]},
     "proposal": TEXT,
+    "symptom": {"type": "string", "pattern": r"\S"},
+    "reproduction": object_schema({
+        "steps": {"type": "string", "pattern": r"\S"},
+        "test": {"type": "string", "pattern": r"\S"},
+        "actual": {"type": "string", "pattern": r"\S"},
+    }, optional=("test", "actual")),
     "route": ROUTE,
     "preserved_behaviors": array({"type": "string", "pattern": r"\S"}, 1),
     "base_revision": {"type": "string", "pattern": "^(empty|[0-9a-f]{64})$"},
@@ -112,12 +118,19 @@ CHANGE = object_schema({
     "references": array(object_schema({"source": TEXT, "version": TEXT})),
     "records": {"type": "array"},
     "source_maps": array(SOURCE_MAP, 1),
-}, optional=("source_maps", "preserved_behaviors", "route"))
+}, optional=("source_maps", "preserved_behaviors", "route", "symptom", "reproduction"))
 CHANGE.update({
     "if": {"properties": {"kind": {"const": "import"}}},
     "then": {"required": ["source_maps"]},
     "else": {"properties": {"source_maps": False}},
 })
+
+CHANGE["allOf"] = [{
+    "if": {"properties": {"kind": {"const": "bugfix"}}},
+    "then": {"required": ["symptom", "reproduction"],
+             "properties": {"proposal": {"pattern": r"\S"}}},
+    "else": {"properties": {"symptom": False, "reproduction": False}},
+}]
 
 
 def recorded_at(record):

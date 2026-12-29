@@ -664,6 +664,17 @@ class RenderTest(ProjectTest):
                 self.assertIn(f"利用者範囲: {label}（{policy}）", overview)
                 self.assertNotIn("読み手:", overview)
 
+    def test_confirmation_only_in_html_index_and_list(self):
+        self.sample()
+        self.append({"type": "confirmation", "topic": "表示位置", "owner": "担当者", "evidence": "画面確認"})
+        self.run_cli("build")
+        pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_open-questions", "_digest"])
+        self.assertIn("未決事項（0件）　確認待ち（1件）", pages[""]["menu"])
+        listing = pages["_open-questions"]["main"]
+        self.assertIn("未決事項　0件", listing)
+        self.assertIn("表示位置", listing.split("確認待ち　1件")[1])
+        self.assertIn("確認待ち 1件", pages["_digest"]["main"])
+
     def test_empty_digest_and_project_pages(self):
         self.run_cli("init")
         self.run_cli("build")

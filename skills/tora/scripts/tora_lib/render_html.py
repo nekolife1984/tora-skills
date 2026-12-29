@@ -2088,6 +2088,7 @@ function digestData() {
   return {
     waiting: d.waiting || [],
     questions: d.questions || [],
+    confirmations: d.confirmations || [],
     changed: d.changed || [],
   };
 }
@@ -2098,7 +2099,9 @@ function commonMenu() {
   return `<a href="#" data-id="" style="font-weight:700">トップ（項目一覧）</a>` +
     `<h3>プロジェクト共通</h3>` +
     `<a href="#_project" data-id="_project">プロジェクト概要</a>` +
-    `<a href="#_digest" data-id="_digest">確認ダイジェスト（承認待ち${d.waiting.length}・未決${d.questions.length}${d.changed.length ? `・承認後変更${d.changed.length}` : ""}）</a>` +
+    `<a href="#_digest" data-id="_digest">確認ダイジェスト（承認待ち${d.waiting.length}・未決${d.questions.length}` +
+    (d.confirmations.length ? `・確認待ち${d.confirmations.length}` : "") +
+    (d.changed.length ? `・承認後変更${d.changed.length}` : "") + "）</a>" +
     (changes.length
       ? `<a href="#_changes" data-id="_changes">変更提案（${changes.length}件）</a>` : "") +
     `<a href="#_matrix" data-id="_matrix">トレーサビリティ対応表</a>` +
@@ -2109,8 +2112,9 @@ function commonMenu() {
       ? `<a href="#_data" data-id="_data">データ関係図</a>` : "") +
     (items.some(i => prefix(i.id) === "JOB")
       ? `<a href="#_jobs" data-id="_jobs">ジョブ依存図</a>` : "") +
-    (d.questions.length
-      ? `<a href="#_open-questions" data-id="_open-questions">未決事項（${d.questions.length}件）</a>` : "") +
+    (d.questions.length || d.confirmations.length
+      ? `<a href="#_open-questions" data-id="_open-questions">未決事項（${d.questions.length}件）`
+        + (d.confirmations.length ? `　確認待ち（${d.confirmations.length}件）` : "") + "</a>" : "") +
     regs.map(n => `<a href="#_registry/${n}" data-id="_registry/${n}">${esc(REGISTRY_LABEL[n])}</a>`).join("");
 }
 
@@ -2164,15 +2168,20 @@ function jobsPage() {
   return h + "</div>";
 }
 
-function openQuestionsPage() {
-  const {questions} = digestData();
-  let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
-    + `<h2 class="title">未決事項　${questions.length}件</h2>`;
-  h += `<section><h3>一覧</h3>` + tableHtml("table-stack",
+function topicSection(title, rows) {
+  return `<section><h3>${title}</h3>` + tableHtml("table-stack",
     "<th>項目・変更ID</th><th>内容</th>",
-    questions.map(q => `<tr><td data-label="項目・変更ID">${questionCell(q)}</td>`
+    rows.map(q => `<tr><td data-label="項目・変更ID">${questionCell(q)}</td>`
       + `<td data-label="内容">${esc(q.text)}</td></tr>`).join(""))
     + `</section>`;
+}
+
+function openQuestionsPage() {
+  const {questions, confirmations} = digestData();
+  let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
+    + `<h2 class="title">未決事項　${questions.length}件</h2>`;
+  if (questions.length) h += topicSection("一覧", questions);
+  if (confirmations.length) h += topicSection(`確認待ち　${confirmations.length}件`, confirmations);
   return h + "</div>";
 }
 
@@ -2218,18 +2227,25 @@ function graphPage() {
 // confirmation moments, assembled mechanically from the source
 // of truth. 判定は変換層が3.00の意味（承認リビジョン比較、
 // 変更単位、完了凍結）で組み立てた DATA.digest をそのまま描く。
+function bugfixSections(data) {
+  return Object.entries(data.bugfix || {}).map(([title, text]) =>
+    `<section><h3>${esc(title)}</h3><p class="body">${esc(text)}</p></section>`).join("");
+}
+
 function digestPage() {
   const d = DATA.digest || {};
-  const {waiting, questions, changed} = digestData();
+  const {waiting, questions, confirmations, changed} = digestData();
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
     + `<span class="badge draft">承認待ち ${waiting.length}件</span>`
     + `<span class="badge draft">未決事項 ${questions.length}件</span>`
+    + (confirmations.length ? `<span class="badge draft">確認待ち ${confirmations.length}件</span>` : "")
     + (changed.length ? `<span class="badge draft">承認後に変わった項目 ${changed.length}件</span>` : "")
     + `<h2 class="title">確認ダイジェスト</h2>`;
   if (d.delta) {
     h += `<p class="body">変更ID　${esc(d.change_id)}　基準リビジョン　${esc(d.base_label)}</p>`;
+    h += bugfixSections(d);
     if (d.proposal !== null && d.proposal !== undefined)
-      h += `<section><h3>受入条件（変更提案）</h3><p class="body">${esc(d.proposal)}</p></section>`;
+      h += `<section><h3>${d.bugfix ? "修正後の動作" : "受入条件（変更提案）"}</h3><p class="body">${esc(d.proposal)}</p></section>`;
     if ((d.preserved_behaviors || []).length)
       h += `<section><h3>変えない振る舞い</h3><ul>`
         + d.preserved_behaviors.map(b => `<li>${esc(b)}</li>`).join("") + `</ul></section>`;
@@ -2257,23 +2273,24 @@ function digestPage() {
     const changeRows = (d.changes || []).map(c => `<tr><td data-label="操作">${esc(c.action)}</td>`
       + `<td data-label="対象">${nodeCell(c.key, c.label)}</td>`
       + `<td data-label="変更した欄">${esc(c.fields.join("、"))}</td></tr>`).join("");
-    if (changeRows || !settingChanges.length)
+    if (d.bugfix && !changeRows && !settingChanges.length)
+      h += `<p class="body">仕様の差分は0件です。</p>`;
+    else if (changeRows || !settingChanges.length)
       h += tableHtml("table-compare", "<th>操作</th><th>対象</th><th>変更した欄</th>", changeRows);
     h += `</section>`;
-    h += `<section><h3>未決事項</h3>` + tableHtml("table-stack",
-      "<th>項目・変更ID</th><th>内容</th>",
-      questions.map(q => `<tr><td data-label="項目・変更ID">${questionCell(q)}</td>`
-        + `<td data-label="内容">${esc(q.text)}</td></tr>`).join(""))
-      + `</section>`;
+    h += topicSection("未決事項", questions);
+    if (confirmations.length) h += topicSection("確認待ち", confirmations);
     h += `<section><h3>承認するとどうなるか</h3>`
       + (d.approval_guide || []).map(g => `<p class="body">${esc(g)}</p>`).join("")
       + `</section>`;
     return h + "</div>";
   }
-  const summary = `承認待ち ${waiting.length}件　未決事項 ${questions.length}件　承認後に変わった項目 ${changed.length}件`;
+  const summary = `承認待ち ${waiting.length}件　未決事項 ${questions.length}件　`
+    + (confirmations.length ? `確認待ち ${confirmations.length}件　` : "")
+    + `承認後に変わった項目 ${changed.length}件`;
   h += `<section><h3>確認の要点</h3><p class="body">${esc(summary)}<br>`
-    + (waiting.length || questions.length || changed.length
-      ? "承認待ち、未決事項、承認後に変わった項目を先に確認してください。"
+    + (waiting.length || questions.length || confirmations.length || changed.length
+      ? `承認待ち、未決事項、${confirmations.length ? "確認待ち、" : ""}承認後に変わった項目を先に確認してください。`
       : "承認待ち、未決事項、承認後に変わった項目はありません。")
     + `</p></section>`;
   const waitingTable = tableHtml("table-stack",
@@ -2300,11 +2317,8 @@ function digestPage() {
     h += `<section><h3>工程の重さ</h3>`
       + tableHtml("table-stack", "<th>変更ID</th><th>ルート</th><th>理由</th>",
                   routeRows.join("")) + `</section>`;
-  h += `<section><h3>未決事項</h3>` + tableHtml("table-stack",
-    "<th>項目・変更ID</th><th>内容</th>",
-    questions.map(q => `<tr><td data-label="項目・変更ID">${questionCell(q)}</td>`
-      + `<td data-label="内容">${esc(q.text)}</td></tr>`).join(""))
-    + `</section>`;
+  h += topicSection("未決事項", questions);
+  if (confirmations.length) h += topicSection("確認待ち", confirmations);
   h += `<section><h3>承認後に変わった項目</h3>` + tableHtml("table-compare",
     "<th>対象</th><th>承認時の変更ID</th><th>現在の状態</th>",
     changed.map(c => `<tr><td data-label="対象">${nodeCell(c.key, c.label)}</td>`
@@ -2356,7 +2370,7 @@ function changesPage() {
     if (!group.length) continue;
     const rows = group.map(t => {
       return `<tr><td data-label="変更ID"><a href="#_changes/${encodeURIComponent(t.stem)}">${esc(t.id)}</a></td>`
-        + `<td data-label="提案">${esc(t.proposal || "（提案内容なし）")}</td>`
+        + `<td data-label="提案">${esc(t.proposal)}</td>`
         + `<td data-label="工程">${esc(DATA.change_phases[t.stem])}`
         + (t.approval_notice ? "<br>" + esc(t.approval_notice) : "") + "</td>"
         + `<td data-label="対象">${t.targets.length
@@ -2373,13 +2387,14 @@ function changesPage() {
 function changePage(stem) {
   const t = changes.find(x => x.stem === stem);
   if (!t) return changesPage();
-  let h = `<div class="card"><span class="badge">変更提案</span>`
+  let h = `<div class="card"><span class="badge">${t.bugfix ? esc(t.kind) : "変更提案"}</span>`
     + `<span class="badge ${statusClass(t.state)}">${esc(t.state || "")}</span>`
     + `<h2 class="title">変更提案　${esc(t.id)}</h2>`;
   if (t.approval_notice)
     h += `<p class="body">${esc(t.approval_notice)}</p>`;
+  h += bugfixSections(t);
   h += `<section><h3>${esc(t.proposal_label || "提案内容")}</h3>`
-    + `<p class="body">${esc(t.proposal || "（提案内容なし）")}</p></section>`;
+    + `<p class="body">${esc(t.proposal)}</p></section>`;
   if ((t.preserved_behaviors || []).length)
     h += `<section><h3>変えない振る舞い</h3><ul>`
       + t.preserved_behaviors.map(b => `<li>${esc(b)}</li>`).join("") + `</ul></section>`;
@@ -2985,8 +3000,8 @@ def _fields(row, names):
 
 
 def _digest_payload(digest):
-    result = _fields(digest, "delta change_id base_label proposal preserved_behaviors route "
-                     "setting_changes changes waiting_hint waiting questions changed targets "
+    result = _fields(digest, "delta change_id base_label proposal bugfix preserved_behaviors route "
+                     "setting_changes changes waiting_hint waiting questions confirmations changed targets "
                      "approval_guide coverage_counts")
     if "decisions" in digest:
         result["decisions"] = {
@@ -3007,7 +3022,8 @@ def render_html(data):
          "items": data.get("items") or [],
          "registries": data.get("registries") or {},
          "assets": assets,
-         "changes": [_fields(t, "id stem state approval_notice proposal proposal_label preserved_behaviors "
+         "changes": [_fields({**t, "proposal": t.get("proposal") or "（提案内容なし）"},
+                             "id stem state approval_notice proposal proposal_label bugfix preserved_behaviors "
                              "route kind base_label guide withdrawal targets references impacts "
                              "stop_reasons intake") for t in changes],
          "change_phases": {t["stem"]: t["phase"] for t in changes},

@@ -5,10 +5,10 @@ from datetime import date, datetime
 from jsonschema import Draft202012Validator
 import yaml
 
-from .approval import load_snapshot
+from .approval import differences, load_snapshot, setting_changes
 from .bindings import binding_changes, binding_problems
 from .generate import supplemental_guides
-from .intake import load_maps, summarize
+from .intake import load_maps, question_topics, summarize
 from .project import CHANGES, read_yaml
 from .testing import latest_test_results, plan_problem, test_requirements
 from .records import CHANGE, PHASES, recorded_at, validate_change, validate_record
@@ -173,12 +173,13 @@ REVIEW_VIEWPOINTS = [
 ]
 MECHANICAL_CHECKS = ["構造と必須欄", "参照とリンク", "未決事項と確認待ち", "記録の形式", "受入条件の有無"]
 SETTING_LABELS = {"purpose": "目的", "title": "題名", "domains": "ドメイン名", "proposal": "提案",
+                  "kind": "変更の種類", "symptom": "症状", "reproduction": "再現",
                   "preserved_behaviors": "変えない振る舞い", "review_policy": "レビュー方針", "route": "工程の重さ",
                   "definitions": "項目定義", "references": "参照資料", "source_maps": "原典対応表",
                   "targets": "変更対象", "base_revision": "基準版", "format": "形式の版", "id": "ID規則"}
 
 
-def review_prep(project, change, records, unit):
+def review_prep(project, change, records, unit, on_date):
     """レビュー依頼の下ごしらえ。機械チェックの結果と、読む範囲を機械で出す。"""
     scope = project.scope(change)
     prep = {
@@ -207,18 +208,38 @@ def review_prep(project, change, records, unit):
         prep["context_items"] = sorted(context)
         checked = (scope | set(unit.get("impact_candidates", []))
                    | set(prep["changed_items"]) | set(prep["affected_items"]))
-        questions, topics, waived = pending(records, unit.get("revision"), date.today())
-        unresolved = set(questions) | {topic for topic in topics if not waived.get(topic)}
-        # 取り込みの未解決の判断事項は停止理由に含まれる。
-        for summary in unit.get("intake", []):
-            unresolved.update(summary.get("stop_reasons", []))
+        questions, topics, waived = pending(records, unit.get("revision"), on_date)
+        unresolved = set(questions)
+        confirmations = {topic for topic in topics if not waived.get(topic)}
+        # 承認資料は変更記録と対象・上流に限る。影響候補は機械チェックに含める。
+        presentation_confirmations = confirmations.copy()
+        impact_topics = []
+        intake = unit.get("intake", [])
+        # 対応付けなどの作業待ちも停止条件だが、回答が必要な論点には数えない。
+        intake_blocked = any(summary["stop_reasons"] for summary in intake)
+        unresolved.update(j["topic"] for summary in intake for j in summary["judgments"] if not j["resolved"])
         for key in sorted(checked):
             item = project.nodes.get(key, {})
             unresolved.update(item.get("open_questions", []))
             # 後工程を止めるだけの確認待ちは、レビュー依頼を止める理由にしない。
-            unresolved.update(row["what"] for row in item.get("pending_confirmations", [])
+            pending_topics = {row["what"] for row in item.get("pending_confirmations", [])
                               if row["blocks"] in ("聞き取り", "作成", "レビュー")
-                              and not waived.get(row["what"]))
+                              and not waived.get(row["what"])}
+            confirmations.update(pending_topics)
+            if key in scope:
+                presentation_confirmations.update(pending_topics)
+            elif key in unit["impact_candidates"]:
+                impact_topics.extend((key, topic) for topic in pending_topics)
+        aliases = question_topics(intake)
+        unresolved = {aliases.get(text, text) for text in unresolved}
+        # 同じ論点が両方にある場合は未決事項として一度だけ数える。
+        confirmations = {aliases.get(text, text) for text in confirmations} - unresolved
+        project.change_confirmations[change["id"]] = sorted(
+            {aliases.get(text, text) for text in presentation_confirmations} - unresolved)
+        for key, text in impact_topics:
+            topic = aliases.get(text, text)
+            if topic in confirmations:
+                project.impact_confirmations.add((key, topic))
         # 他の変更単位の項目だけのエラーは除く。登録簿の行（glossary:行キー形式）や
         # ファイル全体のエラーは当該単位にも数える。自単位と共有する項目は除かない。
         others = {key for key in set(project.nodes) - checked if ":" not in key}
@@ -230,10 +251,13 @@ def review_prep(project, change, records, unit):
         warning_targets = checked | context | {change["id"], "glossary"}
         warnings = [warning for warning in project.warnings if warning["target"] in warning_targets]
         prep["mechanical_check"] = {
-            "passed": not errors and not unresolved and bool(unit.get("semantic_targets")),
+            "passed": (not errors and not unresolved and not confirmations
+                       and not intake_blocked and bool(unit.get("semantic_targets"))),
             "checks": list(MECHANICAL_CHECKS),
-            "error_count": len(errors), "unresolved_count": len(unresolved),
+            "error_count": len(errors), "unresolved_count": len(unresolved) + len(confirmations),
             "warning_count": len(warnings)}
+        if intake:
+            prep["mechanical_check"].update(question_count=len(unresolved), confirmation_count=len(confirmations))
         return prep
 
     review = latest(records, "review")
@@ -252,7 +276,7 @@ def review_prep(project, change, records, unit):
     current = snapshot(project, change)
     before_content, current_content = before.get("content", {}), current.get("content", {})
     changed = {key for key in set(before_content) | set(current_content)
-               if before_content.get(key) != current_content.get(key)
+               if digest(before_content.get(key)) != digest(current_content.get(key))
                or before.get("image_hashes", {}).get(key) != current.get("image_hashes", {}).get(key)}
     prep["changed_items"] = sorted(changed)
     prep["deleted_items"] = sorted(key for key in changed
@@ -277,11 +301,17 @@ def review_prep(project, change, records, unit):
                 reason="前回レビューからの差分と影響を受ける項目、前回指摘の解消確認だけをレビューします。")
     return finish()
 
+def mechanical_check_failure(check):
+    counts = f"未決・確認待ち{check['unresolved_count']}件"
+    if "question_count" in check:
+        counts = f"未決事項{check['question_count']}件、確認待ち{check['confirmation_count']}件"
+    return f"未合格（検証エラー{check['error_count']}件、{counts}）"
+
+
 def review_prep_guidance(prep):
     check = prep["mechanical_check"]
     if not check["passed"]:
-        return (f"機械チェック未合格（検証エラー{check['error_count']}件、"
-                f"未決・確認待ち{check['unresolved_count']}件）。"
+        return (f"機械チェック{mechanical_check_failure(check)}。"
                 "レビューを依頼する前に直して再検証する")
     checks = "、".join(check["checks"])
     head = (f"レビュー依頼の下ごしらえ: 機械チェック合格済み（{checks}）。"
@@ -749,11 +779,14 @@ def evaluate(project, change, records, deleted, at, active_changes):
         }
         result["preserved_behaviors"] = []
         result["route"] = frozen_route(project, completion["revision"], change)
-        if ident in completion["semantic_targets"] or any(
+        if change["kind"] == "bugfix" or ident in completion["semantic_targets"] or any(
                 target.startswith(f"{ident}/preserved-")
                 for target in completion["semantic_targets"]):
             data = load_snapshot(project, completion["revision"])
             result["preserved_behaviors"] = list(data.get("preserved_behaviors") or [])
+            if data.get("kind") == "bugfix":
+                result.update(kind="bugfix", symptom=data["symptom"], reproduction=data["reproduction"],
+                              proposal=data["proposal"])
         if ident in completion["semantic_targets"]:
             if "proposal" not in data:
                 raise ValueError(f"{ident} の保存済み仕様リビジョンに受入条件の proposal がありません。")
@@ -785,6 +818,9 @@ def evaluate(project, change, records, deleted, at, active_changes):
               "impact_basis": {}, "semantic_targets": list(project.spec_rules(scope)),
               "route": route_of(change),
               "preserved_behaviors": list(change.get("preserved_behaviors") or [])}
+    if change["kind"] == "bugfix":
+        result.update(kind="bugfix", symptom=change["symptom"], reproduction=change["reproduction"],
+                      proposal=change["proposal"])
     if scope and not result["semantic_targets"]:
         result["semantic_targets"] = [ident]
         result["proposal"] = change["proposal"]
@@ -808,13 +844,14 @@ def evaluate(project, change, records, deleted, at, active_changes):
             invalid = True
             result["revision"] = None
     questions, topics, waived = pending(records, result["revision"], at.date())
-    # 工程が変わらなくても、例外の期限で未決一覧に載る確認事項は変わる。
-    unresolved = questions + [topic for topic in topics if not waived.get(topic)]
-    for topic in sorted(set(unresolved)):
+    confirmations = [topic for topic in topics if not waived.get(topic)]
+    for topic in sorted(set(questions) | set(confirmations)):
         project.issue("judgment", ident, f"判断事項（{topic}）")
+    unresolved = list(questions)
     for summary in result["intake"]:
         unresolved.extend(j["topic"] for j in summary["judgments"] if not j["resolved"])
-    project.change_questions[ident] = list(dict.fromkeys(unresolved))
+    aliases = question_topics(result["intake"])
+    project.change_questions[ident] = list(dict.fromkeys(aliases.get(text, text) for text in unresolved))
     if invalid:
         return {**result, **stage("作成", ["検証エラーを修正してください。"], action="検証エラーを修正して再検証する")}
     if any(not summary["confirmed"] for summary in result["intake"]):
@@ -850,17 +887,20 @@ def evaluate(project, change, records, deleted, at, active_changes):
     return {**result, **state}
 
 
-def priority(records, unit):
+def priority(records, unit, *, independent=False):
     current = [r for r in records if r.get("revision") == unit["revision"]]
     # 承認後に作成や聞き取りへ戻った単位も、完了まで重なる範囲を確保する。
     if approval := next((r for r in records if r["type"] == "approval"), None):
         return (0, recorded_at(approval), unit["id"])
-    return (1 if latest(current, "presentation") else 2, unit["id"])
+    # 両方が提示済みでも、通常の変更を先に評価してバグ修正側で例外を判定する。
+    return (1 if latest(current, "presentation") else 2, independent, unit["id"])
 
 
 def workflow(project, completion_id=None, completed_at=None, building=False):
     now = datetime.now().astimezone()
     project.change_questions.clear()
+    project.change_confirmations.clear()
+    project.impact_confirmations.clear()
     records = {ident: validate_change(project, change) for ident, change in project.changes.items()}
     active_changes = {ident: change for ident, change in project.changes.items()
                       if not latest(records[ident], "withdrawal")}
@@ -874,7 +914,11 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
         if unit["phase"] not in ("完了", "取り下げ"):
             apply_review_limit(unit, records[unit["id"]], project.config)
             unit["review_prep"] = review_prep(project, project.changes[unit["id"]],
-                                              records[unit["id"]], unit)
+                                              records[unit["id"]], unit, now.date())
+    # 複数の変更から参照される影響候補も、対象・上流に含む変更があれば変更側で表示する。
+    covered = {key for unit in units if "review_prep" in unit for key in unit["review_prep"]["scope_items"]}
+    project.impact_confirmations = {(key, topic) for key, topic in project.impact_confirmations
+                                    if key not in covered}
     focus = POLICY_GUIDANCE[project.config["review_policy"]]
     guidance = (f"{POLICY_CHECK}。{focus}。"
                 "個人情報・認証情報・金銭・法規制の確認は全範囲で必須")
@@ -965,6 +1009,34 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
     return {"intake": [], **summary, **outputs, "changes": units}
 
 
+def unchanged_bugfix(project, change):
+    """承認待ちとの重なりを許すのは、再現結果を記録した既存仕様の修正だけ。"""
+    if change["kind"] != "bugfix" or not change.get("preserved_behaviors"):
+        return False
+    if not {"test", "actual"} <= change["reproduction"].keys():
+        return False
+    targets = change["targets"]
+    if targets["add"] or targets["delete"] or not targets["update"]:
+        return False
+    try:
+        base = load_snapshot(project, change["base_revision"])
+        current = snapshot(project, change)
+        return not differences(base, current) and not setting_changes(base, current)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def pending_difference(project, change, scope):
+    """バグ修正の基準版に取り込まれた先行単位の変更も、先行単位の基準版から確認する。"""
+    try:
+        base = load_snapshot(project, change["base_revision"])
+        current = snapshot(project, change)
+        return (bool(setting_changes(base, current))
+                or any(entry["id"] in scope for entry in differences(base, current)))
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def serialize(project, units, records):
     unfinished = {unit["id"]: unit for unit in units if unit["phase"] not in ("完了", "取り下げ")}
     scopes = {ident: project.scope(project.changes[ident]) for ident in unfinished}
@@ -994,13 +1066,23 @@ def serialize(project, units, records):
         elif unit["phase"] == "承認":
             # レビュー後に増えた未判断の子は、変更IDの順序にかかわらず親の提示を優先する。
             parents[ident] = candidates - unit["impact_decisions"].keys()
+    # 承認済みのバグ修正は先行順位を保ち、後続の未承認差分を待たない。
+    independent = {unit["id"] for unit in active if unit["id"] not in approved and unit["id"] not in invalid_units
+                   and unchanged_bugfix(project, project.changes[unit["id"]])}
     occupied = {}
-    for unit in sorted(active, key=lambda unit: priority(records[unit["id"]], unit)):
+    for unit in sorted(active, key=lambda u: priority(records[u["id"]], u, independent=u["id"] in independent)):
         ident = unit["id"]
         scope = scopes[ident]
         added = project.changes[ident]["targets"]["add"]
         waiting_for = handoffs[ident]
         overlaps = {occupied[key] for key in scope if key in occupied} - waiting_for
+        if ident in independent:
+            overlaps = {other for other in overlaps
+                        if other in approved or not unfinished[other].get("can_approve")}
+            # 共通の依存先で完了待ちになり、occupied に登録されない単位の差分も確認する。
+            overlaps.update(other for other in unfinished.keys() - approved - waiting_for - {ident}
+                            if scopes[other] & scope
+                            and pending_difference(project, project.changes[other], scope))
         if ident not in approved and ident not in creating_with_errors and not (overlaps or waiting_for):
             overlaps.update(parent for parent, candidates in parents.items() if candidates.intersection(added))
         errors = {other for other in invalid_units - {ident} if scopes[other] & scope}

@@ -15,6 +15,7 @@ import copy
 import re
 
 from .definitions import REGISTRIES as REGISTRY_SCHEMA, read_definition
+from .intake import question_topics
 from .overview import overview
 from .project import SKILL
 from .report import COVERAGE_LABELS, coverage, history, item_states
@@ -49,7 +50,7 @@ REGISTRIES = {
 }
 
 OPERATIONS = {"add": "追加", "update": "更新", "delete": "削除"}
-CHANGE_KINDS = {"new": "新規", "feature": "機能追加", "change": "変更", "import": "取り込み"}
+CHANGE_KINDS = {"new": "新規", "feature": "機能追加", "change": "変更", "import": "取り込み", "bugfix": "バグ修正"}
 
 
 REVIEW_GUIDE = "提示された版の差分と詳細を確認し、承認するか判断してください。"
@@ -493,6 +494,17 @@ class Converter:
                              for entry in summary["entries"]]}
                 for summary in unit["intake"]]
 
+    def bugfix_details(self, data):
+        if data.get("kind") != "bugfix":
+            return {}
+        reproduction = data["reproduction"]
+        sections = {"症状": data["symptom"], "再現手順": reproduction["steps"]}
+        if "test" in reproduction:
+            sections["再現テスト"] = reproduction["test"]
+        if "actual" in reproduction:
+            sections["修正前の結果"] = reproduction["actual"]
+        return {"bugfix": sections}
+
     def change_data(self, report):
         unit, change = report["unit"], report["change"]
         proposal = unit.get("proposal", change["proposal"])
@@ -513,11 +525,13 @@ class Converter:
         return {
             "id": unit["id"], "stem": change_stem(unit["id"]),
             "proposal": proposal,
-            "proposal_label": "受入条件（変更提案）" if "proposal" in unit else "提案内容",
+            **self.bugfix_details(unit),
+            "proposal_label": "修正後の動作" if unit.get("kind") == "bugfix" else (
+                "受入条件（変更提案）" if "proposal" in unit else "提案内容"),
             "preserved_behaviors": list(unit.get(
                 "preserved_behaviors", change.get("preserved_behaviors") or [])),
             "route": route_view(unit.get("route")),
-            "kind": CHANGE_KINDS[change["kind"]],
+            "kind": CHANGE_KINDS[unit.get("kind", change["kind"])],
             "phase": unit["phase"], "state": report["state"],
             "approval_notice": approval_notice(report),
             "base_label": base_label(change),
@@ -537,10 +551,12 @@ class Converter:
         return {
             "id": delta["change_id"], "stem": change_stem(delta["change_id"]),
             "proposal": proposal,
-            "proposal_label": "受入条件（変更提案）" if "proposal" in delta else "提案内容",
+            **self.bugfix_details(delta),
+            "proposal_label": "修正後の動作" if delta.get("kind") == "bugfix" else (
+                "受入条件（変更提案）" if "proposal" in delta else "提案内容"),
             "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
             "route": route_view(delta.get("route")),
-            "kind": "変更", "phase": "承認", "state": "承認待ち",
+            "kind": CHANGE_KINDS[delta.get("kind", "change")], "phase": "承認", "state": "承認待ち",
             "base_label": base_label(delta),
             "guide": REVIEW_GUIDE,
             "targets": self.target_rows(delta["targets"]),
@@ -549,21 +565,53 @@ class Converter:
         }
 
     def questions(self):
+        # 取り込みの論点は変更提案へのリンクで代表し、元の質問文は各項目に残す。
+        grouped = set()
+        intake_items = set()
+        for report in self.reports:
+            unit = report["unit"]
+            intake = unit["intake"]
+            if intake:
+                texts = set(report["questions"])
+                texts.update(text for text, topic in question_topics(intake).items() if topic in report["questions"])
+                checked = self.project.scope(report["change"]) | set(unit["impact_candidates"])
+                intake_items.update(checked)
+                grouped.update((key, text) for key in checked for text in texts)
         rows = [{"kind": "item", "id": key, "label": self.label(key), "text": question}
                 for key, item in self.nodes.items() if self.is_item(key)
-                for question in item.get("open_questions", [])]
-        rows.extend({"kind": "change", "id": report["unit"]["id"],
-                     "stem": change_stem(report["unit"]["id"]),
-                     "label": f"変更提案　{report['unit']['id']}", "text": question}
-                    for report in self.reports for question in report["questions"])
+                for question in item.get("open_questions", []) if (key, question) not in grouped]
+        for report in self.reports:
+            ident = report["unit"]["id"]
+            # 同じ論点でも、未解決の判断事項ごとに解決記録が必要な場合は内訳を示す。
+            digests = defaultdict(set)
+            for summary in report["unit"]["intake"]:
+                for judgment in summary["judgments"]:
+                    if not judgment["resolved"]:
+                        digests[judgment["topic"]].add(judgment["digest"])
+            for question in report["questions"]:
+                count = len(digests[question])
+                text = f"{question}（判断事項{count}件）" if count > 1 else question
+                rows.append({"kind": "change", "id": ident, "stem": change_stem(ident),
+                             "label": f"変更提案　{ident}", "text": text})
         seen = set()
         result = []
         for row in rows:
-            marker = (row["kind"], row["id"], row["text"])
+            source = None if row["kind"] == "item" and row["id"] in intake_items else row["id"]
+            marker = (row["kind"], source, row["text"])
             if marker not in seen:
                 seen.add(marker)
                 result.append(row)
         return result
+
+    def confirmations(self):
+        rows = [{"kind": "change", "id": ident, "stem": change_stem(ident), "text": topic}
+                for ident, topics in self.project.change_confirmations.items()
+                if self.delta is None or ident == self.delta["change_id"]
+                for topic in topics]
+        if not self.single:
+            rows.extend({"kind": "item", "id": key, "label": self.label(key), "text": topic}
+                        for key, topic in sorted(self.project.impact_confirmations) if self.is_item(key))
+        return rows
 
     def decisions(self):
         result = {"agreed": [], "delegated": []}
@@ -642,7 +690,7 @@ class Converter:
                 before, after = entry["before"] or {}, entry["after"] or {}
                 fields = [self.field_label(entry["id"], name)
                           for name in sorted(before.keys() | after.keys())
-                          if before.get(name) != after.get(name)]
+                          if digest(before.get(name)) != digest(after.get(name))]
                 if "image_change" in entry and before.get("screen_image") == after.get("screen_image"):
                     fields.append(self.field_label(entry["id"], "screen_image"))
                 changes.append({"action": entry["action"], "key": entry["id"],
@@ -651,10 +699,11 @@ class Converter:
                     "base_label": base_label(delta),
                     "setting_changes": delta.get("setting_changes"),
                     "proposal": delta.get("proposal"),
+                    **self.bugfix_details(delta),
                     "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
                     "route": route_view(delta.get("route")),
                     "targets": self.target_rows(delta["targets"]),
-                    "changes": changes, "questions": self.questions(),
+                    "changes": changes, "questions": self.questions(), "confirmations": self.confirmations(),
                     "approval_guide": list(APPROVAL_GUIDE)}
         waiting = [report for report in self.reports if report["state"] == "承認待ち"]
         before_first_presentation = any(
@@ -678,6 +727,7 @@ class Converter:
                          "phase": report["unit"]["phase"], "guide": REVIEW_GUIDE}
                         for report in waiting],
             "questions": questions,
+            "confirmations": self.confirmations(),
             "changed": [{"key": key, "label": self.label(key),
                          "changes": [{"id": report["unit"]["id"],
                                       "stem": change_stem(report["unit"]["id"])}

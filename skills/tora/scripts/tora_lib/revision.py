@@ -79,6 +79,9 @@ def snapshot(project, change=None):
         if change.get("kind") == "import":
             data["source_maps"] = {path: candidate_digest(project.source_maps[path])
                                    for path in change["source_maps"]}
+        if change.get("kind") == "bugfix":
+            data.update(kind="bugfix", symptom=change["symptom"], reproduction=change["reproduction"],
+                        proposal=change["proposal"])
         # 個別の TEST の入力版もこの処理を使う。提案は変更単位の受入条件にだけ含める。
         if "proposal" in change and not project.spec_rules(scope):
             data["proposal"] = change["proposal"]
@@ -148,7 +151,9 @@ def build_inputs(project, revision, units):
             # 完了・取り下げ済みの変更では原典がなくても生成できる。
             sources[name] = None
     rendering = {"units": [rendering_unit(unit) for unit in units],
-                 "questions": project.change_questions, "warnings": project.warnings, "errors": project.errors}
+                 "questions": project.change_questions, "confirmations": project.change_confirmations,
+                 "impact_confirmations": sorted(project.impact_confirmations),
+                 "warnings": project.warnings, "errors": project.errors}
     return {"revision": revision, "changes": digest(project.changes), "rendering": digest(rendering),
             "config": digest(project.config), "source_maps": digest(project.source_maps),
             "source_digests": sources, **project.versions}

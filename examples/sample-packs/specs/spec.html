@@ -2203,6 +2203,11 @@ function graphPage() {
 // confirmation moments, assembled mechanically from the source
 // of truth. 判定は変換層が3.00の意味（承認リビジョン比較、
 // 変更単位、完了凍結）で組み立てた DATA.digest をそのまま描く。
+function bugfixSections(data) {
+  return Object.entries(data.bugfix || {}).map(([title, text]) =>
+    `<section><h3>${esc(title)}</h3><p class="body">${esc(text)}</p></section>`).join("");
+}
+
 function digestPage() {
   const d = DATA.digest || {};
   const {waiting, questions, changed} = digestData();
@@ -2213,8 +2218,9 @@ function digestPage() {
     + `<h2 class="title">確認ダイジェスト</h2>`;
   if (d.delta) {
     h += `<p class="body">変更ID　${esc(d.change_id)}　基準リビジョン　${esc(d.base_label)}</p>`;
+    h += bugfixSections(d);
     if (d.proposal !== null && d.proposal !== undefined)
-      h += `<section><h3>受入条件（変更提案）</h3><p class="body">${esc(d.proposal)}</p></section>`;
+      h += `<section><h3>${d.bugfix ? "修正後の動作" : "受入条件（変更提案）"}</h3><p class="body">${esc(d.proposal)}</p></section>`;
     if ((d.preserved_behaviors || []).length)
       h += `<section><h3>変えない振る舞い</h3><ul>`
         + d.preserved_behaviors.map(b => `<li>${esc(b)}</li>`).join("") + `</ul></section>`;
@@ -2242,7 +2248,9 @@ function digestPage() {
     const changeRows = (d.changes || []).map(c => `<tr><td data-label="操作">${esc(c.action)}</td>`
       + `<td data-label="対象">${nodeCell(c.key, c.label)}</td>`
       + `<td data-label="変更した欄">${esc(c.fields.join("、"))}</td></tr>`).join("");
-    if (changeRows || !settingChanges.length)
+    if (d.bugfix && !changeRows && !settingChanges.length)
+      h += `<p class="body">仕様の差分は0件です。</p>`;
+    else if (changeRows || !settingChanges.length)
       h += tableHtml("table-compare", "<th>操作</th><th>対象</th><th>変更した欄</th>", changeRows);
     h += `</section>`;
     h += `<section><h3>未決事項</h3>` + tableHtml("table-stack",
@@ -2341,7 +2349,7 @@ function changesPage() {
     if (!group.length) continue;
     const rows = group.map(t => {
       return `<tr><td data-label="変更ID"><a href="#_changes/${encodeURIComponent(t.stem)}">${esc(t.id)}</a></td>`
-        + `<td data-label="提案">${esc(t.proposal || "（提案内容なし）")}</td>`
+        + `<td data-label="提案">${esc(t.proposal)}</td>`
         + `<td data-label="工程">${esc(DATA.change_phases[t.stem])}`
         + (t.approval_notice ? "<br>" + esc(t.approval_notice) : "") + "</td>"
         + `<td data-label="対象">${t.targets.length
@@ -2358,13 +2366,14 @@ function changesPage() {
 function changePage(stem) {
   const t = changes.find(x => x.stem === stem);
   if (!t) return changesPage();
-  let h = `<div class="card"><span class="badge">変更提案</span>`
+  let h = `<div class="card"><span class="badge">${t.bugfix ? esc(t.kind) : "変更提案"}</span>`
     + `<span class="badge ${statusClass(t.state)}">${esc(t.state || "")}</span>`
     + `<h2 class="title">変更提案　${esc(t.id)}</h2>`;
   if (t.approval_notice)
     h += `<p class="body">${esc(t.approval_notice)}</p>`;
+  h += bugfixSections(t);
   h += `<section><h3>${esc(t.proposal_label || "提案内容")}</h3>`
-    + `<p class="body">${esc(t.proposal || "（提案内容なし）")}</p></section>`;
+    + `<p class="body">${esc(t.proposal)}</p></section>`;
   if ((t.preserved_behaviors || []).length)
     h += `<section><h3>変えない振る舞い</h3><ul>`
       + t.preserved_behaviors.map(b => `<li>${esc(b)}</li>`).join("") + `</ul></section>`;
