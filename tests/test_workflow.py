@@ -758,7 +758,8 @@ class WorkflowTest(ProjectTest):
         interview = (SKILL / "references/interview.md").read_text()
         self.assertIn("[依頼者への報告](../SKILL.md#依頼者への報告)", interview)
         report = entry.split("## 依頼者への報告\n")[1].split("\n## ")[0]
-        self.assertIn("完了記録が成立したら、次の定型で冒頭に結論を示す", report)
+        self.assertIn("完了記録が成立し、全体が完了・取り下げで閉じたら、次の定型で冒頭に結論を示す", report)
+        self.assertIn("他の変更単位が残る間は定型の完了報告をせず", report)
         self.assertIn("「完了記録」などの内部用語を冒頭に置かず、依頼者にとっての意味", report)
         template = [line for line in report.splitlines() if line.startswith("> ")]
         self.assertEqual(template, [
@@ -2613,7 +2614,7 @@ class WorkflowTest(ProjectTest):
         decision = {"type": "impact", "target": TEST, "actor": "依頼者", "action": "include",
                     "revision": unit["revision"], "basis": unit["impact_basis"][TEST], "reason": "対象に追加"}
         self.append(decision)
-        self.assertIn("変更対象に加えて", self.run_cli("status")["stop_reasons"][0])
+        self.assertIn("今回の変更対象に加えるか", self.run_cli("status")["stop_reasons"][0])
         change = self.read(self.change)
         change["targets"]["add"].append(TEST)
         self.write(self.change, change)
@@ -2998,6 +2999,194 @@ class WorkflowTest(ProjectTest):
         blocked = self.run_cli("status")["changes"][1]
         self.assertIn(target, blocked["stop_reasons"][0])
         self.assertNotIn("can_approve", blocked)
+
+    def test_include_before_presentation_hands_off_to_child(self):
+        # 提示前でも、後続単位へ回す意図は defer ではなく include と successor で記録できる。
+        self.sample()
+        path, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        parent = self.run_cli("status")["changes"][1]
+        self.assertIn(target, parent["impact_candidates"])
+        decision = {"type": "impact", "target": target, "revision": parent["revision"],
+                    "basis": parent["impact_basis"][target], "action": "include",
+                    "actor": "依頼者", "reason": "追加テストは後続の child で扱う"}
+        self.append(decision)
+        reason = self.run_cli("status")["changes"][1]["stop_reasons"][0]
+        self.assertIn("今回の変更対象に加えるか", reason)
+        self.assertIn("impact.successor", reason)
+        self.append({**decision, "successor": "missing"})
+        self.assertIn("引き継ぎ先の変更 missing がありません",
+                      self.run_cli("status")["changes"][1]["stop_reasons"][0])
+        child["targets"]["add"].clear()
+        self.write(path, child)
+        self.append({**decision, "successor": "child"})
+        self.assertIn(f"child の変更対象に {target} を加えてください",
+                      self.run_cli("status")["changes"][1]["stop_reasons"][0])
+        child["targets"]["add"] = [target]
+        self.write(path, child)
+        parent = self.run_cli("status")["changes"][1]
+        self.assertEqual(parent["phase"], "レビュー")
+        self.assertEqual(parent["impact_decisions"][target]["successor"], "child")
+        # 提示前の引き継ぎでも、引き継ぎ先は元の完了まで提示に進めない。
+        self.append(self.review(parent["revision"], parent["impact_basis"]))
+        self.run_cli("request", "count")
+        child_unit = self.run_cli("status")["changes"][0]
+        child["records"].append(self.review(child_unit["revision"]))
+        self.write(path, child)
+        child_unit, parent = self.run_cli("status")["changes"]
+        self.assertTrue(parent["can_approve"])
+        self.assertIn("完了待ち（count）", child_unit["stop_reasons"][0])
+        self.run_cli("request", "child", expected=1)
+
+    def test_completed_unit_guidance_only_when_all_units_closed(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        path, _child = self.add_child_test("child")
+        for command in ("next", "status"):
+            result = self.run_cli(command)
+            completed = next(unit for unit in result["changes"] if unit["id"] == "count")
+            self.assertEqual(completed["phase"], "完了")
+            self.assertEqual(completed["next_actions"], [])
+            self.assertEqual(completed["references"], [])
+            self.assertFalse(any("定型で報告" in action for action in result["next_actions"]))
+            self.assertNotIn("定型で報告", self.run_cli(command, human=True))
+        # 全体が閉じたら報告案内を出す。
+        path.unlink()
+        for command in ("next", "status"):
+            result = self.run_cli(command)
+            self.assertEqual(result["phase"], "完了")
+            self.assertIn("SKILL.md の定型で報告する", result["next_actions"][0])
+            self.assertIn("定型で報告", self.run_cli(command, human=True))
+
+    def test_status_human_output_folds_impact_basis(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [REQ]
+        self.write(self.change, change)
+        result = self.run_cli("status")
+        hashes = list(result["impact_basis"].values())
+        output = self.run_cli("status", human=True)
+        for digest in hashes:
+            self.assertIn(digest, output)
+        self.defer_impacts(result)
+        output = self.run_cli("status", human=True)
+        for digest in hashes:
+            self.assertNotIn(digest, output)
+            self.assertIn(digest, self.run_cli("status")["impact_basis"].values())
+        self.assertIn("判断済み: defer", output)
+        self.assertIn("status --json の impact_basis", output)
+
+    def test_status_human_output_marks_stale_impact_decision_for_recheck(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [REQ]
+        self.write(self.change, change)
+        result = self.run_cli("status")
+        self.defer_impacts(result)
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        self.write(spec, {**self.read(spec), "title": "候補の変更"})
+        changed = self.run_cli("status")
+        self.assertNotEqual(changed["impact_basis"][SPEC], result["impact_basis"][SPEC])
+        self.assertEqual(changed["impact_basis"][TEST], result["impact_basis"][TEST])
+        output = self.run_cli("status", human=True)
+        self.assertIn(f"影響候補 {SPEC}（要再確認: defer）", output)
+        self.assertNotIn(f"影響候補 {SPEC}（判断済み", output)
+        self.assertIn(f"影響候補 {TEST}（判断済み: defer）", output)
+        self.assertIn(f"{SPEC} の影響判断は要再確認です", output)
+        self.assertIn(changed["impact_basis"][SPEC], output)
+        self.assertNotIn(changed["impact_basis"][TEST], output)
+
+    def test_status_human_output_folds_completed_impact_candidates(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        _path, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        parent = self.run_cli("status")["changes"][1]
+        basis = parent["impact_basis"][target]
+        self.append({"type": "impact", "target": target, "revision": revision, "basis": basis,
+                     "action": "include", "actor": "依頼者", "reason": "追加テストを引き継ぐ",
+                     "successor": "child"}, self.plan(parent))
+        self.complete()
+        output = self.run_cli("status", human=True)
+        self.assertIn("影響候補 1件（判断済み", output)
+        self.assertIn("status --json の impact_candidates、impact_basis、impact_decisions", output)
+        self.assertNotIn(f"影響候補 {target}", output)
+        self.assertNotIn(basis, output)
+        parent = self.run_cli("status")["changes"][1]
+        self.assertEqual(parent["impact_candidates"], [target])
+        self.assertEqual(parent["impact_basis"][target], basis)
+        self.assertEqual(parent["impact_decisions"][target]["successor"], "child")
+
+    def test_withdrawn_unit_guidance_only_when_all_units_closed(self):
+        self.sample()
+        shown = self.request()["record"]
+        self.run_cli("withdraw", "count", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", "--reason", "対象範囲を見直す")
+        path, _child = self.add_child_test("child")
+        for command in ("next", "status"):
+            result = self.run_cli(command)
+            withdrawn = next(unit for unit in result["changes"] if unit["id"] == "count")
+            self.assertEqual(withdrawn["phase"], "取り下げ")
+            self.assertEqual(withdrawn["next_actions"], [])
+            self.assertEqual(withdrawn["references"], [])
+            self.assertNotIn("取り下げの判断と履歴を確認する", self.run_cli(command, human=True))
+        path.unlink()
+        result = self.run_cli("next")
+        self.assertIn("取り下げの判断と履歴を確認する", result["next_actions"][0])
+
+    def test_completed_and_withdrawn_units_show_report_guidance(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        path, child = self.add_child_test("child")
+        child_unit = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "child")
+        child["records"].append(self.review(child_unit["revision"], child_unit["impact_basis"]))
+        self.write(path, child)
+        shown = self.run_cli("request", "child")["record"]
+        self.run_cli("withdraw", "child", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", "--reason", "後続を見送る")
+        result = self.run_cli("next")
+        self.assertEqual({unit["phase"] for unit in result["changes"]}, {"完了", "取り下げ"})
+        self.assertTrue(any("SKILL.md の定型で報告する" in action
+                            for action in result["next_actions"]))
+
+    def test_successor_can_request_after_origin_completes(self):
+        # 提示前の引き継ぎでも、元の完了後は引き継ぎ先が提示へ進める。
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        path, child = self.add_child_test("child")
+        target = child["targets"]["add"][0]
+        parent = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "count")
+        self.append({"type": "impact", "target": target, "revision": revision,
+                     "basis": parent["impact_basis"][target], "action": "include",
+                     "actor": "依頼者", "reason": "追加テストを引き継ぐ",
+                     "successor": "child"}, self.plan(parent))
+        self.complete()
+        child_unit = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "child")
+        child["records"].append(self.review(child_unit["revision"], child_unit["impact_basis"]))
+        self.write(path, child)
+        child_unit = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "child")
+        self.assertTrue(child_unit["can_request"])
+        self.run_cli("request", "child")
+
+    def test_status_human_output_survives_invalid_impact_decision(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"] = [REQ]
+        self.write(self.change, change)
+        result = self.run_cli("status")
+        target = result["impact_candidates"][0]
+        # action がなく根拠も一致しない不正な判断記録でも、人向け表示は落ちない。
+        self.append({"type": "impact", "target": target, "revision": result["revision"],
+                     "basis": "0" * 64, "actor": "依頼者", "reason": "手編集ミス"})
+        output = self.run_cli("status", human=True, expected=1)
+        self.assertIn("'action' is a required property", output)
+        self.assertIn(f"影響候補 {target}", output)
 
     def test_handoff_waits_during_recheck_after_unlink(self):
         self.sample()

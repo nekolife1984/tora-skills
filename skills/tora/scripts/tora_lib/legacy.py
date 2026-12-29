@@ -105,6 +105,10 @@ def change_stem(ident):
 
 def reader_stop_reason(reason):
     """停止原因の後に続く操作案内を、コマンドの具体的な文言に依存せず省く。"""
+    if match := re.fullmatch(
+            r"(.+) を今回の変更対象に加えるか、後続の変更単位で扱う場合は"
+            r"引き継ぎ先の変更IDを impact\.successor に記録してください。", reason):
+        return f"{match[1]} を今回の変更対象に加えるか、後続の変更単位で扱うかが未決定です。"
     if match := re.fullmatch(r"(.+) の引き継ぎ先の変更IDを impact\.successor に記録してください。", reason):
         return f"{match[1]} の引き継ぎ先の変更IDが未記入です。"
     # 部分実装では、コマンドを含む文より前から分割手順が始まる。

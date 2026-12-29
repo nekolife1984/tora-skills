@@ -510,11 +510,14 @@ def impact_waiting(result, review, change, *, changes=None, completing=False):
             waiting.append(f"{label} の影響判断は要再確認です。現在の根拠で判断を記録してください。")
         elif decisions[key]["action"] != "include":
             continue
-        elif not presented:
-            waiting.append(f"{key} を変更対象に加えてください。")
         else:
+            # 提示前でも、後続の変更単位へ回す意図は include と successor で記録できる。
+            # successor が無い include は、提示前なら今回の対象への追加、提示後は引き継ぎ先の記入を求める。
             successor = decisions[key].get("successor")
-            if not successor:
+            if not successor and not presented:
+                waiting.append(f"{key} を今回の変更対象に加えるか、後続の変更単位で扱う場合は"
+                               "引き継ぎ先の変更IDを impact.successor に記録してください。")
+            elif not successor:
                 waiting.append(f"{key} の引き継ぎ先の変更IDを impact.successor に記録してください。")
             elif successor == change["id"]:
                 waiting.append(f"{key} の引き継ぎ先には {successor} 以外の変更IDを指定してください。")
@@ -930,6 +933,13 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
                   and output_state != "current" and not any("上限" in reason and "人の判断" in reason
                                                           for reason in unit["stop_reasons"])):
                 actions.insert(0, outputs["generated_outputs"])
+    # 完了・取り下げ単位の案内は、全体が完了・取り下げで閉じたときにだけ出す。
+    # 他の単位が残る間は案内と参照文書を外し、報告済みかどうかを記録せずに繰り返しを防ぐ。
+    if any(unit["phase"] not in ("完了", "取り下げ") for unit in units):
+        for unit in units:
+            if unit["phase"] in ("完了", "取り下げ"):
+                unit["next_actions"] = []
+                unit["references"] = []
     if project.errors:
         for unit in units:
             for key in ("can_request", "can_approve", "can_implement", "completion_template"):

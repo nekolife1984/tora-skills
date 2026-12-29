@@ -81,6 +81,9 @@ changes の各要素に phase（工程）、return_to（戻り先）、next_acti
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）を示します。
 review_policy は利用者範囲に応じたレビュー方針です。人向け表示では作成・実装の確認点と中止する場合の案内を次の行動と分けて示します。
 JSON の next_actions には両方の案内を含めます。
+人向け表示の影響候補は、完了した変更単位では件数に畳み、進行中の単位では根拠が一致する判断済み候補の根拠ハッシュを省きます。
+候補・根拠・判断の詳細は --json の impact_candidates、impact_basis、impact_decisions で確認します。
+完了・取り下げした変更単位の案内は、全体が完了・取り下げで閉じたときにだけ示します。他の単位が残る間は示しません。
 references はスキルルート（SKILL.md のあるディレクトリ）からの相対パスです。
 工程が止まっていても検証に通れば成功します。追記後の出力は追記後の工程と操作許可を示します。
 聞き取りで対象IDが未定なら targets の add、update、delete をすべて [] にします。
@@ -127,6 +130,7 @@ references はスキルルート（SKILL.md のあるディレクトリ）から
 targets.add の項目が未作成なら正本の作成とIDの確認を案内します。個別の検証エラーは --json の errors で確認できます。
 レビュー工程や作成工程での再レビュー待ちには next_actions に review_prep の下ごしらえ案内（機械チェックの合否、全体／差分レビューの別、読む項目の件数と status 参照、判断観点）を含めます。項目の一覧は status の review_prep で確認します。
 変更がない場合や全件が完了・取り下げ済みの場合も、全体の generated_state に生成物の状態、generated_outputs に案内を示します。
+完了・取り下げした変更単位の案内は、全体が完了・取り下げで閉じたときにだけ示します。他の単位が残る間、完了・取り下げ単位の next_actions と references は空です。
 review_prep がある変更単位にも generated_state を示します。current（一致）なら生成済み、stale（要再生成）や missing（未生成）なら再レビューの前にも build が必要です。
 工程が止まっていても検証に通れば成功します。
 {IMAGE_IMPACT}
@@ -144,6 +148,7 @@ intake_exclude: [dist, cache/index.json]
 REVIEW = """仕様レビュー review には impact_candidates と impact_basis をそのまま記録します。
 候補がない場合は [] と {} を記録します。レビュー時点の候補には一致する判断が必要です。
 impact 記録には revision と候補の basis を転記します。後から追加した子の判断は完了までに記録します。
+候補を後続の変更単位へ回す場合は提示の前後どちらでも action を include にし、successor に引き継ぎ先の変更IDを記録します。
 親のレビュー後に追加した子の影響が未判断なら、親の提示を優先します。
 仕様・実装レビューには author、reviewer、evidence、必須の findings と assessment を記録します。
 author は仕様の作成者または boundary.author と同じ実装者、reviewer は別のレビュー担当者です。
@@ -193,8 +198,10 @@ SCR の screen_image は画面ページに表示します。Markdown 用の概�
 登録簿参照の内容展開、図と読み方を持ち、スマホ幅では説明中心の表を縦並びにします。
 テスト到達は承認済みあり、接続あり・承認未確認、未承認のみ、削除済みのみ、TEST未接続の5区分です。
 変更対象外の既存TESTへの接続は「接続あり・承認未確認」に数えます。""",
-    "impact": IMAGE_IMPACT + """\n初回提示後に候補を含める場合は impact の action を include にし、successor に引き継ぎ先の
-変更IDを記録します。引き継ぎ先の targets に候補IDが必要です。
+    "impact": IMAGE_IMPACT + """\n候補を今回に含める場合は、初回提示前に対象（targets）へ候補IDを加えます。
+候補を後続の変更単位へ回す場合は、提示の前後どちらでも impact の action を include にし、
+successor に引き継ぎ先の変更IDを記録します。引き継ぎ先の変更単位を先に作り、その targets に候補IDが必要です。
+後続へ回す意図は successor と reason に残し、見送りの defer には successor を付けません。
 根拠の再確認中も最新の include にある引き継ぎ先は元の変更の完了または取り下げを待ちます。
 見送りや引き継ぎ先の変更を記録すると待機先が更新されます。""",
     "request": PRESENTATION + """
@@ -744,11 +751,36 @@ def human(result, target_id=None):
                            ("return_to", "戻り先")):
             if unit.get(key):
                 print(label, unit[key])
-        for target in unit.get("impact_candidates", []):
-            state = unit.get("impact_removed", {}).get(target)
-            print("影響候補", f"{target}（{state}）" if state else target)
-            if target in unit["impact_basis"]:
-                print("影響判断の根拠", target, unit["impact_basis"][target])
+        candidates = unit.get("impact_candidates", [])
+        if candidates and unit["phase"] == "完了":
+            # 完了単位は件数に畳む。照合用の候補・根拠・判断は JSON にそのまま残す。
+            print(f"影響候補 {len(candidates)}件（判断済み。候補・根拠・判断の詳細は"
+                  " status --json の impact_candidates、impact_basis、impact_decisions で確認）")
+        elif candidates:
+            decisions = unit.get("impact_decisions", {})
+            omitted_basis = False
+            for target in candidates:
+                state = unit.get("impact_removed", {}).get(target)
+                decision = decisions.get(target)
+                label = target
+                if state:
+                    label += f"（{state}）"
+                basis = unit.get("impact_basis", {})
+                decided = bool(decision) and target in basis and decision.get("basis") == basis[target]
+                if decision:
+                    handoff = f"→{decision['successor']}" if decision.get("successor") else ""
+                    status = "判断済み" if decided else "要再確認"
+                    action = decision.get("action")
+                    label += f"（{status}: {action}{handoff}）" if action else f"（{status}）"
+                print("影響候補", label)
+                # 根拠ハッシュは、判断の記録・再確認に転記が必要な候補だけ示す。
+                if target in basis:
+                    if decided:
+                        omitted_basis = True
+                    else:
+                        print("影響判断の根拠", target, basis[target])
+            if omitted_basis:
+                print("判断済み候補の根拠は status --json の impact_basis で確認")
         if unit.get("review_policy"):
             print("レビュー方針", unit["review_policy"])
         # 聞き取り記録がまだ無い単位では、機械チェックやレビュー方式を出さない。

@@ -785,6 +785,18 @@ class RenderTest(ProjectTest):
                      "actor": "依頼者", "reason": "追加テストを引き継ぐ"})
         self.assert_reader_stops([f"{child.stem} の引き継ぎ先の変更IDが未記入です。"], ["impact.successor"])
 
+    def test_impact_stop_before_presentation_keeps_choice_without_record_field(self):
+        self.sample()
+        child = self.req.with_name("TEST-COUNT-002.yaml")
+        self.write(child, {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": child.stem})
+        unit = self.run_cli("status")
+        self.append({"type": "impact", "target": child.stem, "revision": unit["revision"],
+                     "basis": unit["impact_basis"][child.stem], "action": "include",
+                     "actor": "依頼者", "reason": "追加テストを引き継ぐ"})
+        self.assert_reader_stops(
+            [f"{child.stem} を今回の変更対象に加えるか、後続の変更単位で扱うかが未決定です。"],
+            ["impact.successor"])
+
     def test_unconfirmed_intake_stop_keeps_path_without_cli_guidance(self):
         sample = ROOT / "examples/sample-intake"
         copy_sample(sample / "specs", self.specs)
