@@ -114,7 +114,7 @@ previous_findings は必須指摘だけです。削除項目の削除前の内�
 対象範囲が大きく変わったかどうかは機械では判定しません。大きく変わったと判断したら全体レビューに戻します。
 警告（judgment）は mechanical_check の合否に入れず、warning_count に件数を示します。
 変更がない場合や全件が完了・取り下げ済みの場合も、全体の generated_state に生成物の状態、generated_outputs に案内を示します。
-review_prep にも同じ情報を示します。current（一致）、stale（要再生成）、missing（未生成）のうち、一致以外ならレビュー依頼前に build します。
+review_prep にも同じ情報を示します。current（一致）、stale（要再生成）、missing（要再生成、照合記録なし）のうち、一致以外ならレビュー依頼前に build します。
 viewpoints はレビュアーに渡す判断観点です。観点ごとに担当を分けません。"""
 NEXT_STATE = f"""next は次にやること専用です。全体像は status、検証の合否は validate で確認します。
 phase（工程）、return_to（戻り先）、next_actions（次の行動）、
@@ -131,7 +131,7 @@ targets.add の項目が未作成なら正本の作成とIDの確認を案内し
 レビュー工程や作成工程での再レビュー待ちには next_actions に review_prep の下ごしらえ案内（機械チェックの合否、全体／差分レビューの別、読む項目の件数と status 参照、判断観点）を含めます。項目の一覧は status の review_prep で確認します。
 変更がない場合や全件が完了・取り下げ済みの場合も、全体の generated_state に生成物の状態、generated_outputs に案内を示します。
 完了・取り下げした変更単位の案内は、全体が完了・取り下げで閉じたときにだけ示します。他の単位が残る間、完了・取り下げ単位の next_actions と references は空です。
-review_prep がある変更単位にも generated_state を示します。current（一致）なら生成済み、stale（要再生成）や missing（未生成）なら再レビューの前にも build が必要です。
+review_prep がある変更単位にも generated_state を示します。current（一致）なら生成済み、stale（要再生成）や missing（要再生成、照合記録なし）なら再レビューの前にも build が必要です。
 工程が止まっていても検証に通れば成功します。
 {IMAGE_IMPACT}
 確認待ちの blocks は聞き取り、作成、レビュー、承認、実装、検証、完了のいずれかです。"""

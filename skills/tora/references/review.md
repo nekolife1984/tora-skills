@@ -19,7 +19,7 @@
 ## レビュー依頼の下ごしらえと差分レビュー
 
 仕様レビューを依頼する前に `validate` で検証の合否を確認し、`status` の `review_prep` で機械チェックの合格と生成物の状態を確認する。
-`generated_state` が `current` なら生成物は現在の正本と変更記録に一致している。`missing`（未生成）または `stale`（要再生成）なら依頼前に `build` を実行する。
+`generated_state` が `current` なら生成物は現在の正本と変更記録に一致している。`missing`（要再生成、照合記録なし）または `stale`（要再生成）なら依頼前に `build` を実行する。
 人向けの `build` は生成結果と工程・停止理由を要約する。
 全体像は `status`、次の行動は `next` で確認する。
 生成先の一覧は `build --json` の `files` で確認する。

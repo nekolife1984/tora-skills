@@ -926,7 +926,7 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
         "generated_outputs": {
             "current": "一致。生成物は現在の正本と変更記録に一致しています。",
             "stale": "要再生成。レビュー依頼前に build してください。",
-            "missing": "未生成。レビュー依頼前に build してください。",
+            "missing": "要再生成（照合記録がありません）。レビュー依頼前に build してください。",
         }[output_state],
     }
     for unit in units:
