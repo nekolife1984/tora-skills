@@ -41,8 +41,6 @@ def history(project, units):
             state = "完了" if completed else "承認済み"
         elif unit.get("can_approve"):
             state = "承認待ち"
-        elif approval and approval["revision"] != unit["revision"]:
-            state = "再承認待ち"
         elif unit.get("can_request"):
             state = "提示待ち"
         else:

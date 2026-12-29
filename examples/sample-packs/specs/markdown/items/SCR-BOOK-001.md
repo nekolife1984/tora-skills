@@ -1,25 +1,11 @@
----
-generated: TORA build
-id: SCR-BOOK-001
-title: 図書選択
-type: screen
-domain: BOOK
-status: 変更対象外
-tags:
-- tora/screen
-upstream:
-- SCR-BOOK-002
-- SPEC-BOOK-001
-downstream:
-- FLOW-BOOK-001
-- SCR-BOOK-002
----
+<!-- TORA build -->
 
 # 図書選択
 
 > 識別: 図書予約｜ID: SCR-BOOK-001｜状態: 変更対象外
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -54,7 +40,7 @@ downstream:
 | 状態 | 変更対象外 |
 
 ## 画面イメージ
-![画面イメージ](../_project/assets/38f2a65e40dd519ec2164b0da4b906037b077b280ebb519b4d601861ec830932.svg)
+![画面イメージ](../_project/assets/38f2a65e40dd519ec2164b0da4b90603.svg)
 
 `screens/selection.svg`
 
@@ -105,10 +91,3 @@ flowchart TD
 ---
 
 ← 前の仕様書（フロー）: [予約手続き（FLOW-BOOK-001）](FLOW-BOOK-001.md)　｜　→ 次の仕様書（画面）: [予約確認（SCR-BOOK-002）](SCR-BOOK-002.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
-
-</details>

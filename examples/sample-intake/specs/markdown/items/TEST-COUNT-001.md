@@ -1,22 +1,11 @@
----
-generated: TORA build
-id: TEST-COUNT-001
-title: 文字数表示の確認
-type: test
-domain: COUNT
-status: 承認前
-phase: レビュー
-tags:
-- tora/test
-upstream:
-- SPEC-COUNT-001
----
+<!-- TORA build -->
 
 # 文字数表示の確認
 
 > 識別: 送信文字数表示｜ID: TEST-COUNT-001｜状態: 承認前
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -57,10 +46,3 @@ upstream:
 ---
 
 ← 前の仕様書（仕様）: [送信時の文字数（SPEC-COUNT-001）](SPEC-COUNT-001.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-d8084412f78b41edf43ff9be53b9bc6b491d2729fbf3ca3e04d58a1e1dc2395c
-
-</details>

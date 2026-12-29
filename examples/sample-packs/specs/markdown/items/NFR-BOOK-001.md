@@ -1,23 +1,11 @@
----
-generated: TORA build
-id: NFR-BOOK-001
-title: 予約応答時間
-type: nonfunctional
-domain: BOOK
-status: 変更対象外
-tags:
-- tora/nonfunctional
-upstream:
-- REQ-BOOK-001
-downstream:
-- DES-BOOK-001
----
+<!-- TORA build -->
 
 # 予約応答時間
 
 > 識別: 図書予約｜ID: NFR-BOOK-001｜状態: 変更対象外
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -64,10 +52,3 @@ downstream:
 ---
 
 ← 前の仕様書（物理データ）: [予約テーブル（PDATA-BOOK-001）](PDATA-BOOK-001.md)　｜　→ 次の仕様書（権限）: [予約照会の権限（PERM-BOOK-001）](PERM-BOOK-001.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
-
-</details>

@@ -1179,7 +1179,7 @@ class WorkflowTest(ProjectTest):
         build = self.run_cli("build")
         for path in build["files"]:
             content = (self.root / path).read_text()
-            self.assertIn(result["project_revision"], content)
+            self.assertNotIn(result["project_revision"], content)
         index = (self.specs / "spec.md").read_text()
         for term in ("トレーサビリティ", "繋がり図", "確認ダイジェスト"):
             self.assertIn(term, index)
@@ -1187,7 +1187,7 @@ class WorkflowTest(ProjectTest):
         self.assertIn("見送り理由", (items / "DEC-COUNT-001.md").read_text())
         for term in ("上流", "下流"):
             self.assertIn(term, (items / f"{SPEC}.md").read_text())
-        self.assertIn(result["revision"], (self.specs / "markdown/_project/changes.md").read_text())
+        self.assertNotIn(result["revision"], (self.specs / "markdown/_project/changes.md").read_text())
         html = (self.specs / "spec.html").read_text()
         self.assertIn('lang="ja"', html)
         self.assertIn('type="search"', html)
@@ -2712,7 +2712,8 @@ class WorkflowTest(ProjectTest):
         for path in ("spec.html", "markdown/_project/changes.md"):
             content = (self.specs / path).read_text()
             self.assertIn(TEST, content)
-            self.assertIn("対象削除のため未確定", content)
+            self.assertIn("レビュー", content)
+            self.assertNotIn("仕様リビジョン", content)
 
     def test_completed_history_after_deletion(self):
         revision = self.sample()["revision"]
@@ -3204,6 +3205,26 @@ class WorkflowTest(ProjectTest):
         self.write(test, {**self.read(test), "title": "変更"})
         parent, successor = self.run_cli("status")["changes"]
         self.assertEqual((parent["phase"], successor["phase"]), ("完了", "実装"))
+
+    def test_approval_guidance_before_and_after_child_review(self):
+        self.sample()
+        shown = self.request()["record"]
+        guidance = ("提示された版の差分と詳細を人が確認する。提示文は references/review.md の定型に従い、"
+                    "返信に依頼IDを含めるよう求めない")
+        for command in ("next", "status"):
+            self.assertEqual(self.run_cli(command)["next_actions"][0], guidance)
+            self.assertIn(guidance, self.run_cli(command, human=True))
+
+        self.approve(shown)
+        path, child = self.add_child_test()
+        child["records"].append(self.review(self.run_cli("status")["changes"][1]["revision"]))
+        self.write(path, child)
+        waiting = "count の完了を待ち、対象と依存先の競合が解消したら工程を再確認して再開する"
+        for command in ("next", "status"):
+            parent, extra = self.run_cli(command)["changes"]
+            self.assertEqual((parent["phase"], extra["phase"]), ("実装", "承認"))
+            self.assertEqual(extra["next_actions"], [waiting])
+            self.assertIn(waiting, self.run_cli(command, human=True))
 
     def test_child_approval_requires_current_parent_verification(self):
         revision = self.sample()["revision"]
@@ -3745,7 +3766,10 @@ class WorkflowTest(ProjectTest):
         self.assertEqual({row["action"] for row in result["delta"]["changes"]}, {"追加"})
         for ref in [shown["digest"], *shown["detail"]]:
             content = (self.root / ref["path"]).read_bytes()
-            self.assertIn(result["revision"].encode(), content)
+            if ref == shown["digest"]:
+                self.assertIn(result["revision"].encode(), content)
+            else:
+                self.assertNotIn(result["revision"].encode(), content)
             self.assertEqual(hashlib.sha256(content).hexdigest(), ref["hash"])
         detail = (self.root / shown["detail"][0]["path"]).read_text()
         for term in ("確認ダイジェスト", "承認対象と影響範囲", "差分", "未決事項",
@@ -4799,7 +4823,7 @@ class WorkflowTest(ProjectTest):
             self.run_cli("build")
             self.assertEqual(self.run_cli("next")["generated_state"], "current")
             for path in ("markdown/changes/change-count.md", "spec.html"):
-                self.assertIn(f"警告（judgment）{count + 1}件", (self.specs / path).read_text())
+                self.assertNotIn("警告（judgment）", (self.specs / path).read_text())
 
     def test_generated_state_tracks_expired_exception_on_impact_candidate(self):
         self.sample()
@@ -4824,7 +4848,7 @@ class WorkflowTest(ProjectTest):
             self.assertTrue(check["passed"])
             self.assertEqual(check["unresolved_count"], 0)
             for path in outputs:
-                self.assertIn("機械チェック合格済み", path.read_text())
+                self.assertNotIn("機械チェック", path.read_text())
 
             clock.now.return_value = expires
             calendar.today.return_value = expires.date()
@@ -4843,8 +4867,7 @@ class WorkflowTest(ProjectTest):
             self.run_cli("build")
             self.assertEqual(self.run_cli("next")["generated_state"], "current")
             for path in outputs:
-                self.assertIn("機械チェック未合格", path.read_text())
-                self.assertNotIn("機械チェック合格済み", path.read_text())
+                self.assertNotIn("機械チェック", path.read_text())
 
     def test_generated_state_tracks_expired_confirmation_with_open_question(self):
         revision = self.sample()["revision"]
@@ -5014,11 +5037,14 @@ class WorkflowTest(ProjectTest):
             path = markdown / folder / "old.md"
             path.write_text("# メモ")
             self.assertEqual(self.run_cli("next")["changes"][0]["generated_state"], "current")
-            marker = "generated: TORA build" if folder == "items" else "<!-- TORA build -->"
-            path.write_text(marker + "\n")
-            self.assertEqual(self.run_cli("next")["changes"][0]["generated_state"], "stale")
-            self.run_cli("build")
-            self.assertFalse(path.exists())
+            markers = ["<!-- TORA build -->"]
+            if folder == "items":
+                markers.append("generated: TORA build")
+            for marker in markers:
+                path.write_text(marker + "\n")
+                self.assertEqual(self.run_cli("next")["changes"][0]["generated_state"], "stale")
+                self.run_cli("build")
+                self.assertFalse(path.exists())
 
     def assert_failed_build_state(self, result, expected):
         status = self.run_cli("status")

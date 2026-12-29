@@ -1,28 +1,11 @@
----
-generated: TORA build
-id: DATA-BOOK-001
-title: 予約
-type: data
-domain: BOOK
-status: 変更対象外
-tags:
-- tora/data
-upstream:
-- DATA-BOOK-002
-- REQ-BOOK-001
-downstream:
-- DES-BOOK-001
-- PDATA-BOOK-001
-- PERM-BOOK-001
-- SPEC-BOOK-001
-- STATE-BOOK-001
----
+<!-- TORA build -->
 
 # 予約
 
 > 識別: 図書予約｜ID: DATA-BOOK-001｜状態: 変更対象外
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -92,10 +75,3 @@ flowchart TD
 ---
 
 ← 前の仕様書（インターフェース）: [通知の送信（IF-BOOK-001）](IF-BOOK-001.md)　｜　→ 次の仕様書（論理データ）: [蔵書（DATA-BOOK-002）](DATA-BOOK-002.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
-
-</details>

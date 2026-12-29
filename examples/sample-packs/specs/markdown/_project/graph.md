@@ -4,7 +4,8 @@
 
 [← 仕様目次へ戻る](../../spec.md)
 
-生成物につき編集禁止。項目と登録簿の繋がり全体と、上流から下流への経路を集めたページである。
+生成物につき編集禁止。
+項目と登録簿の繋がり全体と、上流から下流への経路を集めたページである。
 
 ## 繋がり図
 
@@ -85,7 +86,8 @@ flowchart TD
     n29 -->|検証対象| n10
 ```
 
-*読み方　矢印は参照する側から参照先へ向かい、ラベルは関係の種類を表す。登録簿の行もノードになる。*
+*読み方　矢印は参照する側から参照先へ向かい、ラベルは関係の種類を表す。
+登録簿の行もノードになる。*
 
 ## 下流への経路
 
@@ -231,10 +233,3 @@ flowchart TD
 | 間接 | [パラメータ：保管日数](registry-params.md#保管日数) → [図書の予約（REQ-BOOK-001）](../items/REQ-BOOK-001.md) → [予約確認（SCR-BOOK-002）](../items/SCR-BOOK-002.md) |
 | 間接 | [パラメータ：保管日数](registry-params.md#保管日数) → [図書の予約（REQ-BOOK-001）](../items/REQ-BOOK-001.md) → [予約確認（SCR-BOOK-002）](../items/SCR-BOOK-002.md) → [図書選択（SCR-BOOK-001）](../items/SCR-BOOK-001.md) |
 | 間接 | [パラメータ：保管日数](registry-params.md#保管日数) → [図書の予約（REQ-BOOK-001）](../items/REQ-BOOK-001.md) → [予約受付（SPEC-BOOK-001）](../items/SPEC-BOOK-001.md) |
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
-
-</details>

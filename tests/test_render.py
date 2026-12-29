@@ -20,7 +20,7 @@ import zlib
 
 import yaml
 
-from test_workflow import PROTECTED_URL_CASES, ROOT, SKILL, ProjectTest, copy_sample
+from test_workflow import PROTECTED_URL_CASES, REQ, ROOT, SKILL, SPEC, TEST, ProjectTest, copy_sample
 
 sys.path.insert(0, str(SKILL / "scripts"))
 from tora_lib import build as build_lib
@@ -195,12 +195,15 @@ class RenderTest(ProjectTest):
         old_image = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
         stale = assets / images.asset_name(old_image)
         stale.write_bytes(old_image)
+        legacy_asset = assets / (sha256(image).hexdigest() + ".svg")
+        legacy_asset.write_bytes(image)
         self.assertEqual(generated_state(project, []), "stale")
 
         files = self.run_cli("build")["files"]
         self.assertIn(current.relative_to(self.root).as_posix(), files)
         self.assertEqual(current.read_bytes(), image)
         self.assertFalse(stale.exists())
+        self.assertFalse(legacy_asset.exists())
         self.assertEqual(generated_state(project, []), "current")
         record = json.loads((self.specs / ".tora/build.json").read_text())
         self.assertEqual(set(record["files"]), set(files))
@@ -224,7 +227,7 @@ class RenderTest(ProjectTest):
         self.assertIn("![プロジェクト概要図](assets/overview.svg)",
                       (assets.parent / "project.md").read_text())
         image = (self.sources / "assets/screens/selection.svg").read_bytes()
-        name = sha256(image).hexdigest() + ".svg"
+        name = sha256(image).hexdigest()[:32] + ".svg"
         self.assertIn(f"specs/markdown/_project/assets/{name}", files)
         self.assertEqual((assets / name).read_bytes(), image)
         page = (self.specs / "markdown/items/SCR-BOOK-001.md").read_text()
@@ -273,13 +276,13 @@ class RenderTest(ProjectTest):
         ]
         project = {"title": "予約", "purpose": "図書の予約"}
         labels = {"REQ": "要件", "SPEC": "仕様", "SCR": "画面"}
-        svg = overview.overview(project, items, labels, "rev")
+        svg = overview.overview(project, items, labels)
         for text in ("対象要件", "対象仕様", "仕様化", "実現"):
             self.assertIn(text, svg)
         self.assertNotIn("参考要件", svg)
         self.assertNotIn("呼び出し先", svg)
         items[-1]["link_labels"]["SPEC-2"] = ["参照"]
-        self.assertIn("呼び出し先", overview.overview(project, items, labels, "rev"))
+        self.assertIn("呼び出し先", overview.overview(project, items, labels))
 
     def test_overview_prefers_visible_transition_to_another_screen(self):
         def screen(number, *actions):
@@ -296,13 +299,13 @@ class RenderTest(ProjectTest):
             screen(2, (2, "更新"), (9, "範囲外"), (4, "確認"), (3, "選択")),
             screen(1, (1, "再読込")), screen(4),
         ]
-        svg = overview.overview(project, items, {"SCR": "画面"}, "rev")
+        svg = overview.overview(project, items, {"SCR": "画面"})
         for name in ("画面2", "画面4", "確認"):
             self.assertIn(name, svg)
         for name in ("画面1", "画面3", "範囲外", "更新", "選択"):
             self.assertNotIn(name, svg)
 
-        svg = overview.overview(project, [items[1], items[2]], {"SCR": "画面"}, "rev")
+        svg = overview.overview(project, [items[1], items[2]], {"SCR": "画面"})
         texts = {t.text: t for t in ElementTree.fromstring(svg).findall(".//{*}text")}
         self.assertEqual(texts["再読込"].get("x"), texts["画面1"].get("x"))
         self.assertNotIn("h94", svg)
@@ -315,7 +318,7 @@ class RenderTest(ProjectTest):
                   "link_labels": {req["id"]: ["満たす要件"]}}
         self.assertIsNone(overview.related([spec], screen, "実現する仕様"))
         svg = overview.overview({"title": "予約", "purpose": "図書の予約"},
-                                [spec, screen, req], {"REQ": "要件", "SPEC": "仕様", "SCR": "画面"}, "rev")
+                                [spec, screen, req], {"REQ": "要件", "SPEC": "仕様", "SCR": "画面"})
         texts = {t.text: t for t in ElementTree.fromstring(svg).findall(".//{*}text")}
         self.assertEqual(texts["予約要件"].get("y"), texts["予約画面"].get("y"))
         self.assertGreater(int(texts["独立仕様"].get("y")), int(texts["予約画面"].get("y")))
@@ -335,7 +338,7 @@ class RenderTest(ProjectTest):
             screen,
         ]
         svg = overview.overview({"title": "予約", "purpose": "図書の予約"},
-                                items, {"REQ": "要件", "SPEC": "仕様", "SCR": "画面"}, "rev")
+                                items, {"REQ": "要件", "SPEC": "仕様", "SCR": "画面"})
         texts = {t.text: t for t in ElementTree.fromstring(svg).findall(".//{*}text")}
         self.assertNotIn("検索要件", texts)
         self.assertEqual(texts["直接要件"].get("y"), texts["選択画面"].get("y"))
@@ -590,7 +593,7 @@ class RenderTest(ProjectTest):
         self.defer_impacts(unit)
         self.append(self.review(unit["revision"], unit["impact_basis"]))
         self.run_cli("build")
-        asset = self.specs / "markdown/_project/assets" / (sha256(replacement).hexdigest() + ".svg")
+        asset = self.specs / "markdown/_project/assets" / images.asset_name(replacement)
         asset.write_bytes(original)
         self.run_cli("request", "count", "--reuse", expected=2)
         self.run_cli("build")
@@ -604,6 +607,9 @@ class RenderTest(ProjectTest):
             content = (self.root / ref["path"]).read_text()
             self.assertIn("data:image/svg+xml;base64," + base64.b64encode(replacement).decode(), content)
             self.assertIn("画面イメージ", content)
+            self.assertIn("基準リビジョン　あり", content if ref["path"].endswith(".md")
+                          else self.run_routes(content, ["_digest"])["_digest"]["main"])
+            self.assert_no_internal_details(content, record["request_id"])
         png.write_bytes(original)
         self.approve(record, expected=1)
         self.assertNotEqual(self.run_cli("status")["revision"], record["revision"])
@@ -644,8 +650,8 @@ class RenderTest(ProjectTest):
                 project = pages["_project"]["main"]
                 self.assertIn(f'<h3>目的</h3><p class="body">{html}</p>', home)
                 self.assertIn(f"<dt>目的</dt><dd>{html}</dd>", project)
-                for page in (index, overview, home, project):
-                    self.assertEqual(page.count(notice), 1)
+                for page in (index, overview):
+                    self.assertEqual(page.count(notice.replace("。確認", "。\n確認")), 1)
                 for page in (home, project):
                     self.assertIn(f'<h3>注意書き</h3><p class="body">{notice}</p>', page)
 
@@ -731,6 +737,111 @@ class RenderTest(ProjectTest):
         self.assertEqual(before, self.change.read_bytes())
         self.assertEqual(digest.read_text(), "改変")
         self.assertEqual(self.approve(renewed["record"])["phase"], "実装")
+
+    def assert_reader_stops(self, causes, commands):
+        for command in ("next", "status"):
+            reasons = self.run_cli(command)["changes"][0]["stop_reasons"]
+            for operation in commands:
+                self.assertIn(operation, " ".join(reasons))
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        payload = json.JSONDecoder().raw_decode(html.split("const DATA = ", 1)[1])[0]
+        detail = (self.specs / "markdown/changes/change-count.md").read_text()
+        page = self.run_routes(html, ["_changes/count"])["_changes/count"]["main"]
+        for text in (detail, page, " ".join(payload["changes"][0]["stop_reasons"])):
+            for cause in causes:
+                self.assertIn(cause, text)
+            for operation in commands:
+                self.assertNotIn(operation, text)
+
+    def test_verification_stops_keep_causes_and_ids_without_cli_guidance(self):
+        self.sample()
+        self.approve(self.request()["record"])
+        self.run_cli("check", "count", "--before", "--file", "code.py", "--author", "作成者")
+        code = self.root / "code.py"
+        code.write_text(f"# Implements: {SPEC}\n")
+        self.run_cli("check", "count", "--after")
+        self.assert_reader_stops(["テストの対応付けがありません。", f"{TEST} のテスト実行記録がありません。"],
+                                 ["record-test --plan"])
+        self.run_cli("record-test", "count", "--plan", "--actor", "確認者", "--evidence", "網羅性確認")
+        code.write_text(code.read_text() + f"# Implements: {REQ}\n")
+        self.assert_reader_stops(["束縛が最新の実装記録と一致しません。"], ["check --after"])
+        code.write_text("")
+        self.assert_reader_stops([f"code.py の束縛 {SPEC} が消失しました。", f"{SPEC} の Implements がありません。",
+                                  "部分実装では先に進めません。", "すべてのSPECに Implements: の束縛が必要です。"],
+                                 ["check --after", "withdraw", "実装範囲を分ける場合は"])
+        child = self.req.with_name("TEST-COUNT-002.yaml")
+        self.write(child, {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": child.stem, "kind": "regression"})
+        self.assert_reader_stops(["テストの対応付けが変わりました。", child.stem], ["check --after"])
+
+    def test_impact_stop_keeps_target_without_record_field(self):
+        self.sample()
+        self.request()
+        child = self.req.with_name("TEST-COUNT-002.yaml")
+        self.write(child, {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": child.stem})
+        unit = self.run_cli("status")
+        self.append({"type": "impact", "target": child.stem, "revision": unit["revision"],
+                     "basis": unit["impact_basis"][child.stem], "action": "include",
+                     "actor": "依頼者", "reason": "追加テストを引き継ぐ"})
+        self.assert_reader_stops([f"{child.stem} の引き継ぎ先の変更IDが未記入です。"], ["impact.successor"])
+
+    def test_unconfirmed_intake_stop_keeps_path_without_cli_guidance(self):
+        sample = ROOT / "examples/sample-intake"
+        copy_sample(sample / "specs", self.specs)
+        shutil.copytree(sample / "docs", self.root / "docs")
+        change = self.read(self.change)
+        self.write(self.change, {**change, "records": change["records"][:1]})
+        self.assert_reader_stops([change["source_maps"][0], "REQ候補の粒度確認が必要です。"],
+                                 ["import --present", "import --confirm"])
+
+    def test_approval_guidance_tracks_current_presentation_after_title_change(self):
+        def check_pages(state, guide, *, can_approve=False, renewal=None):
+            unit = self.run_cli("status")["changes"][0]
+            self.assertEqual(bool(unit.get("can_approve")), can_approve)
+            self.run_cli("build")
+            markdown = self.specs / "markdown"
+            pages = self.run_routes((self.specs / "spec.html").read_text(), ["_digest", "_changes", "_changes/count"])
+            for content in ((markdown / "_project/changes.md").read_text(), pages["_changes"]["main"],
+                            (markdown / "_project/digest.md").read_text(), pages["_digest"]["main"],
+                            (markdown / "changes/change-count.md").read_text(), pages["_changes/count"]["main"]):
+                if renewal:
+                    self.assertIn("過去の承認は失効しています。" + renewal, content)
+                else:
+                    self.assertNotIn("過去の承認は失効しています。", content)
+            for digest, detail in (
+                ((markdown / "_project/digest.md").read_text(), (markdown / "changes/change-count.md").read_text()),
+                (pages["_digest"]["main"], pages["_changes/count"]["main"]),
+            ):
+                if state != "承認済み":
+                    self.assertIn(state, digest)
+                self.assertIn(f"承認待ち {int(can_approve)}件", digest)
+                self.assertIn(guide, detail)
+                if can_approve:
+                    self.assertIn(guide, digest)
+                else:
+                    for content in (digest, detail):
+                        self.assertNotIn("提示された版の差分と詳細を確認", content)
+                        self.assertNotIn("提示された差分と詳細を確認", content)
+            return unit
+
+        unit = self.sample()
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        check_pages("提示待ち", "現在の版の差分と詳細の提示をお待ちください。")
+        request = self.run_cli("request", "count")
+        check_pages("承認待ち", "提示された版の差分と詳細を確認し、承認するか判断してください。", can_approve=True)
+        self.approve(request["record"])
+        check_pages("承認済み", "承認した内容と実装を照らし合わせてください。")
+        self.write(self.req, {**self.read(self.req), "title": "入力文字数の表示"})
+        unit = check_pages("承認前", "現在の版の再レビューをお待ちください。",
+                           renewal="再レビュー・再提示・再承認が必要です。")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        check_pages("提示待ち", "現在の版の差分と詳細の再提示をお待ちください。",
+                    renewal="再提示・再承認が必要です。")
+        renewed = self.run_cli("request", "count")
+        check_pages("承認待ち", "提示された版の差分と詳細を確認し、承認するか判断してください。",
+                    can_approve=True, renewal="再承認が必要です。")
+        self.approve(renewed["record"])
+        check_pages("承認済み", "承認した内容と実装を照らし合わせてください。")
 
     def test_digest_lists_only_presented_change_when_another_awaits_first_request(self):
         self.sample()
@@ -821,9 +932,10 @@ class RenderTest(ProjectTest):
         md, html = [(self.root / ref["path"]).read_text()
                     for ref in result["record"]["detail"]]
         pages = self.run_routes(html, ["_digest", "_changes", "_changes/count"])
-        for content in (md, pages["_digest"]["main"], pages["_changes/count"]["main"]):
-            self.assertIn(result["revision"], content)
-            self.assertNotIn(result["revision"], re.sub(r"<details\b.*?</details>", "", content, flags=re.S))
+        for content in (md, html, pages["_digest"]["main"], pages["_changes/count"]["main"]):
+            self.assert_no_internal_details(content, result["record"]["request_id"])
+        self.assertIn("変更ID　count　基準リビジョン　なし", md)
+        self.assertIn("変更ID　count　基準リビジョン　なし", pages["_digest"]["main"])
         for content in (md, pages["_digest"]["main"]):
             self.assertIn("提示された内容に承認が記録され、実装へ進みます。", content)
         self.assert_no_empty_tables({"spec.md": md}, pages)
@@ -1334,7 +1446,7 @@ class RenderTest(ProjectTest):
         routes = ["", "_project", "_digest", "_matrix", "_graph",
                   "_screens", "_data", "_jobs", "_open-questions",
                   "_changes"]
-        routes += [f"_changes/{c['_stem']}" for c in payload["changes"]]
+        routes += [f"_changes/{c['stem']}" for c in payload["changes"]]
         for name, data in payload["registries"].items():
             routes.append(f"_registry/{name}")
             section = next(iter(data.values()))
@@ -1446,27 +1558,54 @@ class RenderTest(ProjectTest):
             self.assertNotIn(">true<", page, route)
             self.assertNotIn(">false<", page, route)
 
-    def test_revision_details_and_approval_guide(self):
-        unit = self.sample()
+    def assert_no_internal_details(self, text, request_id):
+        self.assertNotIn(request_id, text)
+        self.assertNotRegex(text, r"(?i)[0-9a-f]{64}")
+        self.assertNotRegex(text, r"(?<!:)\bempty\b|references/|--request-id|tora (?:approve|withdraw|request)|"
+                                  r"specs/\.tora/|review_prep|生成元の仕様リビジョン|変更単位の仕様リビジョン")
+
+    def test_generated_pages_show_reader_guidance_without_internal_details(self):
+        self.sample()
+        shown = self.request()["record"]
         result = self.run_cli("build")
-        project = self.specs / "markdown/_project"
-        pages = self.run_routes((self.specs / "spec.html").read_text(),
-                                ["", "_project", "_digest", "_changes", "REQ-COUNT-001"])
-        paths = (self.specs / "spec.md", project / "project.md", project / "digest.md",
-                 project / "changes.md", self.specs / "markdown/items/REQ-COUNT-001.md")
-        texts = [path.read_text() for path in paths] + [page["main"] for page in pages.values()]
-        for text in texts:
-            # 概要図のSVGには、画面に表示されない生成元の情報が残る。
-            text = re.sub(r"<desc>.*?</desc>", "", text, flags=re.S)
-            before, footer = text.split("<summary>生成元の仕様リビジョン</summary>")
-            self.assertNotIn(result["project_revision"], before)
-            self.assertIn(result["project_revision"], footer.split("</details>")[0])
-        for digest in ((project / "digest.md").read_text(), pages["_digest"]["main"]):
+        for command in ("status", "next"):
+            actions = self.run_cli(command)["changes"][0]["next_actions"]
+            self.assertIn(shown["request_id"], " ".join(actions))
+        for path in result["files"]:
+            with self.subTest(path=path):
+                self.assert_no_internal_details((self.root / path).read_text(), shown["request_id"])
+        html = (self.specs / "spec.html").read_text()
+        payload = json.JSONDecoder().raw_decode(html.split("const DATA = ", 1)[1])[0]
+        self.assertNotRegex(json.dumps(payload),
+                            r'"(?:request_id|revision|base_revision|next_actions|withdrawal_digest)"')
+        agreed = payload["digest"]["decisions"]["agreed"]
+        self.assertTrue(agreed)
+        for row in agreed:
+            self.assertNotIn("label", row)
+        for change in payload["changes"]:
+            self.assertNotIn("phase", change)
+        pages = self.run_routes(html, ["_digest", "_changes", "_changes/count", "SPEC-COUNT-001"])
+        self.assertIn('data-label="工程">承認</td>', pages["_changes"]["main"])
+        for row in agreed:
+            self.assertIn(row["text"], pages["_digest"]["main"])
+        markdown = self.specs / "markdown"
+        item = (markdown / "items/SPEC-COUNT-001.md").read_text()
+        self.assertTrue(item.startswith("<!-- TORA build -->\n\n# "))
+        self.assertIn("| 工程 | 承認 |", item)
+        for text in (item, pages["SPEC-COUNT-001"]["main"]):
+            for label in ("SPEC-COUNT-001", "承認待ち", "工程", "R1", "R2"):
+                self.assertIn(label, text)
+        digest = (markdown / "_project/digest.md").read_text()
+        detail = (markdown / "changes/change-count.md").read_text()
+        for text in (digest, detail, pages["_digest"]["main"], pages["_changes/count"]["main"]):
+            self.assertIn("提示された版の差分と詳細を確認し、承認するか判断してください。", text)
+        self.assertIn("## 基準リビジョン\n\nなし", detail)
+        self.assertIn('<h3>基準リビジョン</h3><p class="body">なし</p>', pages["_changes/count"]["main"])
+        for digest in (digest, pages["_digest"]["main"]):
             self.assertIn("提示された内容に承認が記録され、実装へ進みます。", digest)
             self.assertNotIn("依頼IDと提示された", digest)
             table = digest.split("承認対象と影響範囲")[1].split("承認するとどうなるか")[0]
             self.assertNotIn("仕様リビジョン", table)
-            self.assertIn(unit["revision"], digest.split("<summary>変更単位の仕様リビジョン</summary>")[1])
             for label in ("承認済みあり", "接続あり・承認未確認", "未承認のみ", "削除済みのみ", "TEST未接続"):
                 self.assertIn(label + "　", digest)
 
@@ -1578,12 +1717,10 @@ class RenderTest(ProjectTest):
         html_detail = pages["_changes/count"]["main"]
         for detail in (markdown_detail, html_detail):
             self.assertIn("要件を見直す", detail)
-            self.assertIn(shown["request_id"], detail)
-            before_revision, revision = detail.split(
-                "<summary>変更単位の仕様リビジョン</summary>", 1)
-            self.assertIn("変更の種類", before_revision)
-            self.assertIn("新規", before_revision)
-            self.assertNotIn("変更の種類", revision.split("</details>", 1)[0])
+            self.assert_no_internal_details(detail, shown["request_id"])
+            self.assertIn("変更の種類", detail)
+            self.assertIn("新規", detail)
+        self.assert_no_internal_details((self.specs / "spec.html").read_text(), shown["request_id"])
         self.assertIn("## 変更の種類\n\n新規", markdown_detail)
         self.assertIn("<h3>変更の種類</h3>", html_detail)
         self.assertIn("## 取り下げ", markdown_detail)
@@ -1620,7 +1757,7 @@ class RenderTest(ProjectTest):
         self.run_cli("build")
         pages = self.run_routes((self.specs / "spec.html").read_text(), ["_changes/count"])
         for detail in ((self.specs / "markdown/changes/change-count.md").read_text(), pages["_changes/count"]["main"]):
-            self.assertIn(shown["revision"], detail)
+            self.assertNotIn(shown["revision"], detail)
             self.assertIn("受入条件（変更提案）", detail)
             self.assertIn(proposal, detail)
             self.assertNotIn("提示後に変更した条件", detail)
@@ -2147,9 +2284,8 @@ class RecommendedFixTest(RenderTest):
         self.load_sample()
         md = self.build_sample()
         dec = md("markdown/items/DEC-BOOK-001.md")
-        metadata = yaml.safe_load(dec.split("---\n", 2)[1])
-        self.assertEqual(metadata["generated"], "TORA build")
-        self.assertEqual(metadata["domain"], "BOOK")
+        self.assertTrue(dec.startswith("<!-- TORA build -->\n\n# "))
+        self.assertIn("ID: DEC-BOOK-001", dec)
         self.assertIn("| ドメイン | 図書 |", dec)
         self.assertEqual(self.basic_labels_md(dec),
                          ["種別", "ドメイン", "状態"])

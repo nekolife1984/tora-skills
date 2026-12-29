@@ -1,26 +1,11 @@
----
-generated: TORA build
-id: FLOW-BOOK-001
-title: 予約手続き
-type: flow
-domain: BOOK
-status: 変更対象外
-tags:
-- tora/flow
-upstream:
-- REQ-BOOK-001
-- SCR-BOOK-001
-- SCR-BOOK-002
-- SPEC-BOOK-001
-downstream:
-- TEST-BOOK-001
----
+<!-- TORA build -->
 
 # 予約手続き
 
 > 識別: 図書予約｜ID: FLOW-BOOK-001｜状態: 変更対象外
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -91,10 +76,3 @@ flowchart TD
 ---
 
 ← 前の仕様書（仕様）: [予約受付（SPEC-BOOK-001）](SPEC-BOOK-001.md)　｜　→ 次の仕様書（画面）: [図書選択（SCR-BOOK-001）](SCR-BOOK-001.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
-
-</details>

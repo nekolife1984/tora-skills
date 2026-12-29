@@ -152,9 +152,10 @@ def data_uri(mime, data):
     return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
-def asset_name(image):
+def asset_name(image, *, legacy=False):
     suffix = ".png" if image.startswith(PNG_SIGNATURE) else ".svg"
-    return sha256(image).hexdigest() + suffix
+    # 画像の重複排除とリンクの安定性には先頭128ビットを使う。
+    return sha256(image).hexdigest()[:64 if legacy else 32] + suffix
 
 
 SVG_ELEMENTS = {

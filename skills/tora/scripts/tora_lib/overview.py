@@ -104,7 +104,7 @@ def arrow(left, right):
     return "、".join(labels) if labels is not None else None
 
 
-def overview(project, items, labels, revision):
+def overview(project, items, labels):
     groups = defaultdict(list)
     for item in items:
         groups[item["id"].split("-")[0]].append(item)
@@ -126,7 +126,6 @@ def overview(project, items, labels, revision):
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="900" height="{height}" viewBox="0 0 900 {height}" role="img">',
         '<title>プロジェクト概要図</title>',
-        f'<desc>生成元の仕様リビジョン {escape(revision)}</desc>',
         f'<rect width="900" height="{height}" fill="#f4faf7"/>',
         '<path d="M0 0 H900 V120 Q650 149 450 124 T0 129 Z" fill="#e0f1eb"/>',
         '<g text-anchor="middle" font-family="sans-serif">',

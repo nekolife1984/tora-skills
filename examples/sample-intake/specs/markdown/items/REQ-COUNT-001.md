@@ -1,22 +1,11 @@
----
-generated: TORA build
-id: REQ-COUNT-001
-title: 入力の長さを確認できる
-type: requirement
-domain: COUNT
-status: 承認前
-phase: レビュー
-tags:
-- tora/requirement
-downstream:
-- SPEC-COUNT-001
----
+<!-- TORA build -->
 
 # 入力の長さを確認できる
 
 > 識別: 送信文字数表示｜ID: REQ-COUNT-001｜状態: 承認前
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -51,10 +40,3 @@ downstream:
 ---
 
 → 次の仕様書（仕様）: [送信時の文字数（SPEC-COUNT-001）](SPEC-COUNT-001.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-d8084412f78b41edf43ff9be53b9bc6b491d2729fbf3ca3e04d58a1e1dc2395c
-
-</details>

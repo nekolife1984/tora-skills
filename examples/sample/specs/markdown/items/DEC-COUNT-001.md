@@ -1,22 +1,11 @@
----
-generated: TORA build
-id: DEC-COUNT-001
-title: 文字の数え方
-type: decision
-domain: COUNT
-status: 承認前
-phase: レビュー
-tags:
-- tora/decision
-downstream:
-- REQ-COUNT-001
----
+<!-- TORA build -->
 
 # 文字の数え方
 
 > 識別: 文字数表示｜ID: DEC-COUNT-001｜状態: 承認前
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -78,10 +67,3 @@ Unicodeコードポイントを数える。
 ---
 
 ← 前の仕様書（仕様）: [文字数の計算（SPEC-COUNT-001）](SPEC-COUNT-001.md)　｜　→ 次の仕様書（テスト）: [空文字と絵文字の確認（TEST-COUNT-001）](TEST-COUNT-001.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-ff2cde7f8f85c82d152fc22f8000dcffba057ddb588a79d65b42dced7b568f5d
-
-</details>

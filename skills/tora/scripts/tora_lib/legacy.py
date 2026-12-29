@@ -19,6 +19,7 @@ from .overview import overview
 from .project import SKILL
 from .report import COVERAGE_LABELS, coverage, history, item_states
 from .revision import digest
+from .workflow import REREVIEW_ACTION
 
 
 # 項目種別 -> 描画側の type の語。DATA/PDATA・DES/DDESも別の語に
@@ -51,15 +52,23 @@ OPERATIONS = {"add": "追加", "update": "更新", "delete": "削除"}
 CHANGE_KINDS = {"new": "新規", "feature": "機能追加", "change": "変更", "import": "取り込み"}
 
 
+REVIEW_GUIDE = "提示された版の差分と詳細を確認し、承認するか判断してください。"
+
+
+def base_label(change):
+    return "なし" if change["base_revision"] == "empty" else "あり"
+
+
 def route_view(route):
     """明示して選んだルートだけを生成物に表示する。未記録は通常ルートで表示しない。"""
     if not route or "actor" not in route:
         return None
-    return {**route, "label": "軽量" if route["mode"] == "light" else "通常"}
+    return {"actor": route["actor"], "reason": route["reason"],
+            "label": "軽量" if route["mode"] == "light" else "通常"}
 PHASES = ("聞き取り", "作成", "レビュー", "承認", "実装", "検証", "完了")
 # 代表状態の優先順と、状態の語彙の表示順を兼ねる。追加の印
 # （承認後に変更・未決事項あり）は代表状態の後ろに並べる。
-STATES = ("承認待ち", "再承認待ち", "提示待ち", "提示中", "承認前",
+STATES = ("承認待ち", "提示待ち", "提示中", "承認前",
           "承認済み", "完了", "変更対象外", "承認後に変更", "未決事項あり")
 STATE_MARKS = ("承認後に変更", "未決事項あり")
 SEVERITY = {"info": "情報", "warning": "警告", "error": "エラー", "critical": "重大"}
@@ -88,13 +97,39 @@ def glossary_columns(registries=None):
 
 def change_stem(ident):
     """変更IDから生成ページの名前を作る。使えない文字は要約値に置き換える。"""
-    return ident if re.fullmatch(r"[a-z0-9_-]{1,80}", ident) else digest(ident)
+    if re.fullmatch(r"[a-z0-9_-]{1,80}", ident):
+        return ident
+    # 通常の変更IDと衝突しない接頭辞で、ページ間リンクを安定させる。
+    return "id~" + digest(ident)[:32]
+
+
+def reader_stop_reason(reason):
+    """停止原因の後に続く操作案内を、コマンドの具体的な文言に依存せず省く。"""
+    if match := re.fullmatch(r"(.+) の引き継ぎ先の変更IDを impact\.successor に記録してください。", reason):
+        return f"{match[1]} の引き継ぎ先の変更IDが未記入です。"
+    # 部分実装では、コマンドを含む文より前から分割手順が始まる。
+    if "実装範囲を分ける場合は" in reason:
+        return reason.partition("実装範囲を分ける場合は")[0]
+    # 原典のパスや対象IDも含む原因文を残す。操作を含まない後続文やIDは保持する。
+    match = re.search(r"(?<=。)[^。]*(?:--[a-z][\w-]*|\btora\s+[a-z]|\bwithdraw\b)", reason)
+    return reason[:match.start()] if match else reason
+
+
+def approval_notice(report):
+    if not report["approval"]:
+        return ""
+    if report["state"] == "承認待ち":
+        return "過去の承認は失効しています。再承認が必要です。"
+    if report["state"] == "提示待ち":
+        return "過去の承認は失効しています。再提示・再承認が必要です。"
+    if report["state"] == "承認前":
+        return "過去の承認は失効しています。再レビュー・再提示・再承認が必要です。"
+    return ""
 
 
 class Converter:
-    def __init__(self, project, revision, units, scope=None, delta=None):
+    def __init__(self, project, units, scope=None, delta=None):
         self.project = project
-        self.revision = revision
         self.delta = delta
         self.single = scope is not None
         self.scope = set(project.nodes) if scope is None else set(scope)
@@ -411,7 +446,6 @@ class Converter:
             "statuses": [state for state in STATES
                          if any(state in self.state_labels(key)
                                 for key in self.nodes)],
-            "revision": self.revision,
             "packs": packs,
             "counts": counts,
             "requirements": [key for key in self.nodes
@@ -458,64 +492,58 @@ class Converter:
     def change_data(self, report):
         unit, change = report["unit"], report["change"]
         proposal = unit.get("proposal", change["proposal"])
-        revision = unit["revision"] or (
-            "対象ID未定" if unit["phase"] == "聞き取り" else "対象削除のため未確定")
-        record = lambda row: ({"request_id": row["request_id"], "revision": row["revision"]}
-                              if row else None)
+        state = report["state"]
+        # 生成物には読者向けの案内だけを渡す。工程の作業指示はCLIが扱う。
+        guide = None
+        if state == "承認待ち":
+            guide = REVIEW_GUIDE
+        elif state == "提示待ち":
+            action = "再提示" if report["shown"] else "提示"
+            guide = f"現在の版の差分と詳細の{action}をお待ちください。"
+        elif state == "承認前" and REREVIEW_ACTION in unit["next_actions"]:
+            guide = "現在の版の再レビューをお待ちください。"
+        elif state == "承認前":
+            guide = "変更内容と影響範囲を確認してください。"
+        elif state == "承認済み":
+            guide = "承認した内容と実装を照らし合わせてください。"
         return {
-            "change": {"name": unit["id"], "title": f"変更提案　{unit['id']}",
-                       "status": report["state"], "reason": proposal},
-            "changes": [], "impacts": [],
-            "_stem": change_stem(unit["id"]),
-            "_archived": report["state"] in ("完了", "取り下げ"),
-            "tora": {
-                "id": unit["id"], "stem": change_stem(unit["id"]),
-                "proposal": proposal,
-                "proposal_label": "受入条件（変更提案）" if "proposal" in unit else "提案内容",
-                "preserved_behaviors": list(unit.get(
-                    "preserved_behaviors", change.get("preserved_behaviors") or [])),
-                "route": route_view(unit.get("route")),
-                "kind": CHANGE_KINDS[change["kind"]],
-                "phase": unit["phase"], "state": report["state"],
-                "base_revision": change["base_revision"], "revision": revision,
-                "shown": record(report["shown"]), "approval": record(report["approval"]),
-                **({"withdrawal": unit["withdrawal"]} if "withdrawal" in unit else {}),
-                "targets": self.target_rows(change["targets"]),
-                "references": copy.deepcopy(change["references"]),
-                "impacts": self.impact_rows(unit),
-                "next_actions": list(unit["next_actions"]),
-                "stop_reasons": list(unit["stop_reasons"]),
-                "intake": self.intake_rows(unit),
-                "questions": list(report["questions"]),
-            },
+            "id": unit["id"], "stem": change_stem(unit["id"]),
+            "proposal": proposal,
+            "proposal_label": "受入条件（変更提案）" if "proposal" in unit else "提案内容",
+            "preserved_behaviors": list(unit.get(
+                "preserved_behaviors", change.get("preserved_behaviors") or [])),
+            "route": route_view(unit.get("route")),
+            "kind": CHANGE_KINDS[change["kind"]],
+            "phase": unit["phase"], "state": report["state"],
+            "approval_notice": approval_notice(report),
+            "base_label": base_label(change),
+            "guide": guide,
+            **({"withdrawal": {k: unit["withdrawal"][k] for k in ("actor", "at", "reason")}}
+               if "withdrawal" in unit else {}),
+            "targets": self.target_rows(change["targets"]),
+            "references": copy.deepcopy(change["references"]),
+            "impacts": self.impact_rows(unit),
+            "stop_reasons": [reader_stop_reason(reason) for reason in unit["stop_reasons"]],
+            "intake": self.intake_rows(unit),
         }
 
     def delta_change(self):
         delta = self.delta
         proposal = delta.get("proposal", "")
         return {
-            "change": {"name": delta["change_id"],
-                       "title": f"変更提案　{delta['change_id']}",
-                       "status": "承認待ち", "reason": proposal},
-            "changes": [], "impacts": [],
-            "_stem": change_stem(delta["change_id"]), "_archived": False,
-            "tora": {
-                "id": delta["change_id"], "stem": change_stem(delta["change_id"]),
-                "proposal": proposal,
-                "proposal_label": "受入条件（変更提案）" if "proposal" in delta else "提案内容",
-                "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
-                "route": route_view(delta.get("route")),
-                "kind": "変更", "phase": "承認", "state": "承認待ち",
-                "base_revision": delta["base_revision"], "revision": delta["revision"],
-                "shown": None, "approval": None,
-                "targets": self.target_rows(delta["targets"]),
-                "references": [], "impacts": [],
-                "next_actions": ["提示された差分と詳細を確認し、承認するか判断する"],
-                "stop_reasons": [], "intake": [], "questions": [],
-            },
+            "id": delta["change_id"], "stem": change_stem(delta["change_id"]),
+            "proposal": proposal,
+            "proposal_label": "受入条件（変更提案）" if "proposal" in delta else "提案内容",
+            "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
+            "route": route_view(delta.get("route")),
+            "kind": "変更", "phase": "承認", "state": "承認待ち",
+            "base_label": base_label(delta),
+            "guide": REVIEW_GUIDE,
+            "targets": self.target_rows(delta["targets"]),
+            "references": [], "impacts": [],
+            "stop_reasons": [], "intake": [],
         }
 
-    # --- ダイジェストと対応表 ---------------------------------------
     def questions(self):
         rows = [{"kind": "item", "id": key, "label": self.label(key), "text": question}
                 for key, item in self.nodes.items() if self.is_item(key)
@@ -616,10 +644,7 @@ class Converter:
                 changes.append({"action": entry["action"], "key": entry["id"],
                                 "label": self.label(entry["id"]), "fields": fields})
             return {"delta": True, "change_id": delta["change_id"],
-                    "stem": change_stem(delta["change_id"]),
-                    "revision": delta["revision"],
-                    "base_revision": delta["base_revision"],
-                    "purpose_change": delta.get("purpose_change"),
+                    "base_label": base_label(delta),
                     "setting_changes": delta.get("setting_changes"),
                     "proposal": delta.get("proposal"),
                     "preserved_behaviors": list(delta.get("preserved_behaviors") or []),
@@ -627,8 +652,7 @@ class Converter:
                     "targets": self.target_rows(delta["targets"]),
                     "changes": changes, "questions": self.questions(),
                     "approval_guide": list(APPROVAL_GUIDE)}
-        waiting = [report for report in self.reports
-                   if report["state"] in ("承認待ち", "再承認待ち")]
+        waiting = [report for report in self.reports if report["state"] == "承認待ち"]
         before_first_presentation = any(
             report["shown"] is None and report["state"] in ("承認前", "提示待ち")
             for report in self.reports)
@@ -647,8 +671,7 @@ class Converter:
                              "preserved_behaviors",
                              report["change"].get("preserved_behaviors") or [])),
                          "route": route_view(report["unit"].get("route")),
-                         "phase": report["unit"]["phase"], "state": report["state"],
-                         "next_actions": list(report["unit"]["next_actions"])}
+                         "phase": report["unit"]["phase"], "guide": REVIEW_GUIDE}
                         for report in waiting],
             "questions": questions,
             "changed": [{"key": key, "label": self.label(key),
@@ -661,12 +684,12 @@ class Converter:
             "targets": [{"id": report["unit"]["id"],
                          "stem": change_stem(report["unit"]["id"]),
                          "state": report["state"],
+                         "approval_notice": approval_notice(report),
                          "targets": [self.label(key) for key in sorted(report["targets"])],
                          "target_keys": sorted(report["targets"]),
                          "impacts": [self.label(key)
                                      for key in report["unit"]["impact_candidates"]],
-                         "impact_keys": list(report["unit"]["impact_candidates"]),
-                         "revision": report["unit"]["revision"] or "未確定"}
+                         "impact_keys": list(report["unit"]["impact_candidates"])}
                         for report in self.reports
                         if report["state"] not in ("完了", "承認済み", "取り下げ")],
             "approval_guide": list(APPROVAL_GUIDE),
@@ -701,14 +724,13 @@ class Converter:
         images = {self.nodes[key]["screen_image"]: self.project.images[key]
                   for key in self.nodes if key in self.project.images}
         return {
-            "revision": self.revision,
             "single": self.single,
             "items": items,
             "registries": registries,
             "glossary_columns": glossary_columns(self.registries_def),
             "registry_meta": registry_meta,
             "project": project,
-            "overview": overview(project["project"], items, labels, self.revision),
+            "overview": overview(project["project"], items, labels),
             "images": images,
             "changes": changes,
             "digest": self.digest_data(coverage_rows),
@@ -723,9 +745,9 @@ class Converter:
                        if not self.is_item(edge["target"]) else None}
                       for edge in self.edges],
             "paths": paths,
-            "questions": self.questions(),
         }
 
 
 def convert(project, revision, units, scope=None, delta=None):
-    return Converter(project, revision, units, scope, delta).convert()
+    # 呼び出し側の版はCLIの照合に使う。描画用のデータは表示内容から組み立てる。
+    return Converter(project, units, scope, delta).convert()

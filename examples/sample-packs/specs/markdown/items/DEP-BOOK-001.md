@@ -1,23 +1,11 @@
----
-generated: TORA build
-id: DEP-BOOK-001
-title: 予約サービスの配備
-type: deployment
-domain: BOOK
-status: 変更対象外
-tags:
-- tora/deployment
-upstream:
-- JOB-BOOK-001
-downstream:
-- OPS-BOOK-001
----
+<!-- TORA build -->
 
 # 予約サービスの配備
 
 > 識別: 図書予約｜ID: DEP-BOOK-001｜状態: 変更対象外
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -77,10 +65,3 @@ downstream:
 ---
 
 ← 前の仕様書（ジョブ）: [受取通知（JOB-BOOK-001）](JOB-BOOK-001.md)　｜　→ 次の仕様書（運用）: [通知の復旧（OPS-BOOK-001）](OPS-BOOK-001.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
-
-</details>

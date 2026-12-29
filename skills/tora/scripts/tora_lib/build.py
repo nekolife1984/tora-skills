@@ -62,8 +62,6 @@ def _page_lines(text):
     """見出しの採番とリンクの書き換えで同じフェンス判定を使う。"""
     if text.startswith(HEADER):
         text = text[len(HEADER):].lstrip("\n")
-    if text.startswith("---\n"):
-        text = text.split("\n---\n", 1)[1].lstrip("\n")
     fence = None
     for line in text.rstrip("\n").splitlines():
         match = _FENCE.match(line)
@@ -323,14 +321,16 @@ def extra_outputs(root, files):
             continue
         if not _is_current(path, root, current):
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[:30]
+            # 旧形式の項目ページはフロントマターで生成物を識別する。
             if (lines and lines[0].strip() == HEADER) or \
                     "generated: TORA build" in lines:
                 yield path
-    # 画面イメージは生成時のハッシュと一致するファイルだけを掃除する。
+    # 旧形式も含め、画像の内容と生成時の名前が一致する場合だけ掃除する。
     for path in (root / ASSETS).glob("*"):
-        if (not path.is_symlink() and path.is_file() and re.fullmatch(r"[0-9a-f]{64}\.(?:png|svg)", path.name)
+        if (not path.is_symlink() and path.is_file()
+                and re.fullmatch(r"(?:[0-9a-f]{32}|[0-9a-f]{64})\.(?:png|svg)", path.name)
                 and not _is_current(path, root, current)
-                and path.name == asset_name(path.read_bytes())):
+                and path.name == asset_name(path.read_bytes(), legacy=len(path.stem) == 64)):
             yield path
 
 

@@ -6,7 +6,8 @@
 
 対象範囲: 対象領域は文字数、有効パックは核です。
 
-YAML正本から機械生成した仕様書です。確認と承認はこの生成物で行い、編集はYAML正本で行います。
+YAML正本から機械生成した仕様書です。
+確認と承認はこの生成物で行い、編集はYAML正本で行います。
 
 ![プロジェクト概要図](markdown/_project/assets/overview.svg)
 
@@ -51,10 +52,3 @@ YAML正本から機械生成した仕様書です。確認と承認はこの生�
 | 項目 | 状態 | 概要 |
 |---|---|---|
 | [空文字と絵文字の確認（TEST-COUNT-001）](markdown/items/TEST-COUNT-001.md) | 承認前 | 文字数の表示を検証する。 |
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-ff2cde7f8f85c82d152fc22f8000dcffba057ddb588a79d65b42dced7b568f5d
-
-</details>

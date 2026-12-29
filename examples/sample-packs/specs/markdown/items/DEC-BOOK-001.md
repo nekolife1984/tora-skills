@@ -1,21 +1,11 @@
----
-generated: TORA build
-id: DEC-BOOK-001
-title: 予約通知の送信時刻
-type: decision
-domain: BOOK
-status: 変更対象外
-tags:
-- tora/decision
-downstream:
-- JOB-BOOK-001
----
+<!-- TORA build -->
 
 # 予約通知の送信時刻
 
 > 識別: 図書予約｜ID: DEC-BOOK-001｜状態: 変更対象外
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -68,10 +58,3 @@ downstream:
 ---
 
 ← 前の仕様書（詳細設計）: [予約登録処理（DDES-BOOK-001）](DDES-BOOK-001.md)　｜　→ 次の仕様書（テスト）: [予約の確認（TEST-BOOK-001）](TEST-BOOK-001.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
-
-</details>

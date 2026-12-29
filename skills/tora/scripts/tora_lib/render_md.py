@@ -12,8 +12,6 @@ import os
 import pathlib
 import re
 
-import yaml
-
 from .diagrams import clean_label, merge_edges, wrap_labels
 from .images import asset_name, data_uri, image_mime
 from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE, glossary_columns
@@ -199,7 +197,7 @@ FIELD_LABELS = {
     "change_units": "変更単位", "changed_after_approval": "承認後に変更", "basis": "決定の区分", "delegation": "委任された範囲",
     "elements": "画面要素", "modules": "モジュール", "processing": "処理の詳細", "relationships": "関係", "final_states": "終了状態",
     "uses_terms": "用語", "uses_design": "デザイントークン", "uses_calendars": "カレンダー", "artifact": "成果物",
-    "environment": "環境", "cardinality": "多重度", "key": "キー", "nullable": "NULL可", "revision": "仕様リビジョン", "destination": "遷移先", "confirm": "確認すること",
+    "environment": "環境", "cardinality": "多重度", "key": "キー", "nullable": "NULL可", "destination": "遷移先", "confirm": "確認すること",
     "rationale": "理由", "source": "発生源", "priority": "優先度", "category": "分類", "verification_method": "確認方法", "tech_stack": "技術スタック", "design_rules": "デザインの決まり", "screen_rules": "画面の決まり", "display": "表示", "appearance": "見た目", "scope": "適用範囲", "policy": "方針の本文", "reference": "参照先", "directories": "フォルダ構成", "layers": "層構成", "classes": "クラス構成",
     "responsibility": "責務", "depends_on": "依存先", "args": "引数", "returns": "戻り値",
     "constraints": "制約", "acceptance": "受け入れ条件", "acceptance_refs": "受け入れ条件の参照先",
@@ -662,7 +660,6 @@ def _table_for(rows, key, declared_roles=None):
     return None
 
 SKIP = {"id","title","state_labels","links","link_labels","summary"}
-META_KEYS = ["type","domain","component","status","phase","tags"]
 def _directory_lines(rows, indent):
     """Nested bullet lines for a design's folder structure.
 
@@ -1123,7 +1120,7 @@ _DIAGRAMS = {
 # without having to guess them from the picture.
 _DIAGRAM_NOTES = {
     ("interface", "participants"): "読み方　矢印はインターフェースから参加する外部システムへ向かい、ラベルは役割を表す。",
-    ("state", "transitions"): "読み方　矢印は状態の遷移を表し、ラベルは遷移の契機を表す。同じ契機で条件が異なる場合は条件も示す。",
+    ("state", "transitions"): "読み方　矢印は状態の遷移を表し、ラベルは遷移の契機を表す。\n同じ契機で条件が異なる場合は条件も示す。",
     ("screen", "transitions"): "読み方　矢印は画面の遷移を表し、ラベルは遷移の操作を表す。",
     ("design", "components"): "読み方　矢印は依存の向き、または設計から構成要素への関係を表す。",
     ("detailed-design", "modules"): "読み方　矢印は設計からモジュールへの関係を表し、ラベルはパスを表す。",
@@ -1719,10 +1716,8 @@ def _write_generated_items(items_dir) -> None:
 
     One file per item under markdown/, named <item id>.md
     and placed in the same folder layout as the source YAML. The
-    frontmatter carries the item's meta values flat, with upstream
-    and downstream as plain item id lists, and the body reuses the
-    item rendering with heading levels adjusted for a standalone
-    file. Item id mentions in the body become relative Markdown
+    body reuses the item rendering with heading levels adjusted for
+    a standalone file. Item id mentions become relative Markdown
     links to the item files. The caller writes into a temporary
     directory that replaces the previous output only after the
     post-build check passes.
@@ -1783,23 +1778,7 @@ def _write_generated_items(items_dir) -> None:
     _reading_at = {_i: _n for _n, _i in enumerate(_reading_ids)}
     count = 0
     for it in select_items(lambda _x: True):
-        fm: dict = {"generated": "TORA build", "id": it["id"], "title": it.get("title")}
-        for k in META_KEYS:
-            if k == "tags":
-                continue
-            if it.get(k) not in (None, "", []):
-                fm[k] = it.get(k)
-        tags = it.get("tags")
-        tag_list = list(tags) if isinstance(tags, list) else ([tags] if tags else [])
-        if it.get("type"):
-            tag_list.append(f"tora/{it['type']}")
-        if tag_list:
-            fm["tags"] = tag_list
         _l = it.get("links") or {}
-        for _k in ("upstream", "downstream"):
-            if _l.get(_k):
-                fm[_k] = list(_l[_k])
-        fm_text = yaml.safe_dump(fm, allow_unicode=True, sort_keys=False).rstrip("\n")
         dest_dir = items_dir / item_dirs[it["id"]]
         dest_dir.mkdir(parents=True, exist_ok=True)
         body_lines = render(it).splitlines()[1:]
@@ -1810,8 +1789,7 @@ def _write_generated_items(items_dir) -> None:
         # An identification line at the top of the body (#585),
         # so a printed or copied item file says on its own which
         # project and item it is, at what version and state,
-        # without leaning on the frontmatter. Missing values are
-        # left out rather than shown blank. The scope note keeps
+        # with missing values left out. The scope note keeps
         # a single item from being mistaken for the whole spec.
         def _ident_text(v):
             return _md_link_text(str(v).strip())
@@ -1836,7 +1814,7 @@ def _write_generated_items(items_dir) -> None:
                 _st if _st == _st_raw else f"{_st}（{_st_raw}）"))
         out: list[str] = [f"# {' '.join(str(it.get('title') or '').splitlines())}", "",
                           "> 識別: " + "｜".join(_ident), ">",
-                          "> 生成物につき編集禁止。正本は specs/ のYAMLである。",
+                          "> 生成物につき編集禁止。\n> 正本は specs/ のYAMLである。",
                           "> このファイルは現在の項目のみを載せており、全仕様ではない。", "",
                           f"[← 仕様目次へ戻る]({_back})", ""]
         if "変更対象外" in (it.get("state_labels") or [it.get("status")]):
@@ -1955,8 +1933,7 @@ def _write_generated_items(items_dir) -> None:
             out.append(line)
         # Relation section: upstream and downstream items in their
         # own subsections, with their titles, as links, so the
-        # reader can walk the graph from the body as well as from
-        # the frontmatter id lists.
+        # reader can walk the graph from the body.
         _rel_out = []
         for _k, _lab in (("upstream", "上流"), ("downstream", "下流")):
             _known = []
@@ -2045,7 +2022,7 @@ def _write_generated_items(items_dir) -> None:
             out = out[:_toc_at] + _pre + ["## ページ内目次", ""] + _toc + [""] + out[_toc_at:]
         if _prevnext:
             out += ["", "---", "", _prevnext]
-        text = f"---\n{fm_text}\n---\n\n" + "\n".join(out).rstrip("\n") + "\n"
+        text = "\n".join(out).rstrip("\n") + "\n"
         (dest_dir / f"{it['id']}.md").write_text(text, encoding="utf-8")
         count += 1
 
@@ -2114,7 +2091,7 @@ def _screen_overview_diagram():
     return "\n".join(lines)
 
 _CHANGE_KIND_LABELS = {"add": "追加", "modify": "変更", "delete": "削除", "deprecate": "廃止"}
-_CHANGE_STATUS_LABELS = {s: s for s in ("承認待ち", "提示待ち", "再承認待ち", "承認前", "承認済み", "完了", "取り下げ")}
+_CHANGE_STATUS_LABELS = {s: s for s in ("承認待ち", "提示待ち", "承認前", "承認済み", "完了", "取り下げ")}
 _IMPACT_DIRECTION_LABELS = {"upstream": "上流", "downstream": "下流", "both": "両方向"}
 _IMPACT_DISPOSITION_LABELS = {"follow": "追随する", "unaffected": "影響なし"}
 
@@ -2174,10 +2151,6 @@ def _item_cell(item_id, items_dir, from_dir):
 
 def _change_rel(stem, items_dir, from_dir):
     return _rel(items_dir / "changes" / f"change-{stem}.md", from_dir)
-
-
-def _details(label, lines):
-    return ["<details>", f"<summary>{label}</summary>", "", *lines, "", "</details>"]
 
 
 def _coverage_guide(labels):
@@ -2265,7 +2238,7 @@ def _route_lines(route):
 def _digest_sections(items_dir, proj_dir):
     digest = _data.get("digest") or {}
     if digest.get("delta"):
-        sections = []
+        sections = [(None, [f"変更ID　{digest['change_id']}　基準リビジョン　{digest['base_label']}"])]
         if digest.get("proposal") is not None:
             sections.append(("受入条件（変更提案）", [str(digest["proposal"])]))
         if digest.get("preserved_behaviors"):
@@ -2307,9 +2280,6 @@ def _digest_sections(items_dir, proj_dir):
              for q in questions])))
         sections.append(("承認するとどうなるか",
                          list(digest.get("approval_guide") or [])))
-        sections.append((None, _details("変更単位の仕様リビジョン", _md_table(
-            ["変更ID", "仕様リビジョン", "基準リビジョン"],
-            [[digest["change_id"], digest["revision"], digest["base_revision"]]]))))
         return sections
     waiting = digest.get("waiting") or []
     questions = digest.get("questions") or []
@@ -2325,7 +2295,7 @@ def _digest_sections(items_dir, proj_dir):
     waiting_rows = _md_table(
         ["変更ID", "提案", "工程", "次の行動"],
         [[_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir)),
-          w["proposal"], w["phase"], "、".join(w["next_actions"])]
+          w["proposal"], w["phase"], w["guide"]]
          for w in waiting])
     sections.append(("承認待ち", [digest["waiting_hint"]] if digest.get("waiting_hint") else waiting_rows))
     preserved_rows = [[_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir)), behavior]
@@ -2360,7 +2330,7 @@ def _digest_sections(items_dir, proj_dir):
     sections.append(("承認対象と影響範囲", _md_table(
         ["変更ID", "状態", "対象", "影響候補"],
         [[_md_link(t["id"], _change_rel(t["stem"], items_dir, proj_dir)),
-          t["state"],
+          " ".join(filter(None, (t["state"], t.get("approval_notice")))),
           "、".join(_node_cell(k, label, items_dir, proj_dir)
                     for k, label in zip(t["target_keys"], t["targets"])) or "なし",
           "、".join(_node_cell(k, label, items_dir, proj_dir)
@@ -2373,9 +2343,6 @@ def _digest_sections(items_dir, proj_dir):
         coverage_line, "",
         *_coverage_guide(counts), "",
         "[トレーサビリティ対応表](matrix.md)"]))
-    if targets:
-        sections.append((None, _details("変更単位の仕様リビジョン", _md_table(
-            ["変更ID", "仕様リビジョン"], [[t["id"], t["revision"]] for t in targets]))))
     return sections
 
 
@@ -2383,7 +2350,7 @@ def _write_digest(items_dir, proj_dir):
     text = _page(
         "確認ダイジェスト",
         "[← 仕様目次へ戻る](../../spec.md)",
-        "生成物につき編集禁止。承認の判断に必要な要点を集めたページである。",
+        "生成物につき編集禁止。\n承認の判断に必要な要点を集めたページである。",
         _digest_sections(items_dir, proj_dir))
     (proj_dir / "digest.md").write_text(text, encoding="utf-8")
 
@@ -2418,7 +2385,7 @@ def _write_matrix(items_dir, proj_dir):
     text = _page(
         "トレーサビリティ対応表",
         "[← 仕様目次へ戻る](../../spec.md)",
-        "生成物につき編集禁止。各項目へテストが到達しているかと、"
+        "生成物につき編集禁止。\n各項目へテストが到達しているかと、"
         "項目同士の直接の参照を集めたページである。",
         sections)
     (proj_dir / "matrix.md").write_text(text, encoding="utf-8")
@@ -2433,7 +2400,7 @@ def _write_graph(items_dir, proj_dir):
                  for p in _data.get("paths") or []]
     sections = [
         ("繋がり図", ([diagram, "",
-                       "*読み方　矢印は参照する側から参照先へ向かい、ラベルは関係の種類を表す。登録簿の行もノードになる。*"]
+                       "*読み方　矢印は参照する側から参照先へ向かい、ラベルは関係の種類を表す。\n登録簿の行もノードになる。*"]
                       if diagram else ["関係はまだない。"])),
         ("下流への経路", _md_table(["距離", "経路"], path_rows)
          if path_rows else ["経路はない。"]),
@@ -2441,7 +2408,7 @@ def _write_graph(items_dir, proj_dir):
     text = _page(
         "繋がり図",
         "[← 仕様目次へ戻る](../../spec.md)",
-        "生成物につき編集禁止。項目と登録簿の繋がり全体と、"
+        "生成物につき編集禁止。\n項目と登録簿の繋がり全体と、"
         "上流から下流への経路を集めたページである。",
         sections)
     (proj_dir / "graph.md").write_text(text, encoding="utf-8")
@@ -2488,7 +2455,7 @@ def _write_jobs(items_dir, proj_dir):
     text = _page(
         "ジョブ依存図",
         "[← 仕様目次へ戻る](../../spec.md)",
-        "生成物につき編集禁止。ジョブ同士の依存を集めたページである。",
+        "生成物につき編集禁止。\nジョブ同士の依存を集めたページである。",
         [(None, body)])
     (proj_dir / "jobs.md").write_text(text, encoding="utf-8")
 
@@ -2502,9 +2469,10 @@ def _registry_key_field(legacy):
     }.get(legacy)
 
 
-def _write_change_detail(change, items_dir, changes_dir):
-    tora = change["tora"]
+def _write_change_detail(tora, items_dir, changes_dir):
     sections = []
+    if tora.get("approval_notice"):
+        sections.append(("承認の状況", [tora["approval_notice"]]))
     sections.append((tora["proposal_label"],
                      [str(tora["proposal"] or "（提案内容なし）")]))
     if tora.get("preserved_behaviors"):
@@ -2513,12 +2481,7 @@ def _write_change_detail(change, items_dir, changes_dir):
     if tora.get("route"):
         sections.append(("工程の重さ", _route_lines(tora["route"])))
     sections.append(("変更の種類", [str(tora["kind"])]))
-    details = [["基準リビジョン", tora["base_revision"]],
-               ["仕様リビジョン", tora["revision"]]]
-    for key, label in (("shown", "最新の提示"), ("approval", "最新の承認")):
-        record = tora.get(key)
-        if record:
-            details.append([label, f"{record['request_id']}　{record['revision']}"])
+    sections.append(("基準リビジョン", [tora["base_label"]]))
     if withdrawal := tora.get("withdrawal"):
         sections.append(("取り下げ", _md_table(["項目", "内容"], [
             ["取り下げの判断者", withdrawal["actor"]],
@@ -2546,7 +2509,8 @@ def _write_change_detail(change, items_dir, changes_dir):
                      imp["action"], imp["reason"], successor or "—"])
     sections.append(("影響候補",
                      _md_table(["項目", "判断", "理由", "引き継ぎ先"], rows)))
-    sections.append(("次の行動", list(tora["next_actions"])))
+    if tora.get("guide"):
+        sections.append(("次の行動", [tora["guide"]]))
     if tora["stop_reasons"]:
         sections.append(("停止理由", list(tora["stop_reasons"])))
     for intake in tora.get("intake") or []:
@@ -2563,13 +2527,11 @@ def _write_change_detail(change, items_dir, changes_dir):
                 f"- {j['topic']}（{'解決済み' if j['resolved'] else '未解決'}）"
                 for j in intake["judgments"]]
         sections.append(("原典対応表", lines))
-    sections.append((None, _details("変更単位の仕様リビジョン",
-                                    _md_table(["項目", "内容"], details))))
     text = _page(
         f"変更提案　{tora['id']}",
         "[← 変更提案一覧へ戻る](../_project/changes.md)　"
         "[← 仕様目次へ戻る](../../spec.md)",
-        "生成物につき編集禁止。正本は specs/changes の変更記録である。",
+        "生成物につき編集禁止。\n正本は specs/changes の変更記録である。",
         sections)
     (changes_dir / f"change-{tora['stem']}.md").write_text(
         text, encoding="utf-8")
@@ -2657,7 +2619,7 @@ def _write_project_common(items_dir):
         text = _page(
             title,
             "[← 仕様目次へ戻る](../../spec.md)",
-            f"生成物につき編集禁止。正本は specs/yaml/{_REGISTRY_SOURCE.get(stem, fname)} である。",
+            f"生成物につき編集禁止。\n正本は specs/yaml/{_REGISTRY_SOURCE.get(stem, fname)} である。",
             [(None, body)])
         (proj_dir / f"registry-{stem}.md").write_text(text, encoding="utf-8")
     glossary = _glossary_appendix()
@@ -2670,7 +2632,7 @@ def _write_project_common(items_dir):
         text = _page(
             "用語集",
             "[← 仕様目次へ戻る](../../spec.md)",
-            "生成物につき編集禁止。正本は specs/yaml/glossary.yaml である。",
+            "生成物につき編集禁止。\n正本は specs/yaml/glossary.yaml である。",
             [(None, body)])
         (proj_dir / "registry-glossary.md").write_text(text, encoding="utf-8")
 
@@ -2679,7 +2641,7 @@ def _write_project_common(items_dir):
         text = _page(
             "画面遷移図",
             "[← 仕様目次へ戻る](../../spec.md)",
-            "生成物につき編集禁止。全画面の遷移を集めたページである。",
+            "生成物につき編集禁止。\n全画面の遷移を集めたページである。",
             [(None, [screen_diagram, "",
                      "*読み方　矢印は遷移の向きを表し、ラベルは操作と条件を表す。*"])])
         (proj_dir / "screens.md").write_text(text, encoding="utf-8")
@@ -2688,7 +2650,7 @@ def _write_project_common(items_dir):
         text = _page(
             "データ関係図",
             "[← 仕様目次へ戻る](../../spec.md)",
-            "生成物につき編集禁止。データ項目同士の関係を集めたページである。",
+            "生成物につき編集禁止。\nデータ項目同士の関係を集めたページである。",
             [(None, [data_diagram, "",
                      "*読み方　矢印は参照する側から参照先へ向かい、ラベルは参照する項目名や関係の種類を表す。*"])])
         (proj_dir / "data.md").write_text(text, encoding="utf-8")
@@ -2710,25 +2672,21 @@ def _write_project_common(items_dir):
     changes = _data.get("changes") or []
     sections = []
     for state in _CHANGE_STATES:
-        group = [c for c in changes if c["tora"]["state"] == state]
+        group = [c for c in changes if c["state"] == state]
         if not group:
             continue
-        rows = [[_md_link(c["tora"]["id"],
-                           _change_rel(c["tora"]["stem"], items_dir, proj_dir)),
-                 c["tora"]["proposal"] or "（提案内容なし）",
-                 c["tora"]["phase"],
-                 "、".join(t["label"] for t in c["tora"]["targets"]) or "なし"]
+        rows = [[_md_link(c["id"],
+                           _change_rel(c["stem"], items_dir, proj_dir)),
+                 c["proposal"] or "（提案内容なし）",
+                 " ".join(filter(None, (c["phase"], c.get("approval_notice")))),
+                 "、".join(t["label"] for t in c["targets"]) or "対象ID未定"]
                 for c in group]
         sections.append((f"{state}　{len(group)}件", _md_table(
             ["変更ID", "提案", "工程", "対象"], rows)))
-    if changes:
-        sections.append((None, _details("変更単位の仕様リビジョン", _md_table(
-            ["変更ID", "仕様リビジョン"],
-            [[c["tora"]["id"], c["tora"]["revision"]] for c in changes]))))
     text = _page(
         "変更提案",
         "[← 仕様目次へ戻る](../../spec.md)",
-        f"生成物につき編集禁止。変更提案は{len(changes)}件である。",
+        f"生成物につき編集禁止。\n変更提案は{len(changes)}件である。",
         sections or [(None, ["変更提案はない。"])])
     (proj_dir / "changes.md").write_text(text, encoding="utf-8")
     for change in changes:
@@ -2816,7 +2774,9 @@ def render_markdown(data):
     item_dirs = {item_id: pathlib.PurePosixPath("items") for item_id in items}
     _registries = data.get("registries") or {}
     _registry_meta = data.get("registry_meta") or {}
-    _proj = data.get("project") or {}
+    _proj = dict(data.get("project") or {})
+    if _proj.get("notice"):
+        _proj["notice"] = _proj["notice"].replace("。確認", "。\n確認")
     _reading_start = []
     _overview_rel = None
     _comp_ids = [str(c["id"]) for c in _proj.get("components") or []
@@ -2829,14 +2789,10 @@ def render_markdown(data):
     _write_generated_items(items_dir)
     _write_project_common(items_dir)
     _write_generated_index(items_dir)
-    revision = data.get("revision", "")
     result = {}
     for path, text in _files.items():
-        if revision and not data.get("single"):
-            text += "\n" + "\n".join(_details("生成元の仕様リビジョン", [revision])) + "\n"
         # 生成リンクの目印は描画の内部だけで使い、生成物には残さない。
         text = text.replace(_LINK_MARK, "").replace(_LINK_MARK_END, "")
-        if not text.startswith("---\n"):
-            text = f"{HEADER}\n\n{text}"
-        result[path] = text
+        # build が古い生成ページを判別するための共通マーカー。
+        result[path] = f"{HEADER}\n\n{text}"
     return result

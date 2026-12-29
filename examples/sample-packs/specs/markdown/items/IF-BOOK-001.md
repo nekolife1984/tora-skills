@@ -1,21 +1,11 @@
----
-generated: TORA build
-id: IF-BOOK-001
-title: 通知の送信
-type: interface
-domain: BOOK
-status: 変更対象外
-tags:
-- tora/interface
-upstream:
-- REQ-BOOK-001
----
+<!-- TORA build -->
 
 # 通知の送信
 
 > 識別: 図書予約｜ID: IF-BOOK-001｜状態: 変更対象外
 >
-> 生成物につき編集禁止。正本は specs/ のYAMLである。
+> 生成物につき編集禁止。
+> 正本は specs/ のYAMLである。
 > このファイルは現在の項目のみを載せており、全仕様ではない。
 
 [← 仕様目次へ戻る](../../spec.md)
@@ -96,10 +86,3 @@ flowchart TD
 ---
 
 ← 前の仕様書（画面）: [予約確認（SCR-BOOK-002）](SCR-BOOK-002.md)　｜　→ 次の仕様書（論理データ）: [予約（DATA-BOOK-001）](DATA-BOOK-001.md)
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-58c8ba218973b6c544bc153625e2d3a98db84d3e193f93434f54c23df0daebbd
-
-</details>

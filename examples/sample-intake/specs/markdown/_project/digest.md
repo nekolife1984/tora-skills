@@ -4,7 +4,8 @@
 
 [← 仕様目次へ戻る](../../spec.md)
 
-生成物につき編集禁止。承認の判断に必要な要点を集めたページである。
+生成物につき編集禁止。
+承認の判断に必要な要点を集めたページである。
 
 ## 確認の要点
 
@@ -56,19 +57,3 @@
 - TEST未接続　この項目につながるテストがありません。
 
 [トレーサビリティ対応表](matrix.md)
-
-<details>
-<summary>変更単位の仕様リビジョン</summary>
-
-| 変更ID | 仕様リビジョン |
-|---|---|
-| count | a56747e5c6d207842eba77daaedfae609307b1ec5efb0d46a0be53d05a085bff |
-
-</details>
-
-<details>
-<summary>生成元の仕様リビジョン</summary>
-
-d8084412f78b41edf43ff9be53b9bc6b491d2729fbf3ca3e04d58a1e1dc2395c
-
-</details>
