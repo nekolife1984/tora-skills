@@ -361,7 +361,24 @@ class WorkflowTest(ProjectTest):
         self.assertIn("次の行動", human)
         self.assertNotIn(status["revision"], human)
         self.assertNotIn(status["project_revision"], human)
-        self.assertIn(status["revision"], self.run_cli("status", human=True))
+        output = self.run_cli("status", human=True)
+        for key in ("project_revision", "revision"):
+            self.assertIn(status[key][:12] + "…", output)
+            self.assertNotIn(status[key], output)
+        self.assertEqual(output.count("版の全文は status --json"), 1)
+
+    def test_status_shows_version_hint_once_on_validation_error(self):
+        self.sample()
+        other = "REQ-OTHER-001"
+        self.write(self.req.with_name(f"{other}.yaml"), {**self.read(self.req), "id": other, "title": ""})
+        status = self.run_cli("status", expected=1)
+        self.assertTrue(status["errors"])
+        self.assertIsNone(status["project_revision"])
+        output = self.run_cli("status", human=True, expected=1)
+        revision = status["changes"][0]["revision"]
+        self.assertIn(f"仕様リビジョン {revision[:12]}…", output)
+        self.assertNotIn(revision, output)
+        self.assertEqual(output.count("版の全文は status --json で確認できます。"), 1)
 
     def test_next_stays_slim_with_multiple_changes_and_errors(self):
         self.sample()
@@ -377,6 +394,11 @@ class WorkflowTest(ProjectTest):
         self.assertNotIn("revision", nxt)
         human = self.run_cli("next", human=True)
         self.assertEqual(human.count("工程　"), 2)
+        for command in ("status", "next"):
+            output = self.run_cli(command, human=True)
+            self.assertEqual(output.count("参照文書（パスはスキルフォルダ基準）"), 1)
+            for path in self.run_cli(command)["references"]:
+                self.assertEqual(output.count(path), 1)
         self.assertNotIn("仕様リビジョン", human)
         # 検証エラー時も next は軽い形で、エラーと次の行動を示す
         self.write(self.req, {**self.read(self.req), "title": ""})
@@ -691,6 +713,9 @@ class WorkflowTest(ProjectTest):
         authoring = (SKILL / "references/authoring.md").read_text()
         self.assertIn("影響を受ける可能性がある項目（画面・仕様・テストなど）", authoring)
         self.assertIn("候補ごとに題名と内容の要約を先に示す", authoring)
+        self.assertIn("参照経路で到達できる範囲", authoring)
+        self.assertIn("データ定義（DATA）と登録簿（通知・エラーなど）", authoring)
+        self.assertIn("候補ごとに `status --json` から", authoring)
         self.assertIn("変更との関係、含めると何が変わるか、見送る場合の影響", authoring)
         self.assertIn("候補IDは題名と内容の要約の後に小さく添える", authoring)
         verification = (SKILL / "references/verification.md").read_text()
@@ -1870,7 +1895,14 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(template["pending_confirmations"], [])
         self.assertEqual(template["unresolved"], [])
         human = self.run_cli("status", human=True)
-        self.assertEqual(yaml.safe_load(human.split("完了記録の雛形（確認用）\n")[1]), [template])
+        version_hint = "版の全文は status --json で確認できます。"
+        template_heading = "完了記録の雛形（確認用）\n"
+        references_heading = "参照文書（"
+        self.assertEqual(human.count(version_hint), 1)
+        self.assertLess(human.index(version_hint), human.index(template_heading))
+        self.assertLess(human.index(template_heading), human.index(references_heading))
+        template_text = human.split(template_heading)[1].split(references_heading)[0]
+        self.assertEqual(yaml.safe_load(template_text), [template])
         self.assertNotIn("完了記録の雛形", self.run_cli("next", human=True))
         self.assertEqual(before, self.change.read_bytes())
         self.assertFalse((self.change.parent / ".tora").exists())
@@ -3044,8 +3076,10 @@ class WorkflowTest(ProjectTest):
         self.append({**semantic, "target": R1}, {**semantic, "target": R2})
         self.complete()
         path, _child = self.add_child_test("child")
+        self.run_cli("build")
         for command in ("next", "status"):
             result = self.run_cli(command)
+            self.assertEqual(result["generated_state"], "current")
             completed = next(unit for unit in result["changes"] if unit["id"] == "count")
             self.assertEqual(completed["phase"], "完了")
             self.assertEqual(completed["next_actions"], [])
@@ -3126,8 +3160,10 @@ class WorkflowTest(ProjectTest):
         self.run_cli("withdraw", "count", "--request-id", shown["request_id"],
                      "--actor", "依頼者", "--reason", "対象範囲を見直す")
         path, _child = self.add_child_test("child")
+        self.run_cli("build")
         for command in ("next", "status"):
             result = self.run_cli(command)
+            self.assertEqual(result["generated_state"], "current")
             withdrawn = next(unit for unit in result["changes"] if unit["id"] == "count")
             self.assertEqual(withdrawn["phase"], "取り下げ")
             self.assertEqual(withdrawn["next_actions"], [])
@@ -3413,7 +3449,12 @@ class WorkflowTest(ProjectTest):
             parent, extra = self.run_cli(command)["changes"]
             self.assertEqual((parent["phase"], extra["phase"]), ("実装", "承認"))
             self.assertEqual(extra["next_actions"], [waiting])
-            self.assertIn(waiting, self.run_cli(command, human=True))
+            output = self.run_cli(command, human=True)
+            self.assertIn(waiting, output)
+            references = output.split("参照文書（パスはスキルフォルダ基準）\n")[1]
+            self.assertIn("references/implementation.md（count）", references)
+            self.assertEqual(references.count("references/review.md"), 1)
+            self.assertEqual(references.count("references/core.md"), 1)
 
     def test_child_approval_requires_current_parent_verification(self):
         revision = self.sample()["revision"]
@@ -3797,7 +3838,7 @@ class WorkflowTest(ProjectTest):
                 result = self.run_cli(*args)
                 self.assertEqual(result["changes"][0], parent)
                 self.assertEqual(result["changes"][1]["id"], "extra")
-        self.assertIn(parent["revision"], self.run_cli("status", human=True))
+        self.assertIn(parent["revision"][:12] + "…", self.run_cli("status", human=True))
 
     def test_human_check_reports_missing_file_argument(self):
         output = self.run_cli("check", "count", "--after", "--file", expected=2, human=True)
@@ -4303,7 +4344,11 @@ class WorkflowTest(ProjectTest):
             self.assertEqual(executed[key], current[key])
         version = current["test_inputs"][path.stem]
         self.assertNotEqual(executed["test_inputs"][path.stem], version)
-        self.assertIn(f"{path.stem} 入力版 {version}", self.run_cli("status", human=True))
+        output = self.run_cli("status", human=True)
+        self.assertIn(f"{path.stem} 入力版 {version[:12]}…", output)
+        for value in (version, current["implementation_version"], current["test_plan_version"]):
+            self.assertIn(value[:12] + "…", output)
+            self.assertNotIn(value, output)
         self.assertNotIn("入力版", self.run_cli("next", human=True))
         before = self.change.read_bytes()
         missing = self.run_cli("record-test", "count", "--target", path.stem, "--revision", current["revision"],

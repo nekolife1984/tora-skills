@@ -166,7 +166,7 @@ presentation と approval に request_id、revision、digest、detail（パス�
 対象と上流の画面イメージの内容が変わると提示と承認は失効します。差分の changes[].image_change に変更前後の SHA-256 を示します。
 {IMAGE_REAPPROVAL}"""
 RESULT = """記録には --target、--actor、--result、--evidence、--revision、--implementation が必要です。
-仕様リビジョンと実装の版は status の revision と implementation_version で確認します。"""
+仕様リビジョンと実装の版は status --json の revision と implementation_version で確認します。"""
 HELP = {
     "init": PACKS + """
 review_policy は personal（個人）、limited（限定）、public（公開、既定）です。
@@ -606,7 +606,7 @@ def print_pack_contents(packs, names):
         print(f"　{heading} {'、'.join(entries) or 'なし'}")
 
 
-def print_guidance(unit, packs):
+def print_guidance(unit):
     converge = unit.get("converge")
     for item in unit["next_actions"]:
         if item.startswith(WITHDRAWAL_GUIDANCE):
@@ -630,16 +630,26 @@ def print_guidance(unit, packs):
                 print("例外として残すズレ", "、".join(converge["exceptions"]))
         else:
             print(f"収束チェック　ズレ{len(converge['blockers'])}件（停止理由を分類して戻す）")
-    if unit["references"]:
-        print("参照文書（パスはスキルフォルダ基準）")
-        guides = {f"references/{name}.md" for name in packs}
-        for path in unit["references"]:
-            if path == "references/core.md":
-                print("核", path)
-            elif path in guides or path.startswith("references/combinations/"):
-                print("必要に応じて", path)
-            else:
-                print("工程", path)
+
+
+def print_references(units, packs):
+    references = {}
+    for unit in units:
+        for path in dict.fromkeys(unit["references"]):
+            references.setdefault(path, []).append(unit.get("id"))
+    if not references:
+        return
+    print("参照文書（パスはスキルフォルダ基準）")
+    guides = {f"references/{name}.md" for name in packs}
+    for path, ids in references.items():
+        if path == "references/core.md":
+            label = "核"
+        elif path in guides or path.startswith("references/combinations/"):
+            label = "必要に応じて"
+        else:
+            label = "工程"
+        suffix = f"（{'、'.join(ids)}）" if len(ids) < len(units) else ""
+        print(label, path + suffix)
 
 
 NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisions", "references",
@@ -668,9 +678,28 @@ def slim_state(result):
 
 
 def human(result, target_id=None):
+    def needs_shortening(value):
+        return result["command"] == "status" and bool(value) and len(value) > 12
+
+    def version_text(value):
+        if needs_shortening(value):
+            return value[:12] + "…"
+        return value
+
+    def shows_details(unit):
+        return unit.get("phase") and (target_id is None or unit.get("id") == target_id)
+
     if "help" in result:
         print(result["help"], end="")
         return
+    units = result.get("changes") or [result]
+    version_shortened = needs_shortening(result.get("project_revision")) or any(
+        needs_shortening(unit.get("revision"))
+        or needs_shortening(unit.get("implementation_version"))
+        or needs_shortening(unit.get("test_plan_version"))
+        or any(needs_shortening(value) for value in unit.get("test_inputs", {}).values())
+        for unit in units if shows_details(unit)
+    )
     if result["command"] == "validate":
         print("検証合格" if result["ok"] else "検証不合格",
               f"エラー{result['error_count']}件", f"警告{result['warning_count']}件")
@@ -703,13 +732,15 @@ def human(result, target_id=None):
         for issue in result[key]:
             print(f"{label}　{issue['target']}　{issue['message']}")
     if result.get("project_revision") and result["command"] != "build":
-        print("正本全体の仕様リビジョン", result["project_revision"])
-    units = result.get("changes") or [result]
+        print("正本全体の仕様リビジョン", version_text(result["project_revision"]))
+    if version_shortened:
+        print("版の全文は status --json で確認できます。")
     if result["command"] in ("status", "next") and "generated_state" in result:
         print("生成物", result["generated_state"], result["generated_outputs"])
         if result["generated_state"] == "stale" and any(unit.get("converge", {}).get("ready") for unit in units):
             print("完了可能な変更単位は、現在の正本・実装・検証記録を直接照合しているため、生成物が古くても完了できます。")
     record = result.get("record", {})
+    guided_units = []
     remaining = VALIDATE_REASON_LIMIT
     if result["command"] == "validate":
         count = sum(len(unit["stop_reasons"]) for unit in units if unit.get("phase"))
@@ -724,7 +755,7 @@ def human(result, target_id=None):
         if phase == "作成" and REREVIEW_ACTION in unit.get("next_actions", []):
             phase += "（再レビュー待ち）"
         print(f"工程　{unit.get('id', '')}　{phase}")
-        if target_id is not None and unit.get("id") != target_id:
+        if not shows_details(unit):
             continue
         if result["command"] in ("validate", "build"):
             reasons = unit["stop_reasons"]
@@ -738,8 +769,9 @@ def human(result, target_id=None):
             label = "軽量" if route["mode"] == "light" else "通常"
             detail = f"（選んだ人: {route['actor']}、理由: {route['reason']}）" if "actor" in route else ""
             print(f"工程の重さ　{label}ルート{detail}")
+        guided_units.append(unit)
         if result["command"] == "next":
-            print_guidance(unit, result.get("packs", []))
+            print_guidance(unit)
             continue
         if withdrawal := unit.get("withdrawal"):
             print("取り下げ", withdrawal["request_id"], "判断者", withdrawal["actor"],
@@ -747,10 +779,11 @@ def human(result, target_id=None):
         if result["command"] == "import":
             for summary in unit["intake"]:
                 show_intake(summary)
-        for key, label in (("revision", "仕様リビジョン"), ("implementation_version", "実装の版"),
-                           ("return_to", "戻り先")):
+        for key, label in (("revision", "仕様リビジョン"), ("implementation_version", "実装の版")):
             if unit.get(key):
-                print(label, unit[key])
+                print(label, version_text(unit[key]))
+        if unit.get("return_to"):
+            print("戻り先", unit["return_to"])
         candidates = unit.get("impact_candidates", [])
         if candidates and unit["phase"] == "完了":
             # 完了単位は件数に畳む。照合用の候補・根拠・判断は JSON にそのまま残す。
@@ -802,23 +835,24 @@ def human(result, target_id=None):
             if prep["mode"] != "current" and prep["previous_findings"]:
                 print(f"前回指摘{len(prep['previous_findings'])}件の解消確認を行う")
         if unit.get("test_plan_version"):
-            print("テストの対応付けの版", unit["test_plan_version"])
+            print("テストの対応付けの版", version_text(unit["test_plan_version"]))
         if unit.get("presentation") and unit["presentation"]["request_id"] != record.get("request_id"):
             print("依頼ID（AIが承認・取り下げに使用）", unit["presentation"]["request_id"])
             for ref in [unit["presentation"]["digest"], *unit["presentation"]["detail"]]:
                 print("提示", ref["path"])
         for target, version in unit.get("test_inputs", {}).items():
-            print("テスト候補", target, "入力版", version)
+            print("テスト候補", target, "入力版", version_text(version))
         targets = unit.get("semantic_targets", [])
         if targets:
             print(f"意味的チェックの受入条件 {len(targets)}件")
             if unit["phase"] == "検証" and "completion_template" not in unit:
                 for target in targets:
                     print("　", target, sep="")
-        print_guidance(unit, result.get("packs", []))
+        print_guidance(unit)
         if "completion_template" in unit:
             print("完了記録の雛形（確認用）")
             print(yaml.safe_dump([unit["completion_template"]], allow_unicode=True, sort_keys=False), end="")
+    print_references(guided_units, result.get("packs", []))
     if result["command"] == "build":
         return
     if result["command"] == "request" and "files" in result:

@@ -913,6 +913,13 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
     guides.extend(path.as_posix() for path, _ in supplemental_guides(project.definitions, project.enabled))
     for unit in units:
         unit["references"].extend(guides)
+    # 完了・取り下げ単位の案内は、全体が完了・取り下げで閉じたときにだけ出す。
+    # 他の単位が残る間は案内と参照文書を外し、報告済みかどうかを記録せずに繰り返しを防ぐ。
+    if any(unit["phase"] not in ("完了", "取り下げ") for unit in units):
+        for unit in units:
+            if unit["phase"] in ("完了", "取り下げ"):
+                unit["next_actions"] = []
+                unit["references"] = []
     output_state = "current" if building and not project.errors else generated_state(project, units)
     outputs = {
         "generated_state": output_state,
@@ -933,13 +940,6 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
                   and output_state != "current" and not any("上限" in reason and "人の判断" in reason
                                                           for reason in unit["stop_reasons"])):
                 actions.insert(0, outputs["generated_outputs"])
-    # 完了・取り下げ単位の案内は、全体が完了・取り下げで閉じたときにだけ出す。
-    # 他の単位が残る間は案内と参照文書を外し、報告済みかどうかを記録せずに繰り返しを防ぐ。
-    if any(unit["phase"] not in ("完了", "取り下げ") for unit in units):
-        for unit in units:
-            if unit["phase"] in ("完了", "取り下げ"):
-                unit["next_actions"] = []
-                unit["references"] = []
     if project.errors:
         for unit in units:
             for key in ("can_request", "can_approve", "can_implement", "completion_template"):

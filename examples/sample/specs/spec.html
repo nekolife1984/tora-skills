@@ -262,7 +262,7 @@ addEventListener("beforeprint", () => { printOpened = [...document.querySelector
 addEventListener("afterprint", () => { printOpened.forEach(d => d.open = false); printOpened = []; });
 const items = DATA.items;
 const outsideChangeGuide = "変更対象外は、現在の変更提案で追加・更新・削除の対象になっていない項目です。";
-const coverageGuide = {"承認済みあり": "承認後の変更や未決事項のない、承認済みまたは完了した変更のテストがあります。", "接続あり・承認未確認": "変更対象外のテストがあり、承認は確認できていません。", "未承認のみ": "承認済みとして扱えるテストがありません。", "削除済みのみ": "つながっていたテストはすべて削除済みです。", "TEST未接続": "この項目につながるテストがありません。"};
+const coverageGuide = {"承認済みあり": "承認後の変更や未決事項のない、承認済みまたは完了した変更のテストがあります。", "接続あり・承認未確認": "変更対象外のテストや、取り下げた変更の対象だったテストがあり、承認は確認できていません。", "未承認のみ": "承認済みとして扱えるテストがありません。", "削除済みのみ": "つながっていたテストはすべて削除済みです。", "TEST未接続": "この項目につながるテストがありません。"};
 const hasOutsideChange = item => (item.state_labels || [item.status]).includes("変更対象外");
 const domainTitles = new Map();
 for (const d of Array.isArray(DATA.project.domains) ? DATA.project.domains : []) {
@@ -2895,7 +2895,7 @@ function route() {
 }
 
 document.getElementById("subtitle").textContent = `${items.length}項目`;
-const STATE_ORDER = ["承認待ち","提示待ち","提示中","承認前","承認済み","完了","変更対象外","承認後に変更","未決事項あり"];
+const STATE_ORDER = ["承認待ち","提示待ち","提示中","承認前","承認済み","完了","取り下げた変更の対象","変更対象外","承認後に変更","未決事項あり"];
 const statuses = STATE_ORDER.filter(s => items.some(i =>
   (i.state_labels || [i.status]).includes(s)));
 document.getElementById("status").innerHTML += statuses.map(s => `<option value="${esc(s)}">${esc(statusJa(s))}</option>`).join("");

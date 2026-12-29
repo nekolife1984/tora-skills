@@ -34,7 +34,7 @@
 候補や入力の変更時は網羅性と除外理由を確認し直す。
 仕様リビジョン、実装の版、TEST ID、個別の入力版がすべて一致する記録のうち、履歴で最後の結果を使う。
 入力を元に戻した場合も、一致する結果を再利用できる。
-テスト実行時に `status` の `test_inputs` で対象TESTの入力版を確認する。
+テスト実行時に `status --json` の `test_inputs` で対象TESTの入力版を確認する。
 結果を `record-test` で記録するときは、実行時の仕様と実装の版を `--revision` と `--implementation` に、個別の入力版を `--input` に指定する。
 CLIは指定された入力版を現在の対象TESTの入力版と照合し、一致した値を `test` の `input` に記録する。
 現在の版に一致する結果がない場合は再実行する。
@@ -148,7 +148,7 @@ AIは受入確認の資料を準備し、受入条件ごとに仕様、実装箇
 [必須と推奨の線引き](review.md#必須と推奨の線引き) に従い、仕様レビューと同じ利用者範囲で指摘を分類し、必須指摘と判断根拠を残す。
 変更単位に `preserved_behaviors`（変えない振る舞い）がある場合は、実装の副作用でその振る舞いが壊れていないかも確認する。
 次は指摘がない場合の例である。
-`status` の該当する変更単位から `revision` と `implementation_version` をそれぞれ `revision` と `implementation` に転記し、`records` に追記する。
+`status --json` の該当する変更単位から `revision` と `implementation_version` をそれぞれ `revision` と `implementation` に転記し、`records` に追記する。
 
 ```yaml
 - type: implementation_review

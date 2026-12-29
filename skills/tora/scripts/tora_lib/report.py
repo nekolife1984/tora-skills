@@ -46,13 +46,14 @@ def history(project, units):
         else:
             state = "承認前"
         targets = change["targets"]
-        keys = set() if withdrawn else {key for group in targets.values() for key in group}
+        keys = {key for group in targets.values() for key in group}
         previous = load_snapshot(project, approval["revision"]) if approval and not withdrawn else {"content": {}}
         changed = {key for key in previous["content"] if not matches(project, previous, key)}
         if approval and not completed and not withdrawn:
             changed.update(project.scope(change) - previous["content"].keys())
         questions = project.change_questions.get(unit["id"], [])
-        reports.append(dict(unit=unit, change=change, records=records, targets=keys, state=state,
+        reports.append(dict(unit=unit, change=change, records=records, state=state,
+                            targets=set() if withdrawn else keys, withdrawn_targets=keys if withdrawn else set(),
                             previous=previous, changed=changed, questions=questions, shown=shown,
                             approval=approval))
     # 後続の承認済み・完了の版と一致する内容は、その承認で確定している。
@@ -74,7 +75,9 @@ def history(project, units):
 
 def item_states(project, reports):
     owners = defaultdict(list)
+    withdrawn = set()
     for report in reports:
+        withdrawn.update(report["withdrawn_targets"])
         for key in report["targets"]:
             owners[key].append(report)
     result = {}
@@ -84,6 +87,8 @@ def item_states(project, reports):
             states = [value for r in active for value in (r["unit"]["phase"], r["state"])]
         elif owners[key]:
             states = ["完了"] if any(not r["changed"] for r in owners[key]) else ["承認後に変更"]
+        elif key in withdrawn:
+            states = ["取り下げた変更の対象"]
         else:
             states = ["変更対象外"]
         if any(key in r["changed"] for r in reports):
@@ -133,7 +138,7 @@ def deleted_tests(project, reports):
 def coverage(project, scope, states, reports):
     """3.00では承認が変更単位に付くため、TESTの属する変更の状態で到達を分ける。
 
-    承認済み・完了の変更対象は「承認済みあり」、変更対象外の既存TESTは「接続あり・承認未確認」。
+    承認済み・完了の変更対象は「承認済みあり」、変更対象外や取り下げた変更の対象は「接続あり・承認未確認」。
     未承認の変更対象だけなら「未承認のみ」、承認済み・完了の削除で消えた
     TESTだけなら「削除済みのみ」、到達するTESTが無ければ「TEST未接続」。
     承認後に変わったTESTと未決事項のあるTESTは承認済みとして数えない。
@@ -155,7 +160,7 @@ def coverage(project, scope, states, reports):
         elif any({"承認済み", "完了"} & set(states[test])
                  and not {"承認後に変更", "未決事項あり"} & set(states[test]) for test in tests):
             label = "承認済みあり"
-        elif any("変更対象外" in states[test] for test in tests):
+        elif any({"変更対象外", "取り下げた変更の対象"} & set(states[test]) for test in tests):
             label = "接続あり・承認未確認"
         elif tests or any(state not in ("承認済み", "完了")
                           for test in gone for state in owners[test]):

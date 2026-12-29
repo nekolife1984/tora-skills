@@ -1633,7 +1633,7 @@ class RenderTest(ProjectTest):
         self.assertGreater(count, 0)
         self.assertNotIn("| 承認済みあり |", matrix)
         for text in (matrix, pages["_matrix"]["main"]):
-            self.assertIn("変更対象外のテストがあり、承認は確認できていません。", text)
+            self.assertIn("変更対象外のテストや、取り下げた変更の対象だったテストがあり、承認は確認できていません。", text)
         self.assertIn(f'data-label="到達区分">{label}', pages["_matrix"]["main"])
         self.assertNotIn('data-label="到達区分">承認済みあり', pages["_matrix"]["main"])
         for digest in ((project / "digest.md").read_text(), pages["_digest"]["main"]):
@@ -1721,8 +1721,16 @@ class RenderTest(ProjectTest):
                      "--actor", "依頼者", "--reason", "要件を見直す")
         self.run_cli("build")
         pages = self.run_routes((self.specs / "spec.html").read_text(),
-                                ["_digest", "_changes", "_changes/count", "_matrix"])
+                                ["_digest", "_changes", "_changes/count", "_matrix",
+                                 "REQ-COUNT-001", "_registry/glossary", ""])
         project = self.specs / "markdown/_project"
+        state = "取り下げた変更の対象"
+        for text in ((self.specs / "markdown/items/REQ-COUNT-001.md").read_text(),
+                     (project / "registry-glossary.md").read_text(),
+                     pages["REQ-COUNT-001"]["main"], pages["_registry/glossary"]["main"]):
+            self.assertIn(state, text)
+            self.assertNotIn("変更対象外", text)
+        self.assertIn(f'<option value="{state}">{state}</option>', pages[""]["statusOptions"])
         for changes in ((project / "changes.md").read_text(), pages["_changes"]["main"]):
             self.assertIn("取り下げ", changes)
         markdown_detail = (self.specs / "markdown/changes/change-count.md").read_text()
@@ -1751,6 +1759,45 @@ class RenderTest(ProjectTest):
             self.assertIn("承認待ち 0件", digest)
             self.assertIn("承認済みあり 0件", digest)
             self.assertIn("接続あり・承認未確認", digest)
+
+        matrix = (project / "matrix.md").read_text().split("## 直接の参照", 1)[0]
+        rows = [line.split(" | ") for line in matrix.splitlines() if line.startswith("| ")]
+        matches = [row for row in rows if f"](../items/{REQ}.md)" in row[0]]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0][1], "接続あり・承認未確認")
+        self.assertIn(f"](../items/{TEST}.md)", matches[0][2])
+
+        matrix_html = pages["_matrix"]["main"].split("<h3>直接の参照</h3>", 1)[0]
+        rows_html = re.findall(r"<tr>(.*?)</tr>", matrix_html, re.DOTALL)
+        matches_html = [row for row in rows_html if f'<td data-label="項目"><a href="#{REQ}">' in row]
+        self.assertEqual(len(matches_html), 1)
+        self.assertIn('<td data-label="到達区分">接続あり・承認未確認</td>', matches_html[0])
+        self.assertIn(f'<td data-label="TEST"><a href="#{TEST}">', matches_html[0])
+
+    def test_withdrawn_update_keeps_completed_item_state(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append(*({**semantic, "target": target} for target in self.run_cli("status")["semantic_targets"]))
+        self.complete()
+        base = self.run_cli("build")["project_revision"]
+        change = self.read(self.change)
+        path = self.change.with_name("update.yaml")
+        self.write(path, {**change, "id": "update", "kind": "change", "base_revision": base,
+                          "targets": {"add": [], "update": [TEST], "delete": []},
+                          "records": change["records"][:1]})
+        test = self.req.with_name(f"{TEST}.yaml")
+        original = self.read(test)
+        self.write(test, {**original, "title": "変更するテスト"})
+        unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == "update")
+        self.write(path, {**self.read(path), "records": change["records"][:1] + [self.review(unit["revision"])]})
+        shown = self.run_cli("request", "update")["record"]
+        self.run_cli("withdraw", "update", "--request-id", shown["request_id"],
+                     "--actor", "依頼者", "--reason", "変更を見送る")
+        self.write(test, original)
+        self.run_cli("build")
+        item = (self.specs / f"markdown/items/{TEST}.md").read_text()
+        self.assertIn("状態 | 完了 |", item)
+        self.assertNotIn("取り下げた変更の対象", item)
 
     def test_withdrawn_acceptance_uses_latest_presented_proposal(self):
         self.sample()

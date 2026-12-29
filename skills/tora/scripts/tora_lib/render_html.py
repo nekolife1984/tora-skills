@@ -2910,7 +2910,7 @@ function route() {
 }
 
 document.getElementById("subtitle").textContent = `${items.length}項目`;
-const STATE_ORDER = ["承認待ち","提示待ち","提示中","承認前","承認済み","完了","変更対象外","承認後に変更","未決事項あり"];
+const STATE_ORDER = ["承認待ち","提示待ち","提示中","承認前","承認済み","完了","取り下げた変更の対象","変更対象外","承認後に変更","未決事項あり"];
 const statuses = STATE_ORDER.filter(s => items.some(i =>
   (i.state_labels || [i.status]).includes(s)));
 document.getElementById("status").innerHTML += statuses.map(s => `<option value="${esc(s)}">${esc(statusJa(s))}</option>`).join("");
