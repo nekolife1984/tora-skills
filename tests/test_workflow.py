@@ -1133,11 +1133,11 @@ class WorkflowTest(ProjectTest):
         self.assertIn("specs/tora.yaml の purpose", result["next_actions"][0])
         self.assertIn("パックを提案し、合意してから有効化", result["next_actions"][0])
         self.assertEqual(result["versions"]["format_version"], 4)
-        self.assertEqual(result["versions"]["cli_version"], "3.3.0")
+        self.assertEqual(result["versions"]["cli_version"], "3.4.0")
         for sample in ("sample", "sample-packs", "sample-intake"):
             config = yaml.safe_load(
                 (ROOT / "examples" / sample / "specs/tora.yaml").read_text())
-            self.assertEqual(config["cli_version"], "3.3.0", sample)
+            self.assertEqual(config["cli_version"], "3.4.0", sample)
         self.assertIn("examples/*/specs/.tora/",
                       (ROOT / ".gitignore").read_text().splitlines())
         config = self.specs / "tora.yaml"
@@ -1155,7 +1155,7 @@ class WorkflowTest(ProjectTest):
         self.write(config, {**original, "cli_version": "3.0.0"})
         self.run_cli("status")
         self.run_cli("init")
-        self.assertEqual(self.read(config)["cli_version"], "3.3.0")
+        self.assertEqual(self.read(config)["cli_version"], "3.4.0")
         self.write(config, original)
         other = self.root / "updated"
         shutil.copytree(SKILL, other)
