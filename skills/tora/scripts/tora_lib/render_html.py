@@ -6,7 +6,7 @@
 digest 等を受け取ってHTML文字列を返す。カード/リスト切替、検索、
 状態絞り込み、図の拡大、スマホでの表の縦並び・横スクロールヒント、
 ダークモード、印刷対応は現行版のものを保つ。確認ダイジェスト・
-変更提案・テスト到達の判定は3.00の意味で変換層が組み立てる。
+変更提案・テストのつながりの判定は3.00の意味で変換層が組み立てる。
 """
 import html as html_module
 import json
@@ -2134,7 +2134,7 @@ function homePage() {
   const p = DATA.project.project || {};
   let h = `<div class="card"><h2 class="title">${esc(p.title || "")}</h2>`;
   if (DATA.digest.confirmation_summary)
-    h += `<p class="body"><a href="#_digest">${esc(DATA.digest.confirmation_summary)}</a></p>`;
+    h += `<p class="body"><a href="#_digest">${confirmationSummary()}</a></p>`;
   h += `<section>${imageHtml("overview.svg")}</section>`;
   for (const k of ["description","background","purpose","scope","out_of_scope"]) {
     if (p[k]) h += `<section><h3>${esc({description:"説明",background:"背景",purpose:"目的",scope:"対象範囲",out_of_scope:"対象外"}[k])}</h3><p class="body">${esc(p[k])}</p></section>`;
@@ -2198,8 +2198,8 @@ function commonMenu() {
     `<h3>プロジェクト共通</h3>` +
     `<a href="#_project" data-id="_project">プロジェクト概要</a>` +
     `<a href="#_digest" data-id="_digest">確認ダイジェスト（` +
-    (DATA.digest.delta ? "" : `承認待ち${d.waiting.length}・`) + `未決${d.questions.length}` +
-    (d.confirmations.length ? `・確認待ち${d.confirmations.length}（レビュー以前）` : "") +
+    (DATA.digest.delta ? "" : `承認待ちの変更${d.waiting.length}件・`) + `決まっていないこと${d.questions.length}件` +
+    (d.confirmations.length ? `・確認待ちの論点${d.confirmations.length}件（レビュー以前）` : "") +
     (d.changed.length ? `・承認後変更${d.changed.length}` : "") + "）</a>" +
     (changes.length
       ? `<a href="#_changes" data-id="_changes">変更提案（${changes.length}件）</a>` : "") +
@@ -2212,8 +2212,8 @@ function commonMenu() {
     (items.some(i => prefix(i.id) === "JOB")
       ? `<a href="#_jobs" data-id="_jobs">ジョブ依存図</a>` : "") +
     (d.questions.length || d.confirmations.length
-      ? `<a href="#_open-questions" data-id="_open-questions">未決事項（${d.questions.length}件）`
-        + (d.confirmations.length ? `　確認待ち（${d.confirmations.length}件・レビュー以前）` : "") + "</a>" : "") +
+      ? `<a href="#_open-questions" data-id="_open-questions">決まっていないこと（${d.questions.length}件）`
+        + (d.confirmations.length ? `　確認待ちの論点（${d.confirmations.length}件・レビュー以前）` : "") + "</a>" : "") +
     regs.map(n => `<a href="#_registry/${n}" data-id="_registry/${n}">${esc(REGISTRY_LABEL[n])}</a>`).join("");
 }
 
@@ -2275,24 +2275,28 @@ function topicSection(title, rows) {
     + `</section>`;
 }
 
+function confirmationSummary() {
+  return esc(DATA.digest.confirmation_summary.replace(/^確認待ち　/, "確認待ちの論点　"));
+}
+
 function openQuestionsPage() {
   const {questions, confirmations} = digestData();
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
-    + `<h2 class="title">未決事項　${questions.length}件</h2>`;
+    + `<h2 class="title">決まっていないこと（${questions.length}件）</h2>`;
   if (questions.length) h += topicSection("一覧", questions);
   if (confirmations.length) {
-    const title = DATA.digest.confirmation_summary || `確認待ち　${confirmations.length}件`;
-    h += topicSection(esc(title), confirmations);
+    const title = DATA.digest.confirmation_summary ? confirmationSummary() : `確認待ちの論点（${confirmations.length}件）`;
+    h += topicSection(title, confirmations);
   }
   return h + "</div>";
 }
 
-// テスト到達は変換層が3.00の意味（承認が変更単位に付く）で分けた
+// テストのつながりは変換層が3.00の意味（承認が変更単位に付く）で分けた
 // DATA.coverage を使う。
 function matrixPage() {
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
     + `<h2 class="title">トレーサビリティ対応表</h2>`;
-  h += `<section><h3>テスト到達</h3>`
+  h += `<section><h3>テストのつながり</h3>`
     + coverageLegend([...new Set((DATA.coverage || []).map(c => c.state))])
     + tableHtml("table-compare",
       "<th>項目</th><th>到達区分</th><th>TEST</th><th>削除されたTEST</th>",
@@ -2342,32 +2346,50 @@ function stat(label, count, description, emphasis = false) {
 
 function nextAction(message) {
   return `<aside class="next-action">${icon("M4 12h16M13 5l7 7-7 7", 22)}`
-    + `<div><strong>次の行動</strong><p>${message}</p></div></aside>`;
+    + `<div><strong>次にすること</strong><p>${message}</p></div></aside>`;
 }
 
 function digestPage() {
   const d = DATA.digest || {};
   const {waiting, questions, confirmations, changed} = digestData();
-  const summary = `承認待ち ${waiting.length}件　未決事項 ${questions.length}件　`
+  const summary = `承認待ちの変更 ${waiting.length}件　決まっていないこと ${questions.length}件　`
     + `承認後に変わった項目 ${changed.length}件`;
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
     + `<h2 class="title">確認ダイジェスト</h2><section><h3>確認の要点</h3>`;
   if (!d.delta) {
-    const confirmationSummary = d.confirmation_summary ? `<br>${esc(d.confirmation_summary)}`
-      : confirmations.length ? `　確認待ち ${confirmations.length}件（レビュー以前）` : "";
+    const confirmationLead = d.confirmation_summary ? `<br>${confirmationSummary()}`
+      : confirmations.length ? `　確認待ちの論点 ${confirmations.length}件（レビュー以前）` : "";
     h += `<div class="stats">`
       + stat("承認待ちの変更", waiting.length, "承認の判断が必要なもの", waiting.length > 0)
       + stat("決まっていないこと", questions.length, "回答・判断が必要なもの")
       + (confirmations.length ? stat("確認待ちの論点", confirmations.length, "レビュー以前に確認・回答が必要なもの") : "")
       + stat("承認後に変わった項目", changed.length, "再確認が必要なもの")
-      + `</div><p class="summary-lead">${summary}${confirmationSummary}</p>`;
+      + `</div><p class="summary-lead">${summary}${confirmationLead}</p>`;
   }
-  const action = d.delta ? "承認対象と影響範囲、差分、未決事項を順に確認してください。"
-    : waiting.length ? esc(waiting[0].guide || "承認待ちの変更の差分と詳細を確認してください。")
-    : questions.length || confirmations.length ? '<a href="#_open-questions">未決事項・確認待ちの一覧</a>で、回答や判断が必要な論点を確認してください。'
-    : changed.length ? "承認後に変わった項目の現在の状態を確認してください。"
-    : '承認待ち、未決事項、承認後に変わった項目はありません。<a href="#">項目一覧</a>から仕様を確認してください。';
-  h += nextAction(action) + "</section>";
+  const actions = [];
+  if (d.delta) {
+    actions.push("承認対象と影響範囲、差分、決まっていないこと、確認待ちの論点を順に確認してください。");
+  } else {
+    if (waiting.length)
+      actions.push("承認待ちの変更の差分と詳細を確認し、承認するか判断してください。");
+    actions.push(...(d.presentation_hints || []).map(esc));
+    const topics = [];
+    if (questions.length) topics.push("決まっていないこと");
+    if (confirmations.length) topics.push("確認待ちの論点");
+    if (topics.length)
+      actions.push(`<a href="#_open-questions">${topics.join("と")}の一覧</a>で、回答や判断が必要な論点を確認してください。`);
+    const targets = items.filter(item => item.pending_confirmations?.length).map(itemLink);
+    if (targets.length) {
+      const counts = d.confirmation_summary?.split("　項目の確認待ち　")[1]?.replace(/（登録数）$/, "");
+      const label = counts ? `項目の確認待ち（${esc(counts)}）` : "項目の確認待ち";
+      actions.push(`${label}は、${targets.join("、")}の「確認待ち」欄で確認してください。`);
+    }
+    if (changed.length)
+      actions.push("承認後に変わった項目の現在の状態を確認してください。");
+  }
+  h += nextAction(actions.join("") || '現在、確認や回答が必要な事項はありません。<a href="#">項目一覧</a>から仕様を確認してください。') + "</section>";
+  const questionTitle = `決まっていないこと（${questions.length}件）`;
+  const confirmationTitle = `確認待ちの論点（${confirmations.length}件）`;
   if (d.delta) {
     h += `<p class="body">変更ID　${esc(d.change_id)}　基準リビジョン　${esc(d.base_label)}</p>`;
     h += bugfixSections(d);
@@ -2405,8 +2427,8 @@ function digestPage() {
     else if (changeRows || !settingChanges.length)
       h += tableHtml("table-compare", "<th>操作</th><th>対象</th><th>変更した欄</th>", changeRows);
     h += `</section>`;
-    h += topicSection("未決事項", questions);
-    if (confirmations.length) h += topicSection("確認待ち", confirmations);
+    h += topicSection(questionTitle, questions);
+    if (confirmations.length) h += topicSection(confirmationTitle, confirmations);
     h += `<section><h3>承認するとどうなるか</h3>`
       + (d.approval_guide || []).map(g => `<p class="body">${esc(g)}</p>`).join("")
       + `</section>`;
@@ -2418,7 +2440,7 @@ function digestPage() {
       + `<td data-label="提案">${esc(w.proposal)}</td>`
       + `<td data-label="工程">${esc(w.phase)}</td>`
       + `<td data-label="次の行動">${esc(w.guide)}</td></tr>`).join(""));
-  h += `<section><h3>承認待ち</h3>`
+  h += `<section><h3>承認待ちの変更（${waiting.length}件）</h3>`
     + (d.waiting_hint ? `<p class="body">${esc(d.waiting_hint)}</p>` : waitingTable)
     + `</section>`;
   const preservedRows = waiting.flatMap(w => (w.preserved_behaviors || []).map(b =>
@@ -2436,8 +2458,8 @@ function digestPage() {
     h += `<section><h3>工程の重さ</h3>`
       + tableHtml("table-stack", "<th>変更ID</th><th>ルート</th><th>理由</th>",
                   routeRows.join("")) + `</section>`;
-  h += topicSection("未決事項", questions);
-  if (confirmations.length) h += topicSection("確認待ち", confirmations);
+  h += topicSection(questionTitle, questions);
+  if (confirmations.length) h += topicSection(confirmationTitle, confirmations);
   h += `<section><h3>承認後に変わった項目</h3>` + tableHtml("table-compare",
     "<th>対象</th><th>承認時の変更ID</th><th>現在の状態</th>",
     changed.map(c => `<tr><td data-label="対象">${nodeCell(c.key, c.label)}</td>`
@@ -2470,7 +2492,7 @@ function digestPage() {
     + (d.approval_guide || []).map(g => `<p class="body">${esc(g)}</p>`).join("")
     + `</section>`;
   const counts = d.coverage_counts || {};
-  h += `<section><h3>テスト到達</h3><ul class="coverage-pills">`
+  h += `<section><h3>テストのつながり</h3><ul class="coverage-pills">`
     + Object.entries(counts).map(([label, count]) => `<li>${esc(label)} ${count}件</li>`).join("")
     + `</ul>` + coverageLegend(Object.keys(counts))
     + `<p class="body"><a href="#_matrix">トレーサビリティ対応表</a></p></section>`;
@@ -2583,7 +2605,7 @@ function projectPage() {
   h += `<div class="stats">`
     + stat("仕様項目", counts["項目"] ?? items.length, "要件・仕様・画面・テストなど")
     + stat("登録簿の登録件数", counts["登録"] ?? 0, "用語・設定値・通知などの一覧")
-    + stat("有効な機能パック", (p.packs || []).length, "核・画面・データ・設計・運用")
+    + stat("有効な機能パック", (p.packs || []).length, esc((p.packs || []).join("・") || "なし"))
     + stat("変更のまとまり", counts["変更単位"] ?? changes.length, "承認・実装を進める単位")
     + `</div>`
     + nextAction('まず<a href="#_digest">確認ダイジェスト</a>で、承認待ちの変更や確認が必要な論点を確認してください。');
@@ -3171,7 +3193,7 @@ def _fields(row, names):
 
 def _digest_payload(digest):
     result = _fields(digest, "delta change_id base_label proposal bugfix preserved_behaviors route "
-                     "setting_changes changes waiting_hint waiting questions confirmations changed targets "
+                     "setting_changes changes presentation_hints waiting_hint waiting questions confirmations changed targets "
                      "approval_guide coverage_counts confirmation_summary")
     if "decisions" in digest:
         result["decisions"] = {

@@ -708,6 +708,24 @@ class WorkflowTest(ProjectTest):
             self.assertIn(required, mandatory)
             self.assertIn(recommended, optional)
 
+    def test_review_recommendations_in_requester_report(self):
+        review = (SKILL / "references/review.md").read_text()
+        verification = (SKILL / "references/verification.md").read_text()
+        self.assertNotIn("レビューのコメント", review)
+        for text in (
+            "`records` の `review` や `implementation_review` に書かず、依頼者へのレビュー結果の報告文に「推奨」",
+            "利用者範囲の分類で判定する指摘は `assessment` に判断根拠とともに記録する",
+            "その利用者範囲で必須にならない指摘は推奨として扱い、報告文でも「推奨」として示す",
+            "依頼者に採用するか確認してから行う。採用・見送りの判断は報告文に残す",
+            "`previous_findings` は前回レビューの必須指摘だけであり、推奨指摘は含まない。"
+            "推奨指摘は再レビューで解消確認の対象にしない",
+        ):
+            self.assertIn(text, review)
+        record = review.split("## 仕様レビューの記録")[1].split("## レビューの継続判断")[0]
+        self.assertIn("必須指摘、利用者範囲による判定のための `assessment`、確認の証拠 `evidence` を書き、推奨指摘は書かない", record)
+        self.assertIn("ただし、利用者範囲による判定は、推奨となる場合も `assessment` に残す。", record.splitlines())
+        self.assertIn("推奨指摘は仕様レビューと同じく依頼者へのレビュー結果の報告文に「推奨」", verification)
+
     def test_user_confirmation_guidance(self):
         root = Path(__file__).resolve().parents[1] / "skills/tora"
         interview = (root / "references/interview.md").read_text()
@@ -1133,11 +1151,11 @@ class WorkflowTest(ProjectTest):
         self.assertIn("specs/tora.yaml の purpose", result["next_actions"][0])
         self.assertIn("パックを提案し、合意してから有効化", result["next_actions"][0])
         self.assertEqual(result["versions"]["format_version"], 4)
-        self.assertEqual(result["versions"]["cli_version"], "3.4.0")
+        self.assertEqual(result["versions"]["cli_version"], "3.5.0")
         for sample in ("sample", "sample-packs", "sample-intake"):
             config = yaml.safe_load(
                 (ROOT / "examples" / sample / "specs/tora.yaml").read_text())
-            self.assertEqual(config["cli_version"], "3.4.0", sample)
+            self.assertEqual(config["cli_version"], "3.5.0", sample)
         self.assertIn("examples/*/specs/.tora/",
                       (ROOT / ".gitignore").read_text().splitlines())
         config = self.specs / "tora.yaml"
@@ -1155,7 +1173,7 @@ class WorkflowTest(ProjectTest):
         self.write(config, {**original, "cli_version": "3.0.0"})
         self.run_cli("status")
         self.run_cli("init")
-        self.assertEqual(self.read(config)["cli_version"], "3.4.0")
+        self.assertEqual(self.read(config)["cli_version"], "3.5.0")
         self.write(config, original)
         other = self.root / "updated"
         shutil.copytree(SKILL, other)

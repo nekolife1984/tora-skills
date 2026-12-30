@@ -2373,6 +2373,7 @@ def _digest_sections(items_dir, proj_dir):
         ids = "、".join(_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir))
                        for w in waiting)
         actions.append(f"承認待ちの変更「{ids}」の差分と詳細を確認し、承認するか判断してください。")
+    actions.extend(_md_link_text(hint) for hint in digest.get("presentation_hints") or [])
     pending = []
     if questions:
         pending.append(f"決まっていないこと{len(questions)}件")
@@ -2848,13 +2849,16 @@ def _write_generated_index(items_dir):
     if project.get("scope"):
         out += [f"対象範囲: {project['scope']}", ""]
     digest_link = "[確認ダイジェスト](markdown/_project/digest.md)"
+    actions = []
     if digest.get("delta"):
-        action = f"{digest_link}で、この変更の承認対象と差分を確認してください。"
+        actions.append(f"{digest_link}で、この変更の承認対象と差分を確認してください。")
     elif waiting := digest.get("waiting"):
-        action = f"承認待ちの変更が{len(waiting)}件あります。{digest_link}で確認してください。"
-    else:
-        action = f"承認待ちの変更はありません。内容を確認する場合は、まず{digest_link}を見てください。"
-    out += _next_actions([action]) + [""]
+        actions.append(f"承認待ちの変更が{len(waiting)}件あります。{digest_link}で確認してください。")
+    actions.extend(_md_link_text(hint).replace("差分と詳細を確認", f"{digest_link}で差分と詳細を確認")
+                   for hint in digest.get("presentation_hints") or [])
+    if not actions:
+        actions.append(f"承認待ちの変更はありません。内容を確認する場合は、まず{digest_link}を見てください。")
+    out += _next_actions(actions) + [""]
     out += ["## この仕様書の規模", ""] + _md_table(["数えるもの", "件数"], [
         ["仕様項目（要件・仕様・画面・テストなど）", f"{len(items)}件"],
         ["登録簿の登録件数（用語・設定値・通知などの一覧）", f"{registrations}件"],
@@ -2888,7 +2892,7 @@ def _write_generated_index(items_dir):
     links = [f"- [{title}](markdown/_project/{stem}.md) — {description}"
              for stem, title, description in diagrams if (proj_dir / f"{stem}.md").exists()]
     out += _details(f"図と対応表（{len(links)}件）", links) + [""]
-    out += _details(f"登録簿（{registrations}件）", _index_registries() or ["ありません。"]) + [""]
+    out += _details(f"登録簿（登録件数の合計{registrations}件）", _index_registries() or ["ありません。"]) + [""]
     out += _index_items()
     if _proj.get("notice"):
         out += ["---", "", _proj["notice"]]

@@ -218,6 +218,15 @@ class RenderTest(ProjectTest):
         self.assertIn('class="coverage-pills"', digest)
         for content in (project, digest):
             self.assertIn('class="next-action"', content)
+            self.assertIn("<strong>次にすること</strong>", content)
+
+    def test_project_pack_stat_uses_enabled_names(self):
+        for packs, description in [(["核"], "核"), (["核", "画面"], "核・画面"), ([], "なし")]:
+            with self.subTest(packs=packs):
+                html = render_html.render_html({"project": {"packs": packs}})
+                project = self.run_routes(html, ["_project"])["_project"]["main"]
+                self.assertIn(f'<div class="stat-label">有効な機能パック</div><div class="stat-value">{len(packs)}'
+                              f'<span class="stat-unit">件</span></div><div class="stat-desc">{description}</div>', project)
 
     def test_html_dashboard_counts_registry_entries(self):
         self.load_sample()
@@ -230,7 +239,7 @@ class RenderTest(ProjectTest):
         project = self.run_routes(html, ["_project"])["_project"]["main"]
         index = (self.specs / "spec.md").read_text()
         self.assertIn("| 登録簿の登録件数（用語・設定値・通知などの一覧） | 10件 |", index)
-        self.assertIn("<summary>登録簿（10件）</summary>", index)
+        self.assertIn("<summary>登録簿（登録件数の合計10件）</summary>", index)
         self.assertIn("[用語集](markdown/_project/registry-glossary.md)（2件）", index)
         self.assertIn('<div class="stat-label">登録簿の登録件数</div><div class="stat-value">10'
                       '<span class="stat-unit">件</span></div>', project)
@@ -758,14 +767,20 @@ class RenderTest(ProjectTest):
         self.append({"type": "confirmation", "topic": "表示位置", "owner": "担当者", "evidence": "画面確認"})
         self.run_cli("build")
         pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_open-questions", "_digest"])
-        self.assertIn("未決事項（0件）　確認待ち（1件・レビュー以前）", pages[""]["menu"])
+        self.assertIn("決まっていないこと（0件）　確認待ちの論点（1件・レビュー以前）", pages[""]["menu"])
         listing = pages["_open-questions"]["main"]
-        self.assertIn("未決事項　0件", listing)
-        self.assertIn("表示位置", listing.split("確認待ち　1件")[1])
+        self.assertIn("決まっていないこと（0件）", listing)
+        self.assertIn("表示位置", listing.split("確認待ちの論点　1件")[1])
         digest = pages["_digest"]["main"]
-        self.assertIn("確認待ちの論点", digest)
+        self.assertIn("<h3>確認待ちの論点（1件）</h3>", digest)
+        action = digest.split("<strong>次にすること</strong>")[1].split("</aside>")[0]
+        self.assertIn("変更「count」の承認依頼はまだ提示されていません。", action)
+        self.assertIn("確認待ちの論点の一覧", action)
+        markdown = (self.specs / "markdown/_project/digest.md").read_text().split("## 確認の要点")[0]
+        self.assertIn("変更「count」の承認依頼はまだ提示されていません。", markdown)
+        self.assertIn("確認待ちの論点1件に回答してください。", markdown)
         lead = digest.split('<p class="summary-lead">', 1)[1].split("</p>", 1)[0]
-        self.assertEqual(lead.count("確認待ち　1件（レビュー以前の論点）"), 1)
+        self.assertEqual(lead.count("確認待ちの論点　1件（レビュー以前の論点）"), 1)
         self.assertNotIn("確認待ち 1件（レビュー以前）", lead)
 
     def assert_markdown_confirmation_summary(self, path, count, summary):
@@ -806,7 +821,7 @@ class RenderTest(ProjectTest):
                     for path in paths:
                         self.assert_markdown_confirmation_summary(path, early, summary)
                     for page in pages.values():
-                        self.assertIn(summary, page["main"])
+                        self.assertIn(summary.replace("確認待ち　", "確認待ちの論点　", 1), page["main"])
 
     def test_markdown_index_links_only_review_or_earlier_confirmations(self):
         self.sample()
@@ -843,6 +858,14 @@ class RenderTest(ProjectTest):
                 self.assertIn("| 確認待ちの論点（レビュー以前のもの） | 0件 |", summary)
                 self.assertIn(f"項目の確認待ち　{counts}（登録数）", summary)
 
+                page = self.run_routes((self.specs / "spec.html").read_text(), ["_digest"])["_digest"]["main"]
+                action = page.split("<strong>次にすること</strong>")[1].split("</aside>")[0]
+                self.assertNotIn("ありません", action)
+                self.assertIn(f"項目の確認待ち（{counts}）は、", action)
+                self.assertIn(f'<a href="#{REQ}">', action)
+                self.assertIn("</a>の「確認待ち」欄で確認してください。", action)
+                self.assertIn(f"項目の確認待ち　{counts}（登録数）", page)
+
     def test_confirmation_summary_without_changes(self):
         self.sample()
         self.change.unlink()
@@ -860,7 +883,7 @@ class RenderTest(ProjectTest):
             self.assert_markdown_confirmation_summary(path, 0, summary)
         pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_digest"])
         for page in pages.values():
-            self.assertIn(summary, page["main"])
+            self.assertIn(summary.replace("確認待ち　", "確認待ちの論点　", 1), page["main"])
 
     def test_confirmation_summary_only_later_items(self):
         self.sample()
@@ -871,7 +894,7 @@ class RenderTest(ProjectTest):
         self.assert_markdown_confirmation_summary("spec.md", 0, summary)
         pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_digest"])
         for page in pages.values():
-            self.assertIn(summary, page["main"])
+            self.assertIn(summary.replace("確認待ち　", "確認待ちの論点　", 1), page["main"])
 
     def test_confirmation_rows_match_markdown_and_html_counts_and_links(self):
         self.sample()
@@ -889,14 +912,14 @@ class RenderTest(ProjectTest):
         self.run_cli("build")
 
         pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_open-questions", "_digest"])
-        self.assertIn("確認待ち（2件・レビュー以前）", pages[""]["menu"])
+        self.assertIn("確認待ちの論点（2件・レビュー以前）", pages[""]["menu"])
         self.assertIn("確認待ちの論点（2件・レビュー以前）", (self.specs / "spec.md").read_text())
         for name in ("open-questions", "digest"):
             markdown = (self.specs / "markdown/_project" / f"{name}.md").read_text()
             html = pages[f"_{name}"]["main"]
             summary = "確認待ち　2件（レビュー以前の論点）　項目の確認待ち　レビュー以前3件・承認以降1件（登録数）"
             self.assert_markdown_confirmation_summary(f"markdown/_project/{name}.md", 2, summary)
-            self.assertIn(summary, html)
+            self.assertIn(summary.replace("確認待ち　", "確認待ちの論点　", 1), html)
             if name == "digest":
                 actions = markdown.split("## 確認の要点", 1)[0]
                 self.assertIn("確認待ちの論点2件に回答してください。", actions)
@@ -1054,14 +1077,16 @@ class RenderTest(ProjectTest):
         for title in ("テストのつながり", "直接の参照"):
             self.assertIn(f"## {title}\n\nありません。", markdown["matrix.md"])
         for name, titles in (
-            ("digest", ("承認待ち", "未決事項", "承認後に変わった項目",
+            ("digest", ("承認待ちの変更（0件）", "決まっていないこと（0件）", "承認後に変わった項目",
                         "決まったこと", "おまかせで決めたこと", "承認対象と影響範囲")),
-            ("matrix", ("テスト到達", "直接の参照")),
+            ("matrix", ("テストのつながり", "直接の参照")),
         ):
             for title in titles:
                 section = pages["_" + name]["main"].split(f"<h3>{title}</h3>")[1]
                 self.assertIn('<p class="body">ありません。</p>', section.split("</section>")[0])
-        self.assertIn("未決事項 0件", pages["_digest"]["main"])
+        self.assertIn("決まっていないこと 0件", pages["_digest"]["main"])
+        self.assertIn("現在、確認や回答が必要な事項はありません。", pages["_digest"]["main"])
+        self.assertIn("<h3>テストのつながり</h3>", pages["_digest"]["main"])
         self.assertIn("変更提案は0件", markdown["changes.md"])
         for name, page in markdown.items():
             self.assertIn("[仕様目次](../../spec.md) ＞ ", page)
@@ -1095,7 +1120,28 @@ class RenderTest(ProjectTest):
             self.assertIn(f"| 承認待ちの変更（承認の判断が必要なもの） | {count}件 |", content)
             self.assertIn(f"## 承認待ちの変更（{count}件）", content)
         else:
-            self.assertIn(f"承認待ち {count}件", content)
+            self.assertIn(f"承認待ちの変更 {count}件", content)
+
+    def next_actions(self, digest, index, page):
+        return (
+            digest.split("> **次にすること**")[1].split("\n\n")[0],
+            index.split("> **次にすること**")[1].split("\n\n")[0],
+            page.split("<strong>次にすること</strong>")[1].split("</aside>")[0],
+        )
+
+    def test_digest_html_actions_include_all_active_categories(self):
+        digest = {
+            "waiting": [{"id": "count", "stem": "count"}],
+            "questions": [{"id": "count", "text": "質問"}],
+            "confirmations": [{"id": "count", "text": "確認"}],
+            "changed": [{"key": REQ, "label": "文字数", "changes": [], "state": "承認後に変更"}],
+        }
+        html = render_html.render_html({"digest": digest})
+        page = self.run_routes(html, ["_digest"])["_digest"]["main"]
+        action = page.split("<strong>次にすること</strong>")[1].split("</aside>")[0]
+        for label in ("承認待ちの変更", "決まっていないこと", "確認待ちの論点", "承認後に変わった項目"):
+            self.assertIn(label, action)
+        self.assertNotIn("ありません", action)
 
     def test_request_refreshes_project_digest_and_reuse_checks_current_files(self):
         unit = self.sample()
@@ -1108,6 +1154,11 @@ class RenderTest(ProjectTest):
         for content in (digest.read_text(), page):
             self.assert_waiting_count(content, 0)
             self.assertIn(hint, content)
+            self.assertIn("変更「count」の承認依頼はまだ提示されていません。提示されたら差分と詳細を確認し、承認するか判断してください。", content)
+            self.assertNotIn("現在、確認や回答が必要な事項はありません。", content)
+        index = (self.specs / "spec.md").read_text()
+        self.assertIn("変更「count」の承認依頼はまだ提示されていません。提示されたら[確認ダイジェスト](markdown/_project/digest.md)", index)
+        self.assertNotIn("承認待ちの変更はありません。", index)
         request = self.run_cli("request", "count")
         self.assertTrue(request["can_approve"])
         index = (self.specs / "spec.md").read_text()
@@ -1255,30 +1306,55 @@ class RenderTest(ProjectTest):
         self.sample()
         change = self.read(self.change)
         policy = self.read(self.req.with_name("POL-COUNT-001.yaml"))
-        self.write(self.req.with_name("POL-OTHER-001.yaml"), {
-            **policy, "id": "POL-OTHER-001", "title": "表示の扱い",
-        })
-        self.write(self.change.with_name("display.yaml"), {
-            **change, "id": "display", "proposal": "表示の方針を追加する。",
-            "targets": {"add": ["POL-OTHER-001"], "update": [], "delete": []},
-        })
+        for ident, target in (("display", "POL-OTHER-001"), ("layout", "POL-LAYOUT-001")):
+            self.write(self.req.with_name(f"{target}.yaml"), {
+                **policy, "id": target, "title": "表示の扱い",
+            })
+            self.write(self.change.with_name(f"{ident}.yaml"), {
+                **change, "id": ident, "proposal": "表示の方針を追加する。",
+                "targets": {"add": [target], "update": [], "delete": []},
+            })
         unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == "count")
         self.append(self.review(unit["revision"], unit["impact_basis"]))
         self.run_cli("request", "count")
         digest = (self.specs / "markdown/_project/digest.md").read_text()
         html = (self.specs / "spec.html").read_text()
         page = self.run_routes(html, ["_digest"])["_digest"]["main"]
+        index = (self.specs / "spec.md").read_text()
+        for actions in self.next_actions(digest, index, page):
+            self.assertIn("承認待ちの変更", actions)
+            self.assertIn("変更「display、layout」の承認依頼はまだ提示されていません。", actions)
         for content, start, end in ((digest, "## 承認待ちの変更", "## 決まっていないこと"),
-                                    (page, "<h3>承認待ち</h3>", "<h3>未決事項</h3>")):
+                                    (page, "<h3>承認待ちの変更（1件）</h3>", "<h3>決まっていないこと（0件）</h3>")):
             self.assert_waiting_count(content, 1)
             self.assertNotIn("初回の承認依頼は提示後にここに表示されます。", content)
             waiting = content.split(start)[1].split(end)[0]
             self.assertIn("count", waiting)
             self.assertIn("入力の文字数を表示する。", waiting)
             self.assertNotIn("display", waiting)
+            self.assertNotIn("layout", waiting)
             self.assertNotIn("表示の方針を追加する。", waiting)
             self.assertIn("display", content)
             self.assertIn("承認前", content)
+
+    def test_digest_shows_rereview_before_representation(self):
+        self.sample()
+        self.request()
+        self.write(self.req, {**self.read(self.req), "title": "入力文字数の表示"})
+        self.run_cli("build")
+
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        index = (self.specs / "spec.md").read_text()
+        html = (self.specs / "spec.html").read_text()
+        page = self.run_routes(html, ["_digest"])["_digest"]["main"]
+        for actions in self.next_actions(digest, index, page):
+            self.assertIn("変更「count」の承認依頼は、現在の版の再レビュー後に再提示されます。", actions)
+            self.assertNotIn("承認依頼はまだ提示されていません。", actions)
+            self.assertNotIn("現在、確認や回答が必要な事項はありません。", actions)
+            self.assertNotIn("承認待ちの変更はありません。", actions)
+        for content in (digest, page):
+            self.assertIn("承認前", content)
+            self.assert_waiting_count(content, 0)
 
     def test_digest_omits_first_request_hint_when_awaiting_representation(self):
         self.sample()
@@ -1291,6 +1367,13 @@ class RenderTest(ProjectTest):
         digest = (self.specs / "markdown/_project/digest.md").read_text()
         html = (self.specs / "spec.html").read_text()
         page = self.run_routes(html, ["_digest"])["_digest"]["main"]
+        index = (self.specs / "spec.md").read_text()
+        for actions in self.next_actions(digest, index, page):
+            self.assertIn("変更「count」の現在の版の承認依頼はまだ再提示されていません。", actions)
+            self.assertIn("再提示されたら", actions)
+            self.assertIn("差分と詳細を確認し、承認するか判断してください。", actions)
+            self.assertNotIn("承認依頼はまだ提示されていません。", actions)
+            self.assertNotIn("ありません。", actions)
         for content in (digest, page):
             self.assertIn("提示待ち", content)
             self.assert_waiting_count(content, 0)
@@ -1352,17 +1435,17 @@ class RenderTest(ProjectTest):
         self.assertIn("変更ID　count　基準リビジョン　なし", pages["_digest"]["main"])
         digest = pages["_digest"]["main"]
         self.assertNotIn('class="stats"', digest)
-        self.assertNotIn("承認待ち 0件", digest)
-        self.assertNotIn("承認待ち0", pages["_digest"]["menu"])
-        self.assertIn("承認対象と影響範囲、差分、未決事項を順に確認してください。", digest)
+        self.assertNotIn("承認待ちの変更 0件", digest)
+        self.assertNotIn("承認待ちの変更0", pages["_digest"]["menu"])
+        self.assertIn("承認対象と影響範囲、差分、決まっていないこと、確認待ちの論点を順に確認してください。", digest)
         self.assertIn("<h3>承認待ち　1件</h3>", pages["_changes"]["main"])
+        self.assertIn("<h3>次の行動</h3>", pages["_changes/count"]["main"])
         for content in (md, pages["_digest"]["main"]):
             self.assertIn("提示された内容に承認が記録され、実装へ進みます。", content)
         self.assert_no_empty_tables({"spec.md": md}, pages)
-        for route, title in (("_digest", "未決事項"), ("_changes/count", "参照資料"),
+        for route, title in (("_digest", "決まっていないこと（0件）"), ("_changes/count", "参照資料"),
                              ("_changes/count", "影響候補")):
-            md_title = "決まっていないこと（0件）" if route == "_digest" else title
-            self.assertIn(f"## {md_title}\n\nありません。", md)
+            self.assertIn(f"## {title}\n\nありません。", md)
             self.assertIn(f'<h3>{title}</h3><p class="body">ありません。</p>',
                           pages[route]["main"])
         self.assertIn("| 操作 | 対象 | 変更した欄 |", md)

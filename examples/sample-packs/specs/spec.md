@@ -41,7 +41,7 @@
 </details>
 
 <details>
-<summary>登録簿（9件）</summary>
+<summary>登録簿（登録件数の合計9件）</summary>
 
 - [パラメータ](markdown/_project/registry-params.md)（1件） — パラメータの値と意味を集めたページ
 - [エラー登録簿](markdown/_project/registry-errors.md)（1件） — エラーとメッセージ・重大度・対処を集めたページ

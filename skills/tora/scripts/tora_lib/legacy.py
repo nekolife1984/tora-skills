@@ -644,14 +644,36 @@ class Converter:
                     "changes": changes, "questions": self.questions(), "confirmations": self.confirmations(),
                     "approval_guide": list(APPROVAL_GUIDE)}
         waiting = [report for report in self.reports if report["state"] == "承認待ち"]
-        before_first_presentation = any(
-            report["shown"] is None and report["state"] in ("承認前", "提示待ち")
-            for report in self.reports)
+        before_first_presentation = [
+            report["unit"]["id"] for report in self.reports
+            if report["shown"] is None and report["state"] in ("承認前", "提示待ち")]
+        awaiting_rereview = [
+            report["unit"]["id"] for report in self.reports
+            if report["shown"] is not None and report["state"] == "承認前"]
+        before_representation = [
+            report["unit"]["id"] for report in self.reports
+            if report["shown"] is not None and report["state"] == "提示待ち"]
+        presentation_hints = []
+        if before_first_presentation:
+            ids = "、".join(before_first_presentation)
+            presentation_hints.append(
+                f"変更「{ids}」の承認依頼はまだ提示されていません。"
+                "提示されたら差分と詳細を確認し、承認するか判断してください。")
+        if awaiting_rereview:
+            ids = "、".join(awaiting_rereview)
+            presentation_hints.append(
+                f"変更「{ids}」の承認依頼は、現在の版の再レビュー後に再提示されます。")
+        if before_representation:
+            ids = "、".join(before_representation)
+            presentation_hints.append(
+                f"変更「{ids}」の現在の版の承認依頼はまだ再提示されていません。"
+                "再提示されたら差分と詳細を確認し、承認するか判断してください。")
         changed_keys = sorted({key for report in self.reports for key in report["changed"]})
         questions = self.questions()
         counts = Counter(row["state"] for row in coverage_rows)
         return {
             "delta": False,
+            "presentation_hints": presentation_hints,
             "waiting_hint": ("初回の承認依頼は提示後にここに表示されます。"
                              if before_first_presentation and not waiting else ""),
             "waiting": [{"id": report["unit"]["id"],
