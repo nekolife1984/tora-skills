@@ -666,6 +666,7 @@ class Converter:
                         for report in waiting],
             "questions": questions,
             "confirmations": self.confirmations(),
+            "confirmation_summary": self.rows["confirmation_summary"],
             "changed": [{"key": key, "label": self.label(key),
                          "changes": [{"id": report["unit"]["id"],
                                       "stem": change_stem(report["unit"]["id"])}

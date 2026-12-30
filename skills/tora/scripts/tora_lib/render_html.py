@@ -2037,6 +2037,8 @@ function searchMatches(item, q) {
 function homePage() {
   const p = DATA.project.project || {};
   let h = `<div class="card"><h2 class="title">${esc(p.title || "")}</h2>`;
+  if (DATA.digest.confirmation_summary)
+    h += `<p class="body"><a href="#_digest">${esc(DATA.digest.confirmation_summary)}</a></p>`;
   h += `<section>${imageHtml("overview.svg")}</section>`;
   for (const k of ["description","background","purpose","scope","out_of_scope"]) {
     if (p[k]) h += `<section><h3>${esc({description:"説明",background:"背景",purpose:"目的",scope:"対象範囲",out_of_scope:"対象外"}[k])}</h3><p class="body">${esc(p[k])}</p></section>`;
@@ -2100,7 +2102,7 @@ function commonMenu() {
     `<h3>プロジェクト共通</h3>` +
     `<a href="#_project" data-id="_project">プロジェクト概要</a>` +
     `<a href="#_digest" data-id="_digest">確認ダイジェスト（承認待ち${d.waiting.length}・未決${d.questions.length}` +
-    (d.confirmations.length ? `・確認待ち${d.confirmations.length}` : "") +
+    (d.confirmations.length ? `・確認待ち${d.confirmations.length}（レビュー以前）` : "") +
     (d.changed.length ? `・承認後変更${d.changed.length}` : "") + "）</a>" +
     (changes.length
       ? `<a href="#_changes" data-id="_changes">変更提案（${changes.length}件）</a>` : "") +
@@ -2114,7 +2116,7 @@ function commonMenu() {
       ? `<a href="#_jobs" data-id="_jobs">ジョブ依存図</a>` : "") +
     (d.questions.length || d.confirmations.length
       ? `<a href="#_open-questions" data-id="_open-questions">未決事項（${d.questions.length}件）`
-        + (d.confirmations.length ? `　確認待ち（${d.confirmations.length}件）` : "") + "</a>" : "") +
+        + (d.confirmations.length ? `　確認待ち（${d.confirmations.length}件・レビュー以前）` : "") + "</a>" : "") +
     regs.map(n => `<a href="#_registry/${n}" data-id="_registry/${n}">${esc(REGISTRY_LABEL[n])}</a>`).join("");
 }
 
@@ -2181,7 +2183,10 @@ function openQuestionsPage() {
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
     + `<h2 class="title">未決事項　${questions.length}件</h2>`;
   if (questions.length) h += topicSection("一覧", questions);
-  if (confirmations.length) h += topicSection(`確認待ち　${confirmations.length}件`, confirmations);
+  if (confirmations.length) {
+    const title = DATA.digest.confirmation_summary || `確認待ち　${confirmations.length}件`;
+    h += topicSection(esc(title), confirmations);
+  }
   return h + "</div>";
 }
 
@@ -2238,7 +2243,7 @@ function digestPage() {
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
     + `<span class="badge draft">承認待ち ${waiting.length}件</span>`
     + `<span class="badge draft">未決事項 ${questions.length}件</span>`
-    + (confirmations.length ? `<span class="badge draft">確認待ち ${confirmations.length}件</span>` : "")
+    + (confirmations.length ? `<span class="badge draft">確認待ち ${confirmations.length}件（レビュー以前）</span>` : "")
     + (changed.length ? `<span class="badge draft">承認後に変わった項目 ${changed.length}件</span>` : "")
     + `<h2 class="title">確認ダイジェスト</h2>`;
   if (d.delta) {
@@ -2286,9 +2291,9 @@ function digestPage() {
     return h + "</div>";
   }
   const summary = `承認待ち ${waiting.length}件　未決事項 ${questions.length}件　`
-    + (confirmations.length ? `確認待ち ${confirmations.length}件　` : "")
     + `承認後に変わった項目 ${changed.length}件`;
   h += `<section><h3>確認の要点</h3><p class="body">${esc(summary)}<br>`
+    + (d.confirmation_summary ? `${esc(d.confirmation_summary)}<br>` : "")
     + (waiting.length || questions.length || confirmations.length || changed.length
       ? `承認待ち、未決事項、${confirmations.length ? "確認待ち、" : ""}承認後に変わった項目を先に確認してください。`
       : "承認待ち、未決事項、承認後に変わった項目はありません。")
@@ -3002,7 +3007,7 @@ def _fields(row, names):
 def _digest_payload(digest):
     result = _fields(digest, "delta change_id base_label proposal bugfix preserved_behaviors route "
                      "setting_changes changes waiting_hint waiting questions confirmations changed targets "
-                     "approval_guide coverage_counts")
+                     "approval_guide coverage_counts confirmation_summary")
     if "decisions" in digest:
         result["decisions"] = {
             basis: [_fields(row, "kind id stem text note") for row in rows]

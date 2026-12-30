@@ -7,7 +7,7 @@ from .intake import question_topics
 from .project import references
 from .records import recorded_at
 from .revision import digest
-from .workflow import frozen_completion, latest
+from .workflow import REVIEW_PHASES, frozen_completion, latest
 
 
 COVERAGE_LABELS = ("承認済みあり", "接続あり・承認未確認", "未承認のみ", "削除済みのみ", "TEST未接続")
@@ -169,6 +169,17 @@ def display_rows(project, units, *, scope=None, change_id=None):
     }
     if change_id is None:
         rows["decisions"] = decision_rows(project, items, units)
+        # 変更単位への所属や参照数にかかわらず、項目の登録ごとに一度だけ数える。
+        earlier = later = 0
+        for item in items.values():
+            for row in item.get("pending_confirmations", []):
+                if row["blocks"] in REVIEW_PHASES:
+                    earlier += 1
+                else:
+                    later += 1
+        rows["confirmation_summary"] = (
+            f"確認待ち　{len(rows['confirmations'])}件（レビュー以前の論点）　"
+            f"項目の確認待ち　レビュー以前{earlier}件・承認以降{later}件（登録数）")
     return rows
 
 

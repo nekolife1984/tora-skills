@@ -240,12 +240,15 @@ def collect_pending_sources(nodes, change, unit, records, on_date, scope, checke
     return tuple(sources)
 
 
+REVIEW_PHASES = ("聞き取り", "作成", "レビュー")
+
+
 def review_topics(sources):
     """一単位のレビュー対象を論点別にまとめ、未決事項を確認待ちより優先する。"""
     grouped = defaultdict(list)
     for source in sorted(sources):
         # 後工程を止める確認待ちは工程判定で扱う。
-        if not source.waived and source.blocks in ("聞き取り", "作成", "レビュー"):
+        if not source.waived and source.blocks in REVIEW_PHASES:
             grouped[source.topic].append(source)
     questions = {}
     confirmations = {}
@@ -974,11 +977,12 @@ def evaluate(project, change, records, deleted, at, active_changes):
         return {**result, **stage("作成", [f"変更対象が削除され、完了記録がそろっていません（{'、'.join(missing)}）。"],
                                   action="削除された変更対象と完了記録を確認する")}
     show_impact(project, change, result)
-    confirmations = [item for key in sorted(scope)
-                     for item in project.nodes.get(key, {}).get("pending_confirmations", [])]
-    for item in confirmations:
-        if not waived.get(item["what"]):
-            project.issue("judgment", ident, f"確認待ち（{item['what']}）")
+    confirmations = []
+    for key in sorted(scope):
+        for item in project.nodes.get(key, {}).get("pending_confirmations", []):
+            confirmations.append(item)
+            if not waived.get(item["what"]):
+                project.issue("judgment", ident, f"確認待ち（{item['what']}）", item_id=key)
     state = derive(project, change, result, questions, topics, waived, at, active_changes)
     state = apply_confirmations(confirmations, state, waived, at.date())
     if state and state.get("confirmation_block") and state["phase"] != "検証":
@@ -1050,7 +1054,7 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
     covered = {key for change in active_changes.values() for key in project.scope(change)}
     for key in sorted(project.nodes.keys() - covered):
         for item in project.nodes[key].get("pending_confirmations", []):
-            project.issue("judgment", key, f"確認待ち（{item['what']}）")
+            project.issue("judgment", key, f"確認待ち（{item['what']}）", item_id=key)
     for unit in units:
         if unit["phase"] == "検証":
             unit["converge"] = converge(unit, project.errors)

@@ -54,6 +54,31 @@ digestが変わったら差分と対応項目を確認し、対応表の `source
 今回の対象領域を `target` に明記し、対象の行に取り込む順序を正の整数の `order` で付ける。
 後回しの行は `order` を省き、対象外の行は `out_of_scope` と理由を残す。
 
+## 原典対応表の最小例
+
+外部の手順書の1節からREQ候補を1件作る例です。
+`specs/intake/search.source-map.yaml` に保存し、`kind: import` の変更記録の `source_maps` にこのパスを追加します。
+
+```yaml
+id: search-guide
+source:
+  locator: 図書館の利用手順書
+  revision: 第2版
+target: 蔵書検索
+entries:
+  - id: search
+    locator: 第1節 書名で探す
+    status: pending
+    order: 1
+candidates:
+  - id: find-book
+    title: 書名で本を探せる
+    rationale: 書名の入力から検索結果の確認までを一つの目的にまとめるため。
+    entries: [search]
+```
+
+対応表と候補にはそれぞれ `id` を付けます。候補の `entries` には根拠となる行の `id` を、`rationale` には候補のまとめ方の理由を記します。
+
 ## REQ候補の粒度確認
 
 利用者の目的や達成したい結果ごとにREQ候補をまとめ、`candidates` に表題、まとめ方の理由、根拠となる行のIDを記す。

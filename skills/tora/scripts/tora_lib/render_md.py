@@ -2321,11 +2321,9 @@ def _digest_sections(items_dir, proj_dir):
     changed = digest.get("changed") or []
     counts = digest.get("coverage_counts") or {}
     summary = f"承認待ち {len(waiting)}件　未決事項 {len(questions)}件　"
-    if confirmations:
-        summary += f"確認待ち {len(confirmations)}件　"
     summary += f"承認後に変わった項目 {len(changed)}件"
     sections = []
-    sections.append(("確認の要点", [summary, "",
+    sections.append(("確認の要点", [summary, "", digest.get("confirmation_summary", ""), "",
         f"承認待ち、未決事項、{'確認待ち、' if confirmations else ''}承認後に変わった項目を先に確認してください。"
         if waiting or questions or confirmations or changed else
         "承認待ち、未決事項、承認後に変わった項目はありません。"]))
@@ -2694,7 +2692,8 @@ def _write_project_common(items_dir):
         title = f"未決事項　{len(questions)}件"
         listing = [("一覧", _topic_table(questions, items_dir, proj_dir))] if questions else []
         if confirmations:
-            listing.append((f"確認待ち　{len(confirmations)}件", _topic_table(confirmations, items_dir, proj_dir)))
+            heading = digest.get("confirmation_summary", f"確認待ち　{len(confirmations)}件")
+            listing.append((heading, _topic_table(confirmations, items_dir, proj_dir)))
         text = _page(
             title,
             "[← 仕様目次へ戻る](../../spec.md)",
@@ -2738,13 +2737,17 @@ def _write_generated_index(items_dir):
         out += [f"対象範囲: {project['scope']}", ""]
     if _proj.get("notice"):
         out += [_proj["notice"], ""]
+    question_summary = f"未決事項　{len(questions)}件"
+    topic_summary = question_summary
+    if digest.get("confirmation_summary"):
+        topic_summary += f"　{digest['confirmation_summary']}"
+    elif confirmations:
+        topic_summary += f"　確認待ち　{len(confirmations)}件"
+    if questions or confirmations or digest.get("confirmation_summary"):
+        out += [f"## {topic_summary}", ""]
     if questions or confirmations:
-        label = "未決事項・確認待ち" if confirmations else "未決事項"
-        topic_summary = f"未決事項　{len(questions)}件"
-        if confirmations:
-            topic_summary += f"　確認待ち　{len(confirmations)}件"
-        out += [f"## {topic_summary}", "",
-                f"[{label}の一覧へ](markdown/_project/open-questions.md)", ""]
+        label = "未決事項・確認待ち（レビュー以前）" if confirmations else "未決事項"
+        out += [f"[{label}の一覧へ](markdown/_project/open-questions.md)", ""]
     if _data.get("overview") and not _data.get("single"):
         out += ["![プロジェクト概要図](markdown/_project/assets/overview.svg)", ""]
     common = [
@@ -2781,8 +2784,11 @@ def _write_generated_index(items_dir):
                        f"{_REGISTRY_DESCRIPTIONS['glossary.yaml']}"
                        f"（{len(_registry('glossary.yaml', 'terms'))}件）"))
     if questions or confirmations:
+        listing_summary = question_summary
+        if confirmations:
+            listing_summary += f"　確認待ち　{len(confirmations)}件（レビュー以前の論点）"
         common.append(("未決", _md_link(label, "markdown/_project/open-questions.md"),
-                       f"{topic_summary}を集めたページ"))
+                       f"{listing_summary}を集めたページ"))
     out += ["## プロジェクト共通", ""] + _md_table(["分類", "ページ", "概要"], common) + [""]
     if any("変更対象外" in (it.get("state_labels") or [it.get("status")])
            for it in items.values()):

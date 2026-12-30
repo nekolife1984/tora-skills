@@ -360,9 +360,12 @@ class Project:
                 with dest.open("xb") as output:
                     output.write((SKILL / source).read_bytes())
 
-    def issue(self, category, target, message):
+    def issue(self, category, target, message, *, item_id=None):
         issues = self.warnings if category == "judgment" else self.errors
-        issues.append({"category": category, "target": target, "message": message})
+        issue = {"category": category, "target": target, "message": message}
+        if item_id is not None:
+            issue["item_id"] = item_id
+        issues.append(issue)
 
     def load(self):
         validators = {}

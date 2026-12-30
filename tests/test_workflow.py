@@ -4283,6 +4283,23 @@ class WorkflowTest(ProjectTest):
             self.assertEqual(units["z"]["phase"], "検証")
             self.assertIn("z", units["count"]["stop_reasons"][0])
 
+    def test_confirmation_warning_item_ids(self):
+        self.sample()
+        pending = {"what": "表示上限", "owner": "依頼者", "evidence": "回答", "blocks": "承認"}
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        original = {path: self.read(path) for path in (self.req, spec)}
+        for ids in ((REQ,), (REQ, SPEC), (REQ, REQ)):
+            with self.subTest(ids=ids):
+                for path, item in original.items():
+                    self.write(path, {**item, "pending_confirmations": [pending] * ids.count(item["id"])})
+                warnings = self.run_cli("validate")["warnings"]
+                self.assertEqual(warnings, [
+                    {"category": "judgment", "target": "count", "message": "確認待ち（表示上限）", "item_id": key}
+                    for key in ids])
+                human = self.run_cli("validate", human=True)
+                self.assertEqual([line for line in human.splitlines() if line.startswith("警告　")], [
+                    f"警告　count　確認待ち（表示上限）　項目ID {key}" for key in ids])
+
     def test_confirmation_blocks(self):
         self.sample()
         item = self.read(self.req)

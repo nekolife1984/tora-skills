@@ -770,7 +770,8 @@ def human(result, target_id=None):
         for issue in result[key]:
             if key == "warnings" and issue["target"] == target_id and issue["message"] in hidden:
                 continue
-            print(f"{label}　{issue['target']}　{issue['message']}")
+            origin = f"　項目ID {issue['item_id']}" if "item_id" in issue else ""
+            print(f"{label}　{issue['target']}　{issue['message']}{origin}")
     if result.get("project_revision") and result["command"] != "build":
         print("正本全体の仕様リビジョン", version_text(result["project_revision"]))
     if version_shortened:

@@ -670,11 +670,90 @@ class RenderTest(ProjectTest):
         self.append({"type": "confirmation", "topic": "表示位置", "owner": "担当者", "evidence": "画面確認"})
         self.run_cli("build")
         pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_open-questions", "_digest"])
-        self.assertIn("未決事項（0件）　確認待ち（1件）", pages[""]["menu"])
+        self.assertIn("未決事項（0件）　確認待ち（1件・レビュー以前）", pages[""]["menu"])
         listing = pages["_open-questions"]["main"]
         self.assertIn("未決事項　0件", listing)
         self.assertIn("表示位置", listing.split("確認待ち　1件")[1])
         self.assertIn("確認待ち 1件", pages["_digest"]["main"])
+
+    def test_confirmation_summary_by_blocking_phase(self):
+        self.sample()
+        original = self.read(self.req)
+        change = self.read(self.change)
+        record = {"type": "confirmation", "topic": "表示位置", "owner": "担当者", "evidence": "画面確認"}
+        for phase in ("レビュー", "承認", "検証"):
+            for count in (0, 6):
+                with self.subTest(phase=phase, count=count):
+                    self.write(self.change, {**change, "records": change["records"] + [record] * bool(count)})
+                    pending = [{"what": f"確認{i}", "owner": "依頼者", "evidence": "回答", "blocks": phase}
+                               for i in range(count)]
+                    self.write(self.req, {**original, "pending_confirmations": pending})
+                    result = self.run_cli("build")
+                    self.assertEqual(sum("item_id" in w for w in result["warnings"]), count)
+                    early = int(bool(count)) + (count if phase == "レビュー" else 0)
+                    late = count if phase != "レビュー" else 0
+                    summary = (f"確認待ち　{early}件（レビュー以前の論点）　"
+                               f"項目の確認待ち　レビュー以前{count - late}件・承認以降{late}件（登録数）")
+                    html = (self.specs / "spec.html").read_text()
+                    routes = ["", "_digest"]
+                    paths = ["spec.md", "markdown/_project/digest.md"]
+                    if early:
+                        routes.append("_open-questions")
+                        paths.append("markdown/_project/open-questions.md")
+                    pages = self.run_routes(html, routes)
+                    for path in paths:
+                        self.assertIn(summary, (self.specs / path).read_text())
+                    for page in pages.values():
+                        self.assertIn(summary, page["main"])
+
+    def test_markdown_index_links_only_review_or_earlier_confirmations(self):
+        self.sample()
+        self.append({"type": "confirmation", "topic": "表示位置", "owner": "担当者", "evidence": "画面確認"})
+        pending = {"what": "承認条件", "owner": "依頼者", "evidence": "回答", "blocks": "承認"}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        self.run_cli("build")
+
+        index = (self.specs / "spec.md").read_text()
+        self.assertIn("## 未決事項　0件　確認待ち　1件（レビュー以前の論点）　"
+                      "項目の確認待ち　レビュー以前0件・承認以降1件（登録数）\n", index)
+        path = "markdown/_project/open-questions.md"
+        label = "未決事項・確認待ち（レビュー以前）"
+        self.assertIn(f"[{label}の一覧へ]({path})", index)
+        self.assertIn(f"| 未決 | [{label}]({path}) | "
+                      "未決事項　0件　確認待ち　1件（レビュー以前の論点）を集めたページ |", index)
+        listing = (self.specs / path).read_text()
+        self.assertIn("表示位置", listing)
+        self.assertNotIn("承認条件", listing)
+
+    def test_confirmation_summary_without_changes(self):
+        self.sample()
+        self.change.unlink()
+        pending = [{"what": f"確認{i}", "owner": "依頼者", "evidence": "回答", "blocks": "レビュー"}
+                   for i in range(6)]
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": pending})
+        result = self.run_cli("validate")
+        self.assertEqual(result["error_count"], 0)
+        self.assertEqual(result["changes"], [])
+        self.assertEqual([w.get("item_id") for w in result["warnings"]], [REQ] * 6)
+
+        self.run_cli("build")
+        summary = "確認待ち　0件（レビュー以前の論点）　項目の確認待ち　レビュー以前6件・承認以降0件（登録数）"
+        for path in ("spec.md", "markdown/_project/digest.md"):
+            self.assertIn(summary, (self.specs / path).read_text())
+        pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_digest"])
+        for page in pages.values():
+            self.assertIn(summary, page["main"])
+
+    def test_confirmation_summary_only_later_items(self):
+        self.sample()
+        pending = {"what": "表示位置", "owner": "依頼者", "evidence": "回答", "blocks": "承認"}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        self.run_cli("build")
+        summary = "確認待ち　0件（レビュー以前の論点）　項目の確認待ち　レビュー以前0件・承認以降1件（登録数）"
+        self.assertIn(summary, (self.specs / "spec.md").read_text())
+        pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_digest"])
+        for page in pages.values():
+            self.assertIn(summary, page["main"])
 
     def test_confirmation_rows_match_markdown_and_html_counts_and_links(self):
         self.sample()
@@ -692,13 +771,14 @@ class RenderTest(ProjectTest):
         self.run_cli("build")
 
         pages = self.run_routes((self.specs / "spec.html").read_text(), ["", "_open-questions", "_digest"])
-        self.assertIn("確認待ち（2件）", pages[""]["menu"])
+        self.assertIn("確認待ち（2件・レビュー以前）", pages[""]["menu"])
         self.assertIn("確認待ち　2件", (self.specs / "spec.md").read_text())
-        for name, heading in (("open-questions", "確認待ち　2件"), ("digest", "確認待ち 2件")):
+        for name in ("open-questions", "digest"):
             markdown = (self.specs / "markdown/_project" / f"{name}.md").read_text()
             html = pages[f"_{name}"]["main"]
-            self.assertIn(heading, markdown)
-            self.assertIn(heading, html)
+            summary = "確認待ち　2件（レビュー以前の論点）　項目の確認待ち　レビュー以前3件・承認以降1件（登録数）"
+            self.assertIn(summary, markdown)
+            self.assertIn(summary, html)
             markdown = markdown.split("## 確認待ち", 1)[1].split("\n## ", 1)[0]
             html = html.split("<h3>確認待ち", 1)[1].split("</section>", 1)[0]
             for content in (markdown, html):
@@ -766,6 +846,7 @@ class RenderTest(ProjectTest):
                                       for line in section.splitlines() if line.startswith("| [")]
                             self.assertEqual(actual, expected)
                         if single:
+                            self.assertNotIn("confirmation_summary", digest)
                             self.assertNotIn("decisions", digest)
                             self.assertNotIn("## 決まったこと", markdown)
                         else:

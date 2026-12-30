@@ -2,7 +2,9 @@ from copy import deepcopy
 import hashlib
 import shutil
 
-from test_workflow import ProjectTest, ROOT, REQ, SPEC, TEST, R1, R2, copy_sample
+import yaml
+
+from test_workflow import ProjectTest, ROOT, SKILL, REQ, SPEC, TEST, R1, R2, copy_sample
 from tora_lib.bindings import read_bindings
 from tora_lib.intake import source_digest
 from tora_lib.revision import candidate_digest
@@ -127,6 +129,24 @@ class IntakeTest(ProjectTest):
         self.check_error("reference")
         self.map.symlink_to(self.source)
         self.check_error()
+
+    def test_minimal_source_map_in_guide(self):
+        guide = (SKILL / "references/intake.md").read_text()
+        example = guide.split("## 原典対応表の最小例", 1)[1].split("```yaml\n", 1)[1].split("```", 1)[0]
+        path = "specs/intake/search.source-map.yaml"
+        self.write(self.change, {**self.unit, "records": [], "source_maps": [path]})
+        mapping = self.root / path
+        mapping.write_text(example)
+        result = self.run_cli("validate")
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["phase"], "聞き取り")
+        for group, field in ((None, "id"), ("candidates", "id"), ("candidates", "rationale")):
+            with self.subTest(group=group, field=field):
+                data = yaml.safe_load(example)
+                row = data[group][0] if group else data
+                del row[field]
+                self.write(mapping, data)
+                self.check_error()
 
     def test_structure(self):
         for field, value in (("unknown", True), ("candidates", []), ("entries", []),
