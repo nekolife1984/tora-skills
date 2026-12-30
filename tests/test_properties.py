@@ -110,7 +110,7 @@ class HistoryProperties(ProjectTest):
         for seed, rng in cases():
             # 各論点の最終状態を先に決め、論点内の順序を保ったまま履歴を混ぜる。
             streams = {}
-            questions, confirmations, accepted = set(), set(), set()
+            questions, confirmations, accepted = set(), set(), {}
             for topic in ("入力", "表示", "保存", "削除", "検索", "出力"):
                 question = {"type": "question", "topic": topic}
                 check = rng.choice([{"type": "confirmation", "topic": topic, "owner": "依頼者", "evidence": "回答"},
@@ -129,7 +129,7 @@ class HistoryProperties(ProjectTest):
                     confirmations.add(topic)
                     if state == "accepted":
                         stream.append(waiver)
-                        accepted.add(topic)
+                        accepted[topic] = waiver.copy()
                     elif state == "expired":
                         stream.append({**waiver, "expires": (TODAY - timedelta(days=1)).isoformat()})
                     elif state == "old":
@@ -145,7 +145,7 @@ class HistoryProperties(ProjectTest):
                 unresolved, topics, waived = pending(records, "current", TODAY)
                 self.assertEqual(unresolved, sorted(questions))
                 self.assertEqual(set(topics), confirmations)
-                self.assertEqual({key for key in topics if waived.get(key)}, accepted)
+                self.assertEqual({key: waived[key] for key in topics if waived.get(key)}, accepted)
 
     def test_completion_with_mixed_evidence(self):
         # 実際に成立した履歴を一度だけ作り、以降はメモリ上で検証する。

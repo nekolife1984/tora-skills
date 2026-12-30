@@ -156,22 +156,25 @@ class InvariantTest(ProjectTest):
             saved, rendered = record.read_bytes(), output.read_bytes()
             damaged = {**json.loads(saved), "checksum": "0" * 64}
             # 期限をまたぐと正本の版と変更記録を保ったまま描画する工程が変わる。
-            for record_state, file_matches, input_matches in product(
-                    ("missing", "damaged", "valid"), (True, False), (True, False)):
-                with self.subTest(record=record_state, file=file_matches, rendering=input_matches):
+            for record_state, file_state, input_matches in product(
+                    ("missing", "damaged", "valid"), ("matching", "modified", "missing"), (True, False)):
+                with self.subTest(record=record_state, file=file_state, rendering=input_matches):
                     if record_state == "missing":
                         record.unlink(missing_ok=True)
                     elif record_state == "damaged":
                         record.write_text(json.dumps(damaged), encoding="utf-8")
                     else:
                         record.write_bytes(saved)
-                    output.write_bytes(rendered if file_matches else rendered + b"\n")
+                    if file_state == "missing":
+                        output.unlink(missing_ok=True)
+                    else:
+                        output.write_bytes(rendered if file_state == "matching" else rendered + b"\n")
                     clock.now.return_value = datetime(2099, 1, 1 if input_matches else 2, 12)
                     state = self.run_cli("status")
                     self.assertEqual(state["project_revision"], built["project_revision"])
                     self.assertEqual(state["phase"], "レビュー" if input_matches else "作成")
                     expected = "missing" if record_state == "missing" else "stale"
-                    if record_state == "valid" and file_matches and input_matches:
+                    if record_state == "valid" and file_state == "matching" and input_matches:
                         expected = "current"
                     self.assertEqual(state["generated_state"], expected)
                     self.assertEqual(state["review_prep"]["generated_state"], expected)
@@ -184,12 +187,16 @@ class InvariantTest(ProjectTest):
         self.append({**semantic, "target": R1, "result": "partial"}, {**semantic, "target": R2}, waiver)
         original = self.read(self.req)
         edited = {**original, "title": "変更後の要件"}
+        code = self.root / "code.py"
+        original_code = code.read_bytes()
+        self.addCleanup(code.write_bytes, original_code)
         with patch("tora_lib.workflow.datetime") as clock:
             clock.now.return_value = datetime(2026, 1, 10, 12)
             verified = self.run_cli("status")
             for completed in (False, True):
                 if completed:
                     self.write(self.req, original)
+                    code.write_bytes(original_code)
                     clock.now.return_value = datetime(2026, 1, 10, 12)
                     completed_at = "2026-01-10T12:00:00+09:00"
                     completion = self.complete(at=completed_at)
@@ -200,15 +207,18 @@ class InvariantTest(ProjectTest):
                                 "at": completed_at, "evidence": "完了確認"}
                     for field, value in expected.items():
                         self.assertEqual(completion[field], value)
-                for edit, expired in product((False, True), repeat=2):
-                    with self.subTest(completed=completed, edit=edit, expired=expired):
+                for edit, expired, code_changed in product((False, True), repeat=3):
+                    with self.subTest(completed=completed, edit=edit, expired=expired, code_changed=code_changed):
                         self.write(self.req, edited if edit else original)
+                        code.write_bytes(original_code + b"pass\n" if code_changed else original_code)
                         clock.now.return_value = datetime(2026, 1, 11 if expired else 10, 12)
                         state = self.run_cli("status")
                         self.assertEqual(state["project_revision"] != verified["project_revision"], edit)
                         if not completed:
                             self.assertEqual(state["revision"] != revision, edit)
-                            self.assertEqual("completion_template" in state, not edit and not expired)
+                            self.assertEqual("completion_template" in state, not edit and not expired and not code_changed)
+                            if not edit and not expired:
+                                self.assertEqual(state["implementation_version"] != semantic["implementation"], code_changed)
                             continue
                         self.assertEqual(state["phase"], "完了")
                         self.assertEqual(state["revision"], completion["revision"])
