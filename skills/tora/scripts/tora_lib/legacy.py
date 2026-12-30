@@ -15,10 +15,9 @@ import copy
 import re
 
 from .definitions import REGISTRIES as REGISTRY_SCHEMA, read_definition
-from .intake import question_topics
 from .overview import overview
 from .project import SKILL
-from .report import COVERAGE_LABELS, coverage, history, item_states
+from .report import COVERAGE_LABELS, coverage, display_rows, history, item_states
 from .revision import digest
 from .workflow import REREVIEW_ACTION
 
@@ -140,6 +139,8 @@ class Converter:
         self.scope = set(project.nodes) if scope is None else set(scope)
         self.nodes = {key: project.nodes[key] for key in sorted(self.scope)
                       if key in project.nodes}
+        self.rows = display_rows(project, units, scope=self.scope if self.single else None,
+                                 change_id=delta["change_id"] if delta is not None else None)
         self.items_def = project.definitions["items"]
         self.registries_def = project.definitions["registries"]
         if self.single:
@@ -564,85 +565,24 @@ class Converter:
             "stop_reasons": [], "intake": [],
         }
 
+    def display_row(self, row):
+        ident = row["id"]
+        if row["kind"] == "item":
+            return {"kind": "item", "id": ident, "label": self.label(ident), **row}
+        return {"kind": "change", "id": ident, "stem": change_stem(ident),
+                "label": f"変更提案　{ident}", **row}
+
     def questions(self):
-        # 取り込みの論点は変更提案へのリンクで代表し、元の質問文は各項目に残す。
-        grouped = set()
-        intake_items = set()
-        for report in self.reports:
-            unit = report["unit"]
-            intake = unit["intake"]
-            if intake:
-                texts = set(report["questions"])
-                texts.update(text for text, topic in question_topics(intake).items() if topic in report["questions"])
-                checked = self.project.scope(report["change"]) | set(unit["impact_candidates"])
-                intake_items.update(checked)
-                grouped.update((key, text) for key in checked for text in texts)
-        rows = [{"kind": "item", "id": key, "label": self.label(key), "text": question}
-                for key, item in self.nodes.items() if self.is_item(key)
-                for question in item.get("open_questions", []) if (key, question) not in grouped]
-        for report in self.reports:
-            ident = report["unit"]["id"]
-            # 同じ論点でも、未解決の判断事項ごとに解決記録が必要な場合は内訳を示す。
-            digests = defaultdict(set)
-            for summary in report["unit"]["intake"]:
-                for judgment in summary["judgments"]:
-                    if not judgment["resolved"]:
-                        digests[judgment["topic"]].add(judgment["digest"])
-            for question in report["questions"]:
-                count = len(digests[question])
-                text = f"{question}（判断事項{count}件）" if count > 1 else question
-                rows.append({"kind": "change", "id": ident, "stem": change_stem(ident),
-                             "label": f"変更提案　{ident}", "text": text})
-        seen = set()
-        result = []
-        for row in rows:
-            source = None if row["kind"] == "item" and row["id"] in intake_items else row["id"]
-            marker = (row["kind"], source, row["text"])
-            if marker not in seen:
-                seen.add(marker)
-                result.append(row)
-        return result
+        return [self.display_row(row) for row in self.rows["questions"]]
 
     def confirmations(self):
-        rows = self.project.confirmation_rows
-        if self.delta is not None:
-            rows = self.project.approval_confirmations.get(self.delta["change_id"], [])
-        return [{"kind": row.kind, "id": row.id, "text": row.topic,
-                 **({"stem": change_stem(row.id)} if row.kind == "change" else {"label": self.label(row.id)})}
-                for row in rows if row.kind == "change" or (not self.single and self.is_item(row.id))]
+        return [{"kind": row["kind"], "id": row["id"], "text": row["text"],
+                 **({"stem": change_stem(row["id"])} if row["kind"] == "change" else {"label": self.label(row["id"])})}
+                for row in self.rows["confirmations"]]
 
     def decisions(self):
-        result = {"agreed": [], "delegated": []}
-        seen = set()
-
-        def decide(basis, source, text, note):
-            if text not in seen:
-                seen.add(text)
-                result[basis].append({**source, "text": text, "note": note})
-
-        for key in sorted(self.nodes):
-            if self.is_item(key) and self.kind(key) == "DEC":
-                item = self.nodes[key]
-                decide(item["basis"], {"kind": "item", "id": key, "label": self.label(key)},
-                       item["decision"], item.get("delegation", "—"))
-        for report in self.reports:
-            if report["state"] == "取り下げ":
-                continue
-            source = {"kind": "change", "id": report["unit"]["id"],
-                      "stem": change_stem(report["unit"]["id"]),
-                      "label": f"変更提案　{report['unit']['id']}"}
-            latest = {}
-            for row in report["records"]:
-                if row["type"] == "interview":
-                    for text in row["agreed"]:
-                        decide("agreed", source, text, "—")
-                elif row["type"] == "decision":
-                    latest[row["topic"]] = row
-            for row in latest.values():
-                if row["outcome"] != "deferred":
-                    basis = "delegated" if row["outcome"] == "delegated" else "agreed"
-                    decide(basis, source, row["topic"], row["reason"])
-        return result
+        return {basis: [self.display_row(row) for row in rows]
+                for basis, rows in self.rows["decisions"].items()}
 
     def coverage_rows(self):
         if self.single:

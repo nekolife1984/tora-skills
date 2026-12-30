@@ -138,6 +138,7 @@ def rendering_unit(unit):
 def build_inputs(project, revision, units):
     # intake は候補の版を計算するためにこのモジュールを読み込む。
     from .intake import source_digest
+    from .report import display_rows
 
     # 描画に使った版を記録し、同じ原典を再走査しない。
     sources = project.source_digests.copy()
@@ -151,6 +152,7 @@ def build_inputs(project, revision, units):
             # 完了・取り下げ済みの変更では原典がなくても生成できる。
             sources[name] = None
     rendering = {"units": [rendering_unit(unit) for unit in units],
+                 "display_rows": display_rows(project, units),
                  "questions": project.change_questions, "confirmations": project.confirmation_rows,
                  "approval_confirmations": project.approval_confirmations,
                  "warnings": project.warnings, "errors": project.errors}

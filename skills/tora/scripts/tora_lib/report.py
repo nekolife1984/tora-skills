@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 from .approval import ARCHIVE, load_snapshot, presented_delta
+from .intake import question_topics
 from .project import references
 from .records import recorded_at
 from .revision import digest
@@ -17,17 +18,23 @@ def matches(project, snapshot, key):
             and project.image_hashes.get(key) == snapshot.get("image_hashes", {}).get(key))
 
 
+def history_records(change, unit):
+    """完了後の追記を閲覧用の履歴から除く。"""
+    records = change["records"]
+    if unit["phase"] == "完了":
+        completion = frozen_completion(change, records)
+        return records[:records.index(completion)]
+    return records
+
+
 def history(project, units):
     """完了後の追記を除き、承認時の内容と現在の正本を項目単位で比べる。"""
     reports = []
     for unit in units:
         change = project.changes[unit["id"]]
-        records = change["records"]
+        records = history_records(change, unit)
         completed = unit["phase"] == "完了"
         withdrawn = unit["phase"] == "取り下げ"
-        if completed:
-            completion = frozen_completion(change, records)
-            records = records[:records.index(completion)]
         approval = latest(records, "approval")
         shown = latest(records, "presentation")
         approved = completed or unit.get("can_implement", False)
@@ -74,6 +81,95 @@ def history(project, units):
                        for other in successors)
         }
     return reports
+
+
+def question_rows(project, items, units):
+    """取り込みの論点は変更提案で代表し、質問文は各項目に残す。"""
+    grouped = set()
+    intake_items = set()
+    changes = {}
+    for unit in units:
+        ident = unit["id"]
+        questions = project.change_questions.get(ident, [])
+        intake = unit["intake"]
+        if intake:
+            texts = set(questions)
+            texts.update(text for text, topic in question_topics(intake).items() if topic in questions)
+            checked = project.scope(project.changes[ident]) | set(unit["impact_candidates"])
+            intake_items.update(checked)
+            grouped.update((key, text) for key in checked for text in texts)
+        # 同じ論点に複数の未解決の判断事項がある場合は内訳を示す。
+        digests = defaultdict(set)
+        for summary in intake:
+            for judgment in summary["judgments"]:
+                if not judgment["resolved"]:
+                    digests[judgment["topic"]].add(judgment["digest"])
+        for question in questions:
+            count = len(digests[question])
+            text = f"{question}（判断事項{count}件）" if count > 1 else question
+            changes[ident, text] = {"kind": "change", "id": ident, "text": text}
+
+    rows = []
+    seen = set()
+    for key, item in items.items():
+        for text in item.get("open_questions", []):
+            marker = (None if key in intake_items else key, text)
+            if (key, text) not in grouped and marker not in seen:
+                seen.add(marker)
+                rows.append({"kind": "item", "id": key, "text": text})
+    rows.extend(changes.values())
+    return rows
+
+
+def decision_rows(project, items, units):
+    """決定記録を優先し、変更履歴では論点ごとの最新の判断を使う。"""
+    result = {"agreed": [], "delegated": []}
+    seen = set()
+
+    def decide(basis, kind, ident, text, note):
+        if text not in seen:
+            seen.add(text)
+            result[basis].append({"kind": kind, "id": ident, "text": text, "note": note})
+
+    for key, item in items.items():
+        if project.kinds[key] == "DEC":
+            decide(item["basis"], "item", key, item["decision"], item.get("delegation", "—"))
+    for unit in units:
+        if unit["phase"] == "取り下げ":
+            continue
+        ident = unit["id"]
+        latest_by_topic = {}
+        for row in history_records(project.changes[ident], unit):
+            if row["type"] == "interview":
+                for text in row["agreed"]:
+                    decide("agreed", "change", ident, text, "—")
+            elif row["type"] == "decision":
+                latest_by_topic[row["topic"]] = row
+        for row in latest_by_topic.values():
+            if row["outcome"] != "deferred":
+                basis = "delegated" if row["outcome"] == "delegated" else "agreed"
+                decide(basis, "change", ident, row["topic"], row["reason"])
+    return result
+
+
+def display_rows(project, units, *, scope=None, change_id=None):
+    """全体版と単一版のダイジェストに載せる行を表示順で確定する。"""
+    keys = project.nodes if scope is None else scope
+    items = {key: project.nodes[key] for key in sorted(keys)
+             if key in project.nodes and project.kinds[key] in project.definitions["items"]}
+    if scope is not None:
+        units = []
+    confirmations = (project.confirmation_rows if change_id is None
+                     else project.approval_confirmations.get(change_id, []))
+    rows = {
+        "questions": question_rows(project, items, units),
+        "confirmations": [{"kind": row.kind, "id": row.id, "text": row.topic}
+                          for row in confirmations
+                          if row.kind == "change" or (scope is None and row.id in items)],
+    }
+    if change_id is None:
+        rows["decisions"] = decision_rows(project, items, units)
+    return rows
 
 
 def item_states(project, reports):

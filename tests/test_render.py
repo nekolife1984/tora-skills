@@ -27,6 +27,7 @@ from tora_lib import build as build_lib
 from tora_lib import approval, images, legacy, overview, render_html, render_md
 from tora_lib.project import Project
 from tora_lib.revision import generated_state
+from tora_lib.workflow import load_changes, workflow
 
 
 ONE_PIXEL_PNG = base64.b64decode(
@@ -708,6 +709,92 @@ class RenderTest(ProjectTest):
                 self.assertIn(link, next(line for line in markdown.splitlines() if topic in line))
             for topic, link in ((common, "#_changes/count"), (downstream, f"#{TEST}")):
                 self.assertIn(link, html.split(topic)[0].rsplit("<tr>", 1)[-1])
+
+    def test_digest_rows_by_scope_and_intake(self):
+        for name in ("sample", "sample-intake"):
+            with self.subTest(sample=name):
+                source = ROOT / "examples" / name
+                root = self.root / name
+                specs = root / "specs"
+                copy_sample(source / "specs", specs)
+                intake = name == "sample-intake"
+                if intake:
+                    shutil.copytree(source / "docs", root / "docs")
+                    mapping = specs / "intake/count.source-map.yaml"
+                    self.write(mapping, {**self.read(mapping), "judgments": [
+                        {"kind": "unresolved", "topic": "論点", "reason": "確認する", "questions": ["質問"]},
+                    ]})
+                req = specs / "yaml/items" / f"{REQ}.yaml"
+                self.write(req, {**self.read(req), "open_questions": ["質問", "別の質問"]})
+                path = specs / "changes/count.yaml"
+                change = self.read(path)
+                decision = {"type": "decision", "topic": "決定", "actor": "担当者", "outcome": "resolved"}
+                change["records"].extend([
+                    {"type": "question", "topic": "論点"},
+                    {"type": "confirmation", "topic": "確認", "owner": "担当者", "evidence": "回答"},
+                    {**decision, "reason": "旧判断"},
+                    {**decision, "outcome": "delegated", "reason": "最新の判断"},
+                    {**decision, "topic": "保留", "reason": "初回の判断"},
+                    {**decision, "topic": "保留", "outcome": "deferred", "reason": "後で決める"},
+                ])
+                self.write(path, change)
+                project = Project(root)
+                project.configure()
+                project.load()
+                load_changes(project)
+                units = workflow(project, building=True)["changes"]
+                self.assertEqual(project.errors, [])
+                full = build_lib.render(project, "rev", units)
+                _, approval_files = approval.presentation_files(project, change, units[0]["revision"])
+                for single, markdown, html in (
+                        (False, full["specs/markdown/_project/digest.md"], full["specs/spec.html"]),
+                        (True, approval_files["spec.md"], approval_files["spec.html"])):
+                    with self.subTest(single=single):
+                        payload, _ = json.JSONDecoder().raw_decode(html.split("const DATA = ", 1)[1])
+                        digest = payload["digest"]
+                        questions = [(REQ, "別の質問")]
+                        if single or not intake:
+                            questions.insert(0, (REQ, "質問"))
+                        if not single:
+                            questions.append(("count", "論点"))
+                        self.assertEqual([(r["id"], r["text"]) for r in digest["questions"]], questions)
+                        self.assertEqual([(r["id"], r["text"]) for r in digest["confirmations"]],
+                                         [("count", "確認")])
+                        for title, expected in (("未決事項", [text for _, text in questions]), ("確認待ち", ["確認"])):
+                            section = markdown.split(f"## {title}\n", 1)[1].split("\n## ", 1)[0]
+                            actual = [line.removesuffix(" |").split(" | ")[1]
+                                      for line in section.splitlines() if line.startswith("| [")]
+                            self.assertEqual(actual, expected)
+                        if single:
+                            self.assertNotIn("decisions", digest)
+                            self.assertNotIn("## 決まったこと", markdown)
+                        else:
+                            decisions = digest["decisions"]
+                            agreed = [r["text"] for r in decisions["agreed"]]
+                            self.assertEqual(agreed, ["文字数表示の原典は既存の文書とする。"] if intake else [
+                                "Unicodeコードポイントを数える。", "空文字も送信できるようにする。"])
+                            self.assertEqual([(r["text"], r["note"]) for r in decisions["delegated"]],
+                                             [("決定", "最新の判断")])
+                            self.assertIn("最新の判断", markdown)
+                            self.assertNotIn("旧判断", markdown)
+
+    def test_digest_escapes_same_inputs_in_markdown_and_html(self):
+        cases = [
+            ("""<タグ> & "引用" '値'""", r"""\<タグ\> & "引用" '値'""",
+             "&lt;タグ&gt; &amp; &quot;引用&quot; &#39;値&#39;"),
+            ("[手順](guide.md)", r"\[手順\](guide.md)", "[手順](guide.md)"),
+            ("`[例](#x) <a> | &`", "`[例](#x) <a> ｜ &`", "`[例](#x) &lt;a&gt; | &amp;`"),
+            ("A|B", "A｜B", "A|B"),
+        ]
+        self.sample()
+        self.write(self.req, {**self.read(self.req), "open_questions": [case[0] for case in cases]})
+        self.run_cli("build")
+        markdown = (self.specs / "markdown/_project/digest.md").read_text()
+        html = self.run_routes((self.specs / "spec.html").read_text(), ["_digest"])["_digest"]["main"]
+        for text, md_cell, html_cell in cases:
+            with self.subTest(text=text):
+                self.assertIn(f" | {md_cell} |", markdown)
+                self.assertIn(f'<td data-label="内容">{html_cell}</td>', html)
 
     def test_empty_digest_and_project_pages(self):
         self.run_cli("init")
