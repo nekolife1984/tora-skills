@@ -1401,12 +1401,14 @@ class WorkflowTest(ProjectTest):
                      "specs/markdown/_project/registry-params.md"):
             self.assertIn(path, build["files"])
         index = (self.specs / "spec.md").read_text()
-        self.assertLess(index.index("未決事項　1件"), index.index("プロジェクト概要"))
-        self.assertIn("| 分類 | ページ | 概要 |", index)
+        self.assertLess(index.index("## まず読むページ"), index.index("決まっていないこと（1件）"))
+        self.assertLess(index.index("決まっていないこと（1件）"), index.index("## 仕様項目"))
+        self.assertIn("| 項目 | 概要 |", index)
         digest = (self.specs / "markdown/_project/digest.md").read_text()
-        order = [digest.index(f"## {title}") for title in
-                 ("承認待ち", "未決事項", "承認後に変わった項目", "決まったこと",
-                  "おまかせで決めたこと", "承認対象と影響範囲", "承認するとどうなるか")]
+        order = [digest.index(title) for title in
+                 ("## 承認待ちの変更", "## 決まっていないこと", "## 承認後に変わった項目",
+                  "<summary>決まったこと", "<summary>おまかせで決めたこと",
+                  "<summary>承認対象と影響範囲", "## 承認するとどうなるか")]
         self.assertEqual(order, sorted(order))
         self.assertEqual(digest.count("Unicodeコードポイントを数える。"), 1)
         self.assertIn("表示の単位", digest)
@@ -2132,7 +2134,7 @@ class WorkflowTest(ProjectTest):
                 self.assertNotIn(topic, content)
 
         self.run_cli("build")
-        self.assertIn("確認待ち　1件", (self.specs / "spec.md").read_text())
+        self.assertIn("確認待ちの論点（1件・レビュー以前）", (self.specs / "spec.md").read_text())
         for name in ("markdown/_project/open-questions.md", "markdown/_project/digest.md", "spec.html"):
             content = (self.specs / name).read_text()
             self.assertIn("another", content)
@@ -2154,7 +2156,7 @@ class WorkflowTest(ProjectTest):
         check = self.run_cli("build")["review_prep"]["mechanical_check"]
         self.assertFalse(check["passed"])
         self.assertEqual(check["unresolved_count"], 1)
-        self.assertIn("確認待ち　1件", (self.specs / "spec.md").read_text())
+        self.assertIn("確認待ちの論点（1件・レビュー以前）", (self.specs / "spec.md").read_text())
         for name in ("digest.md", "open-questions.md"):
             listing = (self.specs / "markdown/_project" / name).read_text()
             self.assertEqual(listing.count(topic), 1)
@@ -2190,7 +2192,7 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(parent["review_prep"]["mechanical_check"]["unresolved_count"], 1)
         self.assertEqual(child["review_prep"]["mechanical_check"]["unresolved_count"], 0)
         listing = (self.specs / "markdown/_project/open-questions.md").read_text()
-        self.assertIn("確認待ち　1件", listing)
+        self.assertIn("確認待ちの論点（1件）", listing)
         self.assertEqual(listing.count(topic), 1)
         self.assertIn(f"](../items/{TEST}.md)", next(line for line in listing.splitlines() if topic in line))
 
@@ -2216,7 +2218,7 @@ class WorkflowTest(ProjectTest):
                 check = self.run_cli("build")["review_prep"]["mechanical_check"]
                 self.assertEqual(check["unresolved_count"], 1)
                 listing = (self.specs / "markdown/_project/open-questions.md").read_text()
-                self.assertIn("確認待ち　1件", listing)
+                self.assertIn("確認待ちの論点（1件）", listing)
                 self.assertEqual(listing.count(topic), 1)
                 self.assertIn("count", next(line for line in listing.splitlines() if topic in line))
 
@@ -2459,7 +2461,7 @@ class WorkflowTest(ProjectTest):
         self.write(params, data)
         self.run_cli("build")
         digest = (self.specs / "markdown/_project/digest.md").read_text()
-        self.assertIn("承認後に変わった項目 1件", digest)
+        self.assertIn("承認後に変わった項目（1件）", digest)
         self.assertIn("空文字の結果", digest)
 
     def test_param_type_change_in_review_prep_and_presentation(self):
@@ -3381,7 +3383,7 @@ class WorkflowTest(ProjectTest):
         def assert_current_approved():
             self.run_cli("build")
             digest = (self.specs / "markdown/_project/digest.md").read_text()
-            self.assertIn("承認後に変わった項目 0件", digest)
+            self.assertIn("承認後に変わった項目（0件）", digest)
             matrix = (self.specs / "markdown/_project/matrix.md").read_text()
             self.assertIn("| 承認済みあり |", matrix)
             self.assertNotIn("| 未承認のみ |", matrix)
@@ -3397,7 +3399,7 @@ class WorkflowTest(ProjectTest):
         self.write(test, {**self.read(test), "title": "未承認の編集"})
         self.run_cli("build")
         digest = (self.specs / "markdown/_project/digest.md").read_text()
-        self.assertIn("承認後に変わった項目 1件", digest)
+        self.assertIn("承認後に変わった項目（1件）", digest)
         self.assertIn(TEST, digest)
         matrix = (self.specs / "markdown/_project/matrix.md").read_text()
         self.assertIn("未承認のみ", matrix)
@@ -4587,7 +4589,7 @@ class WorkflowTest(ProjectTest):
                 self.assertNotIn(result["revision"].encode(), content)
             self.assertEqual(hashlib.sha256(content).hexdigest(), ref["hash"])
         detail = (self.root / shown["detail"][0]["path"]).read_text()
-        for term in ("確認ダイジェスト", "承認対象と影響範囲", "差分", "未決事項",
+        for term in ("確認ダイジェスト", "承認対象と影響範囲", "差分", "決まっていないこと",
                      "承認するとどうなるか"):
             self.assertIn(term, detail)
         approved = self.approve(shown)
@@ -5689,7 +5691,7 @@ class WorkflowTest(ProjectTest):
             self.run_cli("build")
             self.assertEqual(self.run_cli("next")["generated_state"], "current")
             listing = (self.specs / "markdown/_project/open-questions.md").read_text()
-            self.assertIn("確認待ち　1件", listing)
+            self.assertIn("確認待ちの論点（1件）", listing)
             self.assertEqual(listing.count(pending["what"]), 1)
             for path in outputs:
                 self.assertNotIn("機械チェック", path.read_text())
@@ -5715,9 +5717,9 @@ class WorkflowTest(ProjectTest):
                 self.assertEqual(after["stop_reasons"], before["stop_reasons"])
                 self.assertEqual(after["generated_state"], "stale")
             self.run_cli("build")
-            self.assertIn("未決事項　1件", questions.read_text())
-            self.assertIn("確認待ち　1件", questions.read_text())
-            self.assertIn("上限", questions.read_text().split("確認待ち　1件")[1])
+            self.assertIn("決まっていないこと（1件）", questions.read_text())
+            self.assertIn("確認待ちの論点（1件）", questions.read_text())
+            self.assertIn("上限", questions.read_text().split("確認待ちの論点（1件）")[1])
             self.assertEqual(self.run_cli("status")["generated_state"], "current")
 
     def test_generated_state_tracks_stop_reason_without_phase_change(self):

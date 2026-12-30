@@ -2,10 +2,7 @@
 
 # 変更提案　count
 
-[← 変更提案一覧へ戻る](../_project/changes.md)　[← 仕様目次へ戻る](../../spec.md)
-
-生成物につき編集禁止。
-正本は specs/changes の変更記録である。
+[仕様目次](../../spec.md) ＞ [変更提案](../_project/changes.md) ＞ 変更提案　count
 
 ## 提案内容
 
@@ -52,3 +49,8 @@ specs/intake/count.source-map.yaml
 | 根拠の位置 | 対応状態 | 項目 |
 |---|---|---|
 | 送信結果 | 対応済み | [入力の長さを確認できる（REQ-COUNT-001）](../items/REQ-COUNT-001.md)、[送信時の文字数（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md)、[文字数表示の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md) |
+
+---
+
+生成物につき編集禁止。
+正本は specs/changes の変更記録である。

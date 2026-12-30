@@ -8,6 +8,7 @@
 確認ダイジェスト・トレーサビリティ対応表・繋がり図・変更提案の
 判定は3.00の意味で変換層が組み立て、ここでは同じ見せ方で描く。
 """
+from collections import Counter
 from html import escape
 import os
 import pathlib
@@ -1187,21 +1188,47 @@ def _alert(kind, body_lines):
             for body in body_lines for ln in str(body).splitlines() or [""]]
 
 
+def _details(title, lines):
+    # 束ねたMarkdownでもリンク先の採番に影響しないよう、見出しを使わない。
+    return ["<details>", f"<summary>{title}</summary>", "", *lines, "", "</details>"]
+
+
+def _item_state(it):
+    return "、".join(it.get("state_labels") or [it.get("status", "")])
+
+
+_STATE_GUIDES = {
+    "変更対象外": "現在の変更提案で追加・更新・削除の対象になっていない項目",
+    "承認前": "変更提案の対象で、まだ承認されていない項目",
+    "提示待ち": "承認の判断に使う資料の提示を待っています。",
+    "承認待ち": "提示された内容を確認し、承認するか判断してください。",
+    "提示中": "この承認資料に含まれる項目",
+    "承認済み": "変更の内容が承認された項目",
+    "完了": "変更の実装と確認が完了した項目",
+    "取り下げた変更の対象": "対象の変更提案が取り下げられた項目",
+    "承認後に変更": "承認時の内容から変わったため、再確認が必要です。",
+    "未決事項あり": "回答や判断が必要な事項があります。",
+}
+
+
+def _state_guide(it):
+    labels = it.get("state_labels") or [it.get("status")]
+    return "。".join(_STATE_GUIDES[label].rstrip("。") for label in labels if label in _STATE_GUIDES)
+
+
 def render(it):
     itype = it.get("type")
     lines = [f"### {it['id']} {' '.join(str(it['title']).splitlines())}", ""]
     if it.get("description"):
         lines += [str(it["description"]).strip(), ""]
     _ordered = _ordered_fields(it)
-    # 基本情報は決まった欄だけを決まった順で、概要・理由の直後に
-    # 置く（HTML側と同じ欄・同じ順序・同じ位置）。
     _basic = []
     for _bk in BASIC_KEYS:
         _bv = it.get(_bk)
         if _bv in (None, "", []):
             continue
         if _bk == "status":
-            _fv = "、".join(it.get("state_labels") or [str(_bv)])
+            _fv = _item_state(it)
         elif _bk == "domain":
             _fv = next((d["title"] for d in _proj.get("domains") or []
                         if d["id"] == _bv), _bv)
@@ -1213,32 +1240,10 @@ def render(it):
             _fv = str(vlabel(_bk, _bv))
         _basic.append((_bk, _fv))
     _basic_keys = {_bk for _bk, _ in _basic}
-    _basic_done = False
-    _summary_marked = False
-
-    def _end_summary():
-        # Sentinel marking where the 概要 section (description,
-        # layout, rationale) ends and the generated sections
-        # begin, so the contents list can be placed there even
-        # when the description carries its own headings (#579).
-        # The caller strips it; it never reaches the output.
-        nonlocal _summary_marked
-        if not _summary_marked:
-            lines.append("\x00tora-summary-end\x00")
-            _summary_marked = True
-
-    def _flush_basic():
-        nonlocal _basic_done
-        if _basic and not _basic_done:
-            _end_summary()
-            lines.append("#### 基本情報")
-            lines.append("| 項目 | 内容 |")
-            lines.append("|---|---|")
-            for _bk, _fv in _basic:
-                _name = _BASIC_LABELS.get(_bk) or label(_bk, None, itype)
-                lines.append(f"| {_md_cell(_name)} | {_md_cell(_fv)} |")
-            lines.append("")
-            _basic_done = True
+    if it.get("rationale"):
+        lines += [f"**理由**: {str(it['rationale']).strip()}", ""]
+    # 概要と理由の直後を状態とページ内目次の挿入位置にする。
+    lines.append("\x00tora-summary-end\x00")
 
     for k in _ordered:
         v = it[k]
@@ -1246,11 +1251,8 @@ def render(it):
             continue
         if itype == "specification" and k == "examples":
             continue  # abolished field (#624): validate warns to remove it
-        if k in _basic_keys:
+        if k in _basic_keys or k == "rationale":
             continue
-        if k != "rationale":
-            _flush_basic()
-            _end_summary()
         if k == "screen_image":
             image = _data["images"][v]
             src = data_uri(image_mime(image), image) if _data["single"] else f"../_project/assets/{asset_name(image)}"
@@ -1271,9 +1273,6 @@ def render(it):
                 for x in v:
                     lines += _row_lines(x, k)
                 lines.append("")
-        elif k == "rationale":
-            lines += [f"**理由**: {str(v).strip()}", ""]
-            _flush_basic()
         elif (k == "uses_terms" or k in _REG_REF_TABLES) and isinstance(v, list) and v and all(isinstance(x, str) for x in v):
             _rt = _reg_ref_table(k, v)
             if _rt is not None:
@@ -1334,7 +1333,6 @@ def render(it):
                     lines += ["#### 分岐", "| 段階 | 条件 | 分岐先 |", "|---|---|---|"] + _br + [""]
         else:
             lines += [f"#### {label(k, None, itype)}", fmt_value(v, k, True), ""]
-    _flush_basic()
     if itype == "job" and not it.get("job_dependencies"):
         # A job that declares no dependencies of its own can still be
         # a predecessor of other jobs; show the flow in its file too.
@@ -1344,6 +1342,10 @@ def render(it):
             _note = _DIAGRAM_NOTES.get(("job", "job_dependencies"))
             if _note:
                 lines += [f"*{_note}*", ""]
+    if _basic:
+        rows = [[_BASIC_LABELS.get(k) or label(k, None, itype), value]
+                for k, value in _basic]
+        lines += _details("基本情報", _md_table(["項目", "内容"], rows)) + [""]
     return "\n".join(lines)
 
 # この並び順は生成Markdownの読み順である。tora-implement の plan.py の TYPE_ORDER（実装計画の作業順序）とは別の軸であり、意図的に異なる。
@@ -1787,9 +1789,9 @@ def _write_generated_items(items_dir) -> None:
         # reader who opened this file first: the relative path
         # from wherever the item file sits.
         _back = os.path.relpath(items_dir.parent / "spec.md", dest_dir).replace(os.sep, "/")
-        # An identification line at the top of the body (#585),
+        # An identification line at the foot of the body (#585),
         # so a printed or copied item file says on its own which
-        # project and item it is, at what version and state,
+        # project and item it is, at what version,
         # with missing values left out. The scope note keeps
         # a single item from being mistaken for the whole spec.
         def _ident_text(v):
@@ -1808,18 +1810,10 @@ def _write_generated_items(items_dir) -> None:
             _ident.append(f"版: {_ident_text(it['version'])}")
         if it.get("updated") not in (None, ""):
             _ident.append(f"更新日: {_ident_text(it['updated'])}")
-        if it.get("status") not in (None, ""):
-            _st = str(vlabel("status", it["status"]))
-            _st_raw = str(it["status"])
-            _ident.append("状態: " + _ident_text(
-                _st if _st == _st_raw else f"{_st}（{_st_raw}）"))
-        out: list[str] = [f"# {' '.join(str(it.get('title') or '').splitlines())}", "",
-                          "> 識別: " + "｜".join(_ident), ">",
-                          "> 生成物につき編集禁止。\n> 正本は specs/ のYAMLである。",
-                          "> このファイルは現在の項目のみを載せており、全仕様ではない。", "",
-                          f"[← 仕様目次へ戻る]({_back})", ""]
-        if "変更対象外" in (it.get("state_labels") or [it.get("status")]):
-            out += [OUTSIDE_CHANGE_GUIDE, ""]
+        title = " ".join(str(it.get("title") or "").splitlines())
+        kind = vlabel("type", it.get("type"))
+        out = [f"# {title}", "",
+               f"[仕様目次]({_back}) ＞ {kind} ＞ {_md_link_text(_item_display_name(it['id']))}", ""]
         # Previous/next links (#668), at the top for a reader who
         # just landed and again at the foot for one who read to
         # the end. The first/last item simply lacks that side.
@@ -1836,7 +1830,6 @@ def _write_generated_items(items_dir) -> None:
         _prevnext = "　｜　".join(_prevnext_parts)
         if _prevnext:
             out += [_prevnext]
-        _header_len = len(out)
 
         def _id_link(m, _from=dest_dir):
             _t = m.group(0)
@@ -1874,11 +1867,14 @@ def _write_generated_items(items_dir) -> None:
         _cur_reg = None
         _in_prose = True
         _desc_headed = False
-        _summary_end = None
         for line in body_lines:
             if line == "\x00tora-summary-end\x00":
-                if _desc_headed and _summary_end is None:
-                    _summary_end = len(out)
+                state = _item_state(it)
+                if state:
+                    guide = _state_guide(it)
+                    out += [f"> **状態**: {state}" + (f"（{guide}）" if guide else ""), ""]
+                _toc_at = len(out)
+                _in_prose = False
                 continue
             # The description opens the body as its own section, so
             # the whole page is divided into sections. render() puts
@@ -1916,6 +1912,8 @@ def _write_generated_items(items_dir) -> None:
             if line.startswith("#### "):
                 _in_prose = False
                 line = "## " + line[5:]
+            if line == "<details>":
+                _cur_reg = None
             if line.startswith("## "):
                 _cur_reg = None
                 for _heading, _mdfile, _rpat, _ranchors in _reg_links:
@@ -1977,7 +1975,6 @@ def _write_generated_items(items_dir) -> None:
         _heads = []
         _all_heads = []
         _fence = None
-        _toc_at = _summary_end if _summary_end is not None else _header_len
         for _i, ln in enumerate(out):
             _fm = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", ln)
             if _fence is None and _fm and not (_fm.group(1)[0] == "`" and "`" in _fm.group(2)):
@@ -2021,8 +2018,12 @@ def _write_generated_items(items_dir) -> None:
             _toc = [f"- {_md_link(_h, '#' + _anchors[_i])}" for _i, _h in _heads]
             _pre = [] if _toc_at == 0 or not out[_toc_at - 1].strip() else [""]
             out = out[:_toc_at] + _pre + ["## ページ内目次", ""] + _toc + [""] + out[_toc_at:]
+        out += ["", "---", ""]
         if _prevnext:
-            out += ["", "---", "", _prevnext]
+            out += [_prevnext, ""]
+        out += ["> 識別: " + "｜".join(_ident), ">",
+                "> 生成物につき編集禁止。", "> 正本は specs/ のYAMLである。",
+                "> このファイルは現在の項目のみを載せており、全仕様ではない。"]
         text = "\n".join(out).rstrip("\n") + "\n"
         (dest_dir / f"{it['id']}.md").write_text(text, encoding="utf-8")
         count += 1
@@ -2162,14 +2163,17 @@ def _coverage_guide(labels):
     return lines
 
 
-def _page(title, back, note, sections):
-    out = [f"# {title}", "", back, ""]
-    if note:
-        out += [note, ""]
+def _page(title, note, sections, *, change=False):
+    back = "[仕様目次](../../spec.md)"
+    if change:
+        back += " ＞ [変更提案](../_project/changes.md)"
+    out = [f"# {title}", "", f"{back} ＞ {_md_link_text(title)}", ""]
     for heading, lines in sections:
         if heading:
             out += [f"## {heading}", ""]
         out += list(lines) + [""]
+    if note:
+        out += ["---", "", note]
     return "\n".join(out).rstrip("\n") + "\n"
 
 
@@ -2268,17 +2272,63 @@ def _proposal_sections(data):
     return sections
 
 
-def _topic_table(rows, items_dir, proj_dir):
-    return _md_table(["項目・変更ID", "内容"],
-                     [[_question_cell(row, items_dir, proj_dir), row["text"]] for row in rows])
+def _topics_title(questions, confirmations):
+    title = f"決まっていないこと（{len(questions)}件）"
+    if not _data.get("single"):
+        title += f"・確認待ちの論点（{len(confirmations)}件・レビュー以前）"
+    return title
+
+
+def _topic_sections(questions, confirmations, items_dir, proj_dir, *, listing=False):
+    sections = []
+    if questions or not listing:
+        title = "一覧" if listing else f"決まっていないこと（{len(questions)}件）"
+        rows = [[_question_cell(row, items_dir, proj_dir), row["text"]] for row in questions]
+        sections.append((title, _md_table(["項目・変更ID", "内容"], rows)))
+    if confirmations:
+        # 表示だけをまとめる。件数は集約前の論点数、対象の順序は入力順を保つ。
+        grouped = {}
+        for row in confirmations:
+            target = _question_cell(row, items_dir, proj_dir)
+            grouped.setdefault(row["text"], []).append(target)
+        rows = [["、".join(targets), text] for text, targets in grouped.items()]
+        sections.append((f"確認待ちの論点（{len(confirmations)}件）",
+                         _md_table(["項目・変更ID", "内容"], rows)))
+    return sections
+
+
+def _registration_summary(digest):
+    # 論点数は表に出し、項目ごとの登録数は元の集計からそのまま表示する。
+    summary = digest.get("confirmation_summary", "")
+    return summary.partition("　項目の確認待ち　")[2]
+
+
+def _next_actions(actions):
+    lines = ["> **次にすること**", ">"]
+    if len(actions) == 1:
+        return lines + [f"> {actions[0]}"]
+    return lines + [f"> {i}. {action}" for i, action in enumerate(actions, 1)]
+
+
+_COVERAGE_LABELS = {
+    "承認済みあり": "承認済みのテストがある項目",
+    "接続あり・承認未確認": "テストはあるが承認が未確認の項目",
+    "未承認のみ": "未承認のテストしかない項目",
+    "削除済みのみ": "削除済みのテストしかない項目",
+    "TEST未接続": "テストがつながっていない項目",
+}
 
 
 def _digest_sections(items_dir, proj_dir):
     digest = _data.get("digest") or {}
     questions = digest.get("questions") or []
     confirmations = digest.get("confirmations") or []
+    topics = _topic_sections(questions, confirmations, items_dir, proj_dir)
     if digest.get("delta"):
-        sections = [(None, [f"変更ID　{digest['change_id']}　基準リビジョン　{digest['base_label']}"])]
+        actions = ["承認対象と影響範囲、差分を確認し、承認するか判断してください。"]
+        if questions or confirmations:
+            actions.append("決まっていないことや確認待ちの論点に回答してください。")
+        sections = [(None, _next_actions(actions)), (None, [f"変更ID　{digest['change_id']}　基準リビジョン　{digest['base_label']}"])]
         sections.extend(_proposal_sections(digest))
         if digest.get("route"):
             sections.append(("工程の重さ", _route_lines(digest["route"])))
@@ -2289,9 +2339,9 @@ def _digest_sections(items_dir, proj_dir):
             target_rows.append([operation, "、".join(
                 _node_cell(t["key"], t["label"], items_dir, proj_dir)
                 for t in targets) or "なし"])
-        sections.append(("承認対象と影響範囲", [
+        sections.append((None, _details("承認対象と影響範囲", [
             "対象とその上流の仕様が、この詳細に含まれます。", "",
-        ] + _md_table(["操作", "項目・登録簿"], target_rows)))
+        ] + _md_table(["操作", "項目・登録簿"], target_rows))))
         differences = []
         setting_changes = digest.get("setting_changes") or []
         if setting_changes:
@@ -2311,28 +2361,52 @@ def _digest_sections(items_dir, proj_dir):
                   _node_cell(c["key"], c["label"], items_dir, proj_dir),
                   "、".join(c["fields"])] for c in changes]))
         sections.append(("差分", differences))
-        sections.append(("未決事項", _topic_table(questions, items_dir, proj_dir)))
-        if confirmations:
-            sections.append(("確認待ち", _topic_table(confirmations, items_dir, proj_dir)))
+        sections.extend(topics)
         sections.append(("承認するとどうなるか",
                          list(digest.get("approval_guide") or [])))
         return sections
     waiting = digest.get("waiting") or []
     changed = digest.get("changed") or []
     counts = digest.get("coverage_counts") or {}
-    summary = f"承認待ち {len(waiting)}件　未決事項 {len(questions)}件　"
-    summary += f"承認後に変わった項目 {len(changed)}件"
-    sections = []
-    sections.append(("確認の要点", [summary, "", digest.get("confirmation_summary", ""), "",
-        f"承認待ち、未決事項、{'確認待ち、' if confirmations else ''}承認後に変わった項目を先に確認してください。"
-        if waiting or questions or confirmations or changed else
-        "承認待ち、未決事項、承認後に変わった項目はありません。"]))
-    waiting_rows = _md_table(
-        ["変更ID", "提案", "工程", "次の行動"],
-        [[_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir)),
-          w["proposal"], w["phase"], w["guide"]]
-         for w in waiting])
-    sections.append(("承認待ち", [digest["waiting_hint"]] if digest.get("waiting_hint") else waiting_rows))
+    actions = []
+    if waiting:
+        ids = "、".join(_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir))
+                       for w in waiting)
+        actions.append(f"承認待ちの変更「{ids}」の差分と詳細を確認し、承認するか判断してください。")
+    pending = []
+    if questions:
+        pending.append(f"決まっていないこと{len(questions)}件")
+    if confirmations:
+        pending.append(f"確認待ちの論点{len(confirmations)}件")
+    if pending:
+        actions.append("と".join(pending) + "に回答してください。")
+    if changed:
+        actions.append(f"承認後に変わった項目{len(changed)}件を再確認してください。")
+    summary = _md_table(["数えるもの", "件数"], [
+        ["承認待ちの変更（承認の判断が必要なもの）", f"{len(waiting)}件"],
+        ["決まっていないこと（回答・判断が必要なもの）", f"{len(questions)}件"],
+        ["確認待ちの論点（レビュー以前のもの）", f"{len(confirmations)}件"],
+        ["承認後に変わった項目（再確認が必要なもの）", f"{len(changed)}件"],
+    ])
+    if registrations := _registration_summary(digest):
+        summary += ["", f"項目の確認待ち　{registrations}"]
+        # 変更提案がない場合や承認以降の登録は、論点が0件でも項目に残る。
+        targets = [_item_cell(key, items_dir, proj_dir) for key, item in items.items()
+                   if item.get("pending_confirmations")]
+        if targets:
+            counts_label = registrations.removesuffix("（登録数）")
+            actions.append(f"項目の確認待ち（{counts_label}）は、"
+                           f"{'、'.join(targets)}の「確認待ち」欄で確認してください。")
+    sections = [
+        (None, _next_actions(actions or ["現在、確認や回答が必要な事項はありません。"])),
+        ("確認の要点", summary),
+    ]
+    waiting_rows = _md_table(["変更", "内容"], [
+        [_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir)),
+         f"{w['proposal']}　工程は{w['phase']}です。{w['guide']}"]
+        for w in waiting])
+    sections.append((f"承認待ちの変更（{len(waiting)}件）",
+                     [digest["waiting_hint"]] if digest.get("waiting_hint") else waiting_rows))
     preserved_rows = [[_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir)), behavior]
                       for w in waiting for behavior in w.get("preserved_behaviors") or []]
     if preserved_rows:
@@ -2344,10 +2418,8 @@ def _digest_sections(items_dir, proj_dir):
     if route_rows:
         sections.append(("工程の重さ", _md_table(
             ["変更ID", "ルート", "理由"], route_rows)))
-    sections.append(("未決事項", _topic_table(questions, items_dir, proj_dir)))
-    if confirmations:
-        sections.append(("確認待ち", _topic_table(confirmations, items_dir, proj_dir)))
-    sections.append(("承認後に変わった項目", _md_table(
+    sections.extend(topics)
+    sections.append((f"承認後に変わった項目（{len(changed)}件）", _md_table(
         ["対象", "承認時の変更ID", "現在の状態"],
         [[_node_cell(c["key"], c["label"], items_dir, proj_dir),
           "、".join(_md_link(x["id"], _change_rel(x["stem"], items_dir, proj_dir))
@@ -2356,12 +2428,13 @@ def _digest_sections(items_dir, proj_dir):
     decisions = digest.get("decisions") or {}
     for heading, key in (("決まったこと", "agreed"),
                          ("おまかせで決めたこと", "delegated")):
-        sections.append((heading, _md_table(
+        rows = decisions.get(key) or []
+        sections.append((None, _details(f"{heading}（{len(rows)}件）", _md_table(
             ["決定記録・変更ID", "内容", "委任範囲・理由"],
             [[_source_cell(d, items_dir, proj_dir), d["text"], d["note"]]
-             for d in decisions.get(key) or []])))
+             for d in rows]))))
     targets = digest.get("targets") or []
-    sections.append(("承認対象と影響範囲", _md_table(
+    sections.append((None, _details("承認対象と影響範囲", _md_table(
         ["変更ID", "状態", "対象", "影響候補"],
         [[_md_link(t["id"], _change_rel(t["stem"], items_dir, proj_dir)),
           " ".join(filter(None, (t["state"], t.get("approval_notice")))),
@@ -2369,13 +2442,15 @@ def _digest_sections(items_dir, proj_dir):
                     for k, label in zip(t["target_keys"], t["targets"])) or "なし",
           "、".join(_node_cell(k, label, items_dir, proj_dir)
                     for k, label in zip(t["impact_keys"], t["impacts"])) or "なし"]
-         for t in targets])))
+         for t in targets]))))
     sections.append(("承認するとどうなるか",
                      list(digest.get("approval_guide") or [])))
-    coverage_line = "　".join(f"{label} {count}件" for label, count in counts.items())
-    sections.append(("テスト到達", [
-        coverage_line, "",
-        *_coverage_guide(counts), "",
+    coverage = _md_table(["状態", "件数"], [
+        [_COVERAGE_LABELS.get(label, label), f"{count}件"] for label, count in counts.items()
+    ])
+    sections.append(("テストのつながり", [
+        *coverage, "",
+        *_details("テストのつながりの見方", _coverage_guide(counts)), "",
         "[トレーサビリティ対応表](matrix.md)"]))
     return sections
 
@@ -2383,8 +2458,7 @@ def _digest_sections(items_dir, proj_dir):
 def _write_digest(items_dir, proj_dir):
     text = _page(
         "確認ダイジェスト",
-        "[← 仕様目次へ戻る](../../spec.md)",
-        "生成物につき編集禁止。\n承認の判断に必要な要点を集めたページである。",
+        "生成物につき編集禁止。\n承認の判断に必要な要点を集めたページです。",
         _digest_sections(items_dir, proj_dir))
     (proj_dir / "digest.md").write_text(text, encoding="utf-8")
 
@@ -2410,7 +2484,7 @@ def _write_matrix(items_dir, proj_dir):
     if rows:
         coverage += ["", *_coverage_guide({row[1] for row in rows})]
     sections = [
-        ("テスト到達", coverage),
+        ("テストのつながり", coverage),
         ("直接の参照", _md_table(["項目", "関係", "参照先"], ref_rows)),
         ("繋がり図", ([diagram, "",
                        "*読み方　矢印は参照する側から参照先へ向かい、ラベルは関係の種類を表す。*"]
@@ -2418,8 +2492,7 @@ def _write_matrix(items_dir, proj_dir):
     ]
     text = _page(
         "トレーサビリティ対応表",
-        "[← 仕様目次へ戻る](../../spec.md)",
-        "生成物につき編集禁止。\n各項目へテストが到達しているかと、"
+        "生成物につき編集禁止。\n各項目とテストのつながりと、"
         "項目同士の直接の参照を集めたページである。",
         sections)
     (proj_dir / "matrix.md").write_text(text, encoding="utf-8")
@@ -2441,7 +2514,6 @@ def _write_graph(items_dir, proj_dir):
     ]
     text = _page(
         "繋がり図",
-        "[← 仕様目次へ戻る](../../spec.md)",
         "生成物につき編集禁止。\n項目と登録簿の繋がり全体と、"
         "上流から下流への経路を集めたページである。",
         sections)
@@ -2488,7 +2560,6 @@ def _write_jobs(items_dir, proj_dir):
             for i in sorted(jobs)])
     text = _page(
         "ジョブ依存図",
-        "[← 仕様目次へ戻る](../../spec.md)",
         "生成物につき編集禁止。\nジョブ同士の依存を集めたページである。",
         [(None, body)])
     (proj_dir / "jobs.md").write_text(text, encoding="utf-8")
@@ -2559,10 +2630,8 @@ def _write_change_detail(tora, items_dir, changes_dir):
         sections.append(("原典対応表", lines))
     text = _page(
         f"変更提案　{tora['id']}",
-        "[← 変更提案一覧へ戻る](../_project/changes.md)　"
-        "[← 仕様目次へ戻る](../../spec.md)",
         "生成物につき編集禁止。\n正本は specs/changes の変更記録である。",
-        sections)
+        sections, change=True)
     (changes_dir / f"change-{tora['stem']}.md").write_text(
         text, encoding="utf-8")
 
@@ -2584,10 +2653,10 @@ def _write_project_common(items_dir):
         ["目的", _md_project_purpose(project.get("purpose"))],
         ["対象範囲", project.get("scope", "")],
         ["対象領域", "、".join(d["title"] for d in _proj.get("domains") or []) or "なし"],
-        ["有効パック", "、".join(_proj.get("packs") or [])],
-        ["項目数", counts.get("項目", "")],
-        ["登録数", counts.get("登録", "")],
-        ["変更単位数", counts.get("変更単位", "")],
+        ["有効な機能パック", "、".join(_proj.get("packs") or [])],
+        ["仕様項目", counts.get("項目", "")],
+        ["登録簿の登録件数", counts.get("登録", "")],
+        ["変更のまとまり", counts.get("変更単位", "")],
     ]
     sections.append(("プロジェクト", _md_table(["項目", "内容"], info_rows)))
     req_rows = []
@@ -2627,7 +2696,6 @@ def _write_project_common(items_dir):
              for c in components if isinstance(c, dict)])))
     text = _page(
         "プロジェクト概要",
-        "[← 仕様目次へ戻る](../../spec.md)",
         _proj.get("notice", ""),
         sections)
     (proj_dir / "project.md").write_text(text, encoding="utf-8")
@@ -2648,7 +2716,6 @@ def _write_project_common(items_dir):
             body = body[1:]
         text = _page(
             title,
-            "[← 仕様目次へ戻る](../../spec.md)",
             f"生成物につき編集禁止。\n正本は specs/yaml/{_REGISTRY_SOURCE.get(stem, fname)} である。",
             [(None, body)])
         (proj_dir / f"registry-{stem}.md").write_text(text, encoding="utf-8")
@@ -2661,7 +2728,6 @@ def _write_project_common(items_dir):
             body = body[1:]
         text = _page(
             "用語集",
-            "[← 仕様目次へ戻る](../../spec.md)",
             "生成物につき編集禁止。\n正本は specs/yaml/glossary.yaml である。",
             [(None, body)])
         (proj_dir / "registry-glossary.md").write_text(text, encoding="utf-8")
@@ -2670,7 +2736,6 @@ def _write_project_common(items_dir):
     if screen_diagram:
         text = _page(
             "画面遷移図",
-            "[← 仕様目次へ戻る](../../spec.md)",
             "生成物につき編集禁止。\n全画面の遷移を集めたページである。",
             [(None, [screen_diagram, "",
                      "*読み方　矢印は遷移の向きを表し、ラベルは操作と条件を表す。*"])])
@@ -2679,7 +2744,6 @@ def _write_project_common(items_dir):
     if data_diagram:
         text = _page(
             "データ関係図",
-            "[← 仕様目次へ戻る](../../spec.md)",
             "生成物につき編集禁止。\nデータ項目同士の関係を集めたページである。",
             [(None, [data_diagram, "",
                      "*読み方　矢印は参照する側から参照先へ向かい、ラベルは参照する項目名や関係の種類を表す。*"])])
@@ -2688,15 +2752,16 @@ def _write_project_common(items_dir):
     digest = _data.get("digest") or {}
     questions = digest.get("questions") or []
     confirmations = digest.get("confirmations") or []
+    # 承認資料では確認待ちの論点をダイジェストにだけ載せる。
+    if _data.get("single"):
+        confirmations = []
     if questions or confirmations:
-        title = f"未決事項　{len(questions)}件"
-        listing = [("一覧", _topic_table(questions, items_dir, proj_dir))] if questions else []
-        if confirmations:
-            heading = digest.get("confirmation_summary", f"確認待ち　{len(confirmations)}件")
-            listing.append((heading, _topic_table(confirmations, items_dir, proj_dir)))
+        title = _topics_title(questions, confirmations)
+        listing = _topic_sections(questions, confirmations, items_dir, proj_dir, listing=True)
+        if registrations := _registration_summary(digest):
+            listing.append((None, [f"項目の確認待ち　{registrations}"]))
         text = _page(
             title,
-            "[← 仕様目次へ戻る](../../spec.md)",
             "生成物につき編集禁止。", listing)
         (proj_dir / "open-questions.md").write_text(text, encoding="utf-8")
 
@@ -2717,12 +2782,56 @@ def _write_project_common(items_dir):
             ["変更ID", "提案", "工程", "対象"], rows)))
     text = _page(
         "変更提案",
-        "[← 仕様目次へ戻る](../../spec.md)",
         f"生成物につき編集禁止。\n変更提案は{len(changes)}件である。",
         sections or [(None, ["変更提案はない。"])])
     (proj_dir / "changes.md").write_text(text, encoding="utf-8")
     for change in changes:
         _write_change_detail(change, items_dir, changes_dir)
+
+
+def _index_items():
+    out = [f"## 仕様項目（{len(items)}件）", ""]
+    if not items:
+        return out + ["ありません。", ""]
+    # 追加の印も含めて比較し、例外行には状態の組み合わせを省略せずに載せる。
+    states = Counter(_item_state(it) for it in items.values())
+    common, count = states.most_common(1)[0]
+    if count == len(items):
+        out += [f"全項目が「{common}」です。", ""]
+    else:
+        out += [f"状態の記載がない項目は「{common}」です。", ""]
+    if any("変更対象外" in state for state in states):
+        out += [OUTSIDE_CHANGE_GUIDE, ""]
+    by_type = {}
+    for it in select_items(lambda it: True):
+        by_type.setdefault(it.get("type"), []).append(it)
+    for type_word, group in by_type.items():
+        rows = []
+        for it in group:
+            link = _item_link(it["id"], f"markdown/items/{it['id']}.md")
+            state = _item_state(it)
+            if state != common:
+                link += f"（{state}）"
+            rows.append([link, it.get("summary") or it.get("description", "")])
+        title = f"{vlabel('type', type_word)}（{len(group)}件）"
+        out += _details(title, _md_table(["項目", "概要"], rows)) + [""]
+    return out
+
+
+def _index_registries():
+    rows = []
+    for fname, lines in _APPENDICES:
+        stem = fname[:-5]
+        title = next((line[3:] for line in lines if line.startswith("## ")), stem)
+        entries = _registry(fname, next(iter(_registries.get(stem, {"": []}))))
+        rows.append((fname, title, len(entries)))
+    if terms := _registry("glossary.yaml", "terms"):
+        rows.append(("glossary.yaml", "用語集", len(terms)))
+    return [
+        f"- [{title}](markdown/_project/registry-{fname[:-5]}.md)（{count}件）"
+        f" — {_REGISTRY_DESCRIPTIONS.get(fname, '')}"
+        for fname, title, count in rows
+    ]
 
 
 def _write_generated_index(items_dir):
@@ -2731,83 +2840,60 @@ def _write_generated_index(items_dir):
     digest = _data.get("digest") or {}
     questions = digest.get("questions") or []
     confirmations = digest.get("confirmations") or []
-    out = ["# 仕様目次", ""]
-    out += [f"目的: {_md_cell(_md_project_purpose(project.get('purpose')))}", ""]
+    counts = _proj.get("counts") or {}
+    packs = _proj.get("packs") or []
+    changes = counts.get("変更単位", len(_data.get("changes") or []))
+    registrations = counts.get("登録", 0)
+    out = ["# 仕様目次", "", f"目的: {_md_cell(_md_project_purpose(project.get('purpose')))}", ""]
     if project.get("scope"):
         out += [f"対象範囲: {project['scope']}", ""]
-    if _proj.get("notice"):
-        out += [_proj["notice"], ""]
-    question_summary = f"未決事項　{len(questions)}件"
-    topic_summary = question_summary
-    if digest.get("confirmation_summary"):
-        topic_summary += f"　{digest['confirmation_summary']}"
-    elif confirmations:
-        topic_summary += f"　確認待ち　{len(confirmations)}件"
-    if questions or confirmations or digest.get("confirmation_summary"):
-        out += [f"## {topic_summary}", ""]
-    if questions or confirmations:
-        label = "未決事項・確認待ち（レビュー以前）" if confirmations else "未決事項"
-        out += [f"[{label}の一覧へ](markdown/_project/open-questions.md)", ""]
+    digest_link = "[確認ダイジェスト](markdown/_project/digest.md)"
+    if digest.get("delta"):
+        action = f"{digest_link}で、この変更の承認対象と差分を確認してください。"
+    elif waiting := digest.get("waiting"):
+        action = f"承認待ちの変更が{len(waiting)}件あります。{digest_link}で確認してください。"
+    else:
+        action = f"承認待ちの変更はありません。内容を確認する場合は、まず{digest_link}を見てください。"
+    out += _next_actions([action]) + [""]
+    out += ["## この仕様書の規模", ""] + _md_table(["数えるもの", "件数"], [
+        ["仕様項目（要件・仕様・画面・テストなど）", f"{len(items)}件"],
+        ["登録簿の登録件数（用語・設定値・通知などの一覧）", f"{registrations}件"],
+        [f"有効な機能パック（{'・'.join(packs) or 'なし'}）", f"{len(packs)}件"],
+        ["変更のまとまり（承認・実装を進める単位）", f"{changes}件"],
+    ]) + [""]
+    digest_description = ("この変更の承認対象、影響範囲、差分、確認事項" if digest.get("delta")
+                          else "承認待ちの変更、決まっていないこと、承認後に変わった項目、決まったこと、テストのつながり")
+    out += [
+        "## まず読むページ", "",
+        f"- {digest_link} — {digest_description}",
+        "- [プロジェクト概要](markdown/_project/project.md) — 目的・対象範囲・要件・有効な機能パック",
+        f"- [変更提案](markdown/_project/changes.md) — 変更のまとまり{changes}件の一覧と詳細",
+    ]
+    if questions or (confirmations and not _data.get("single")):
+        topics = _topics_title(questions, confirmations)
+        out.append(f"- [{topics}の一覧](markdown/_project/open-questions.md)")
+    out.append("")
+    if summary := _registration_summary(digest):
+        prefix = "" if questions or confirmations else "確認待ちの論点（0件・レビュー以前）　"
+        out += [f"{prefix}項目の確認待ち　{summary}", ""]
     if _data.get("overview") and not _data.get("single"):
         out += ["![プロジェクト概要図](markdown/_project/assets/overview.svg)", ""]
-    common = [
-        ("概要", _md_link("プロジェクト概要", "markdown/_project/project.md"),
-         "目的・対象範囲・要件・有効パックを集めたページ"),
-        ("確認", _md_link("確認ダイジェスト", "markdown/_project/digest.md"),
-         "承認待ち・未決事項・承認後に変わった項目・決まったこと・テスト到達を集めたページ"),
-        ("変更", _md_link("変更提案", "markdown/_project/changes.md"),
-         f"変更提案{len(_data.get('changes') or [])}件の一覧と詳細"),
-        ("対応表", _md_link("トレーサビリティ対応表", "markdown/_project/matrix.md"),
-         "テスト到達と直接の参照を集めたページ"),
-        ("図", _md_link("繋がり図", "markdown/_project/graph.md"),
-         "項目と登録簿の繋がりと下流への経路を集めたページ"),
+    diagrams = [
+        ("matrix", "トレーサビリティ対応表", "テストのつながりと直接の参照"),
+        ("graph", "繋がり図", "項目と登録簿の繋がりと下流への経路"),
+        ("screens", "画面遷移図", "全画面の遷移"),
+        ("data", "データ関係図", "データ項目同士の関係"),
+        ("jobs", "ジョブ依存図", "ジョブ同士の依存"),
     ]
-    if (proj_dir / "screens.md").exists():
-        common.append(("図", _md_link("画面遷移図", "markdown/_project/screens.md"),
-                       "全画面の遷移を集めたページ"))
-    if (proj_dir / "data.md").exists():
-        common.append(("図", _md_link("データ関係図", "markdown/_project/data.md"),
-                       "データ項目同士の関係を集めたページ"))
-    if (proj_dir / "jobs.md").exists():
-        common.append(("図", _md_link("ジョブ依存図", "markdown/_project/jobs.md"),
-                       "ジョブ同士の依存を集めたページ"))
-    for fname, lines in _APPENDICES:
-        stem = fname[:-5]
-        title = next((line[3:] for line in lines
-                      if line.startswith("## ")), stem)
-        rows = _registry(fname, next(iter(_registries.get(stem, {"": []}))))
-        common.append(("登録簿",
-                       _md_link(title, f"markdown/_project/registry-{stem}.md"),
-                       f"{_REGISTRY_DESCRIPTIONS.get(fname, '')}（{len(rows)}件）"))
-    if _registry("glossary.yaml", "terms"):
-        common.append(("登録簿", _md_link("用語集", "markdown/_project/registry-glossary.md"),
-                       f"{_REGISTRY_DESCRIPTIONS['glossary.yaml']}"
-                       f"（{len(_registry('glossary.yaml', 'terms'))}件）"))
-    if questions or confirmations:
-        listing_summary = question_summary
-        if confirmations:
-            listing_summary += f"　確認待ち　{len(confirmations)}件（レビュー以前の論点）"
-        common.append(("未決", _md_link(label, "markdown/_project/open-questions.md"),
-                       f"{listing_summary}を集めたページ"))
-    out += ["## プロジェクト共通", ""] + _md_table(["分類", "ページ", "概要"], common) + [""]
-    if any("変更対象外" in (it.get("state_labels") or [it.get("status")])
-           for it in items.values()):
-        out += [OUTSIDE_CHANGE_GUIDE, ""]
-    by_type = {}
-    for item_id, it in items.items():
-        by_type.setdefault(it.get("type"), []).append(it)
-    for type_word in sorted(by_type, key=lambda t: TYPE_ORDER.get(t, 99)):
-        group = sorted(by_type[type_word], key=lambda x: x["id"])
-        out += [f"## {vlabel('type', type_word)}　{len(group)}件", ""]
-        rows = [[_md_link(f"{it.get('title')}（{it['id']}）",
-                           f"markdown/items/{it['id']}.md"),
-                 "、".join(it.get("state_labels") or [it.get("status", "")]),
-                 it.get("summary") or it.get("description", "")]
-                for it in group]
-        out += _md_table(["項目", "状態", "概要"], rows) + [""]
+    links = [f"- [{title}](markdown/_project/{stem}.md) — {description}"
+             for stem, title, description in diagrams if (proj_dir / f"{stem}.md").exists()]
+    out += _details(f"図と対応表（{len(links)}件）", links) + [""]
+    out += _details(f"登録簿（{registrations}件）", _index_registries() or ["ありません。"]) + [""]
+    out += _index_items()
+    if _proj.get("notice"):
+        out += ["---", "", _proj["notice"]]
     (items_dir.parent / "spec.md").write_text(
         "\n".join(out).rstrip("\n") + "\n", encoding="utf-8")
-
 
 
 def render_markdown(data, *, protect_examples=False):

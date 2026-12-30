@@ -231,7 +231,7 @@ class IntakeTest(ProjectTest):
         self.append({"type": "question", "topic": "空入力"}, {"type": "question", "topic": "表示位置"})
         result = self.run_cli("build")
         self.assertEqual(result["review_prep"]["mechanical_check"]["unresolved_count"], 3)
-        self.assertIn("未決事項　3件", (self.specs / "spec.md").read_text())
+        self.assertIn("決まっていないこと（3件）", (self.specs / "spec.md").read_text())
         questions = (self.specs / "markdown/_project/open-questions.md").read_text()
         for topic in ("空入力", "表示位置", "別の論点"):
             self.assertEqual(questions.count(topic), 1)
@@ -253,7 +253,7 @@ class IntakeTest(ProjectTest):
         judgments = [j for summary in result["changes"][0]["intake"] for j in summary["judgments"]]
         self.assertEqual(len({j["digest"] for j in judgments}), 2)
         self.assertEqual(result["review_prep"]["mechanical_check"]["question_count"], 1)
-        self.assertIn("未決事項　1件", (self.specs / "spec.md").read_text())
+        self.assertIn("決まっていないこと（1件）", (self.specs / "spec.md").read_text())
         for name in ("markdown/_project/open-questions.md", "markdown/_project/digest.md", "spec.html"):
             self.assertIn(f"{topic}（判断事項2件）", (self.specs / name).read_text())
 
@@ -274,7 +274,7 @@ class IntakeTest(ProjectTest):
         self.write(self.map, self.data)
         self.write(self.req, {**self.read(self.req), "open_questions": [question]})
         self.run_cli("build")
-        self.assertIn("未決事項　1件", (self.specs / "spec.md").read_text())
+        self.assertIn("決まっていないこと（1件）", (self.specs / "spec.md").read_text())
         questions = (self.specs / "markdown/_project/open-questions.md").read_text()
         self.assertIn(question, questions)
         self.assertIn(REQ, questions)
@@ -289,10 +289,12 @@ class IntakeTest(ProjectTest):
             index = (self.specs / "spec.md").read_text()
             listing = (self.specs / "markdown/_project/open-questions.md").read_text()
             for content in (index, listing):
-                self.assertIn(f"未決事項　{count}件", content)
-                self.assertEqual("確認待ち　1件" in content, not count)
+                self.assertIn(f"決まっていないこと（{count}件）", content)
+            self.assertIn(f"確認待ちの論点（{1 - count}件・レビュー以前）", index)
+            self.assertEqual("確認待ちの論点（1件）" in listing, not count)
             self.assertEqual(listing.count("表示位置"), 1)
-            self.assertIn("表示位置", listing.split("未決事項　1件" if count else "確認待ち　1件")[1])
+            heading = "## 一覧" if count else "## 確認待ちの論点（1件）"
+            self.assertIn("表示位置", listing.split(heading)[1])
 
     def test_mechanical_check_shows_questions_and_confirmations(self):
         self.data["judgments"] = [{"kind": "unresolved", "topic": "空入力", "reason": "許可するか",

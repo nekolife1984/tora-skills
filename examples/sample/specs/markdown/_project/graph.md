@@ -2,10 +2,7 @@
 
 # 繋がり図
 
-[← 仕様目次へ戻る](../../spec.md)
-
-生成物につき編集禁止。
-項目と登録簿の繋がり全体と、上流から下流への経路を集めたページである。
+[仕様目次](../../spec.md) ＞ 繋がり図
 
 ## 繋がり図
 
@@ -48,3 +45,8 @@ flowchart TD
 | 間接 | [用語集：文字数](registry-glossary.md#文字数) → [文字数の表示（REQ-COUNT-001）](../items/REQ-COUNT-001.md) → [文字数の計算（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md) → [空文字と絵文字の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md) |
 | 間接 | [パラメータ：空文字の結果](registry-params.md#空文字の結果) → [文字数の表示（REQ-COUNT-001）](../items/REQ-COUNT-001.md) → [文字数の計算（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md) |
 | 間接 | [パラメータ：空文字の結果](registry-params.md#空文字の結果) → [文字数の表示（REQ-COUNT-001）](../items/REQ-COUNT-001.md) → [文字数の計算（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md) → [空文字と絵文字の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md) |
+
+---
+
+生成物につき編集禁止。
+項目と登録簿の繋がり全体と、上流から下流への経路を集めたページである。

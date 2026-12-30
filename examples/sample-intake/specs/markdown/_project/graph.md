@@ -2,10 +2,7 @@
 
 # 繋がり図
 
-[← 仕様目次へ戻る](../../spec.md)
-
-生成物につき編集禁止。
-項目と登録簿の繋がり全体と、上流から下流への経路を集めたページである。
+[仕様目次](../../spec.md) ＞ 繋がり図
 
 ## 繋がり図
 
@@ -28,3 +25,8 @@ flowchart TD
 | 直接 | [入力の長さを確認できる（REQ-COUNT-001）](../items/REQ-COUNT-001.md) → [送信時の文字数（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md) |
 | 直接 | [送信時の文字数（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md) → [文字数表示の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md) |
 | 間接 | [入力の長さを確認できる（REQ-COUNT-001）](../items/REQ-COUNT-001.md) → [送信時の文字数（SPEC-COUNT-001）](../items/SPEC-COUNT-001.md) → [文字数表示の確認（TEST-COUNT-001）](../items/TEST-COUNT-001.md) |
+
+---
+
+生成物につき編集禁止。
+項目と登録簿の繋がり全体と、上流から下流への経路を集めたページである。
