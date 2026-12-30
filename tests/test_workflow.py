@@ -1420,7 +1420,7 @@ class WorkflowTest(ProjectTest):
         html = (self.specs / "spec.html").read_text()
         for term in ('id="q"', 'id="status"', "カード", "リスト",
                      "localStorage", "line-clamp:2", "<mark>",
-                     "@media (max-width:760px)", "table-compare",
+                     "@media screen and (max-width:760px)", "table-compare",
                      "拡大して見る", "ページ内目次"):
             self.assertIn(term, html)
         # 消えた生成ページだけを取り除き、手書きファイルは残す

@@ -15,6 +15,26 @@ from .images import data_uri, image_mime
 from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE, glossary_columns
 
 
+# 印刷時もライト配色を使い、OS設定と手動切替で同じダーク配色を参照する。
+_LIGHT = """    --primary:#0F172A; --accent:#0369A1; --bg:#F8FAFC; --card:#FFFFFF;
+    --muted:#475569; --border:#E2E8F0; --hover:#F1F5F9; --active:#E0F2FE;
+    --badge:#E2E8F0; --ok-bg:#DCFCE7; --ok:#166534;
+    --warn-bg:#FEF3C7; --warn:#92400E; --ng-bg:#FEE2E2; --ng:#991B1B;
+    --g0:var(--primary); --g0-bg:var(--badge); --g1:var(--accent); --g1-bg:var(--active);
+    --g2:var(--warn); --g2-bg:var(--warn-bg); --g3:#6B4A8A; --g3-bg:#F0E8F8;
+    --g4:var(--ng); --g4-bg:var(--ng-bg); --g5:var(--ok); --g5-bg:var(--ok-bg);
+    color-scheme:light;
+"""
+_DARK = """      --primary:#F1F5F9; --accent:#7DD3FC; --bg:#0F172A; --card:#1E293B;
+      --muted:#CBD5E1; --border:#475569; --hover:#334155; --active:#0C4A6E;
+      --badge:#334155; --ok-bg:#14532D; --ok:#BBF7D0;
+      --warn-bg:#422006; --warn:#FDE68A; --ng-bg:#450A0A; --ng:#FECACA;
+      --g0:var(--primary); --g0-bg:var(--badge); --g1:var(--accent); --g1-bg:var(--active);
+      --g2:var(--warn); --g2-bg:var(--warn-bg); --g3:#E9D5FF; --g3-bg:#3B2356;
+      --g4:var(--ng); --g4-bg:var(--ng-bg); --g5:var(--ok); --g5-bg:var(--ok-bg);
+      color-scheme:dark;
+"""
+
 TEMPLATE = '''
 <!DOCTYPE html>
 <html lang="ja">
@@ -23,60 +43,97 @@ TEMPLATE = '''
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
-  :root { --navy:#1b2a4a; --accent:#e8762d; --bg:#f6f7f9; --card:#fff; --text:#222; --muted:#667; --border:#dde1e8; --hover:#eef1f6; --active:#fdeee2; --panel:#fbfcfe; --badge:#e8edf5; --ok-bg:#e2f3e5; --ok:#1c6b34; --warn-bg:#fdf3d8; --warn:#8a6d1a; --ng-bg:#f3e2e2; --ng:#8a2a2a; --ink:#1b2a4a; --g0:#1b2a4a; --g0-bg:#e8ecf4; --g1:#2c5f8a; --g1-bg:#e6f0f8; --g2:#7a5c2e; --g2-bg:#f7efdd; --g3:#6b4a8a; --g3-bg:#f0e8f8; --g4:#8a4a2c; --g4-bg:#f8ece6; --g5:#1c6b34; --g5-bg:#e2f3e5; color-scheme:light; }
-  @media (prefers-color-scheme:dark) { :root:not([data-theme="light"]) { --navy:#0f1830; --bg:#14181f; --card:#1d232e; --text:#e6e9ef; --muted:#9aa5b5; --border:#333d4d; --hover:#262e3c; --active:#3a2c1e; --panel:#1a2029; --badge:#2a3547; --ok-bg:#17351f; --ok:#7fd79a; --warn-bg:#3a3217; --warn:#e3c66b; --ng-bg:#3d1d1d; --ng:#ef9a9a; --ink:#c7d3ea; --g0:#c7d3ea; --g0-bg:#232c3f; --g1:#8fc0e8; --g1-bg:#1d2f42; --g2:#e3c66b; --g2-bg:#38301c; --g3:#c4a8e8; --g3-bg:#2f2642; --g4:#eba87f; --g4-bg:#3d2a1e; --g5:#7fd79a; --g5-bg:#17351f; color-scheme:dark; } }
-  :root[data-theme="dark"] { --navy:#0f1830; --bg:#14181f; --card:#1d232e; --text:#e6e9ef; --muted:#9aa5b5; --border:#333d4d; --hover:#262e3c; --active:#3a2c1e; --panel:#1a2029; --badge:#2a3547; --ok-bg:#17351f; --ok:#7fd79a; --warn-bg:#3a3217; --warn:#e3c66b; --ng-bg:#3d1d1d; --ng:#ef9a9a; --ink:#c7d3ea; --g0:#c7d3ea; --g0-bg:#232c3f; --g1:#8fc0e8; --g1-bg:#1d2f42; --g2:#e3c66b; --g2-bg:#38301c; --g3:#c4a8e8; --g3-bg:#2f2642; --g4:#eba87f; --g4-bg:#3d2a1e; --g5:#7fd79a; --g5-bg:#17351f; color-scheme:dark; }
+  :root {
+    --navy:#0F172A; --on-navy:#FFFFFF; --toolbar-border:#64748B; --focus:#38BDF8;
+    --backdrop:rgb(15 23 42 / 55%); --figure-bg:#FFFFFF;
+    --panel:var(--bg); --ink:var(--primary); --text:var(--primary);
+    --toolbar-height:64px;
+__LIGHT__
+  }
+  @media screen and (prefers-color-scheme:dark) {
+    :root:not([data-theme="light"]) {
+__DARK__    }
+  }
+  @media screen {
+    :root[data-theme="dark"] {
+__DARK__    }
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
-  header { background:var(--navy); color:#fff; padding:14px 20px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
-  header h1 { font-size:19px; margin:0; cursor:pointer; }
-  header .sub { color:#b9c4da; font-size:13px; overflow-wrap:anywhere; }
-  .layout { display:flex; align-items:flex-start; }
-  nav { width:300px; flex:none; position:sticky; top:0; height:100vh; overflow-y:auto; background:var(--card); border-right:1px solid var(--border); padding:14px; }
-  nav input, nav select { width:100%; padding:8px; margin-bottom:8px; border:1px solid var(--border); border-radius:6px; font-size:14px; }
+  body { margin:0; font:16px/1.625 Inter,"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif; background:var(--bg); color:var(--text); overflow-wrap:anywhere; }
+  a { color:var(--accent); }
+  button, input, select { font:inherit; min-height:44px; }
+  button, summary { cursor:pointer; }
+  a, button, summary { transition:background-color 200ms, color 200ms, border-color 200ms; }
+  :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  header :focus-visible { outline-color:var(--focus); }
+  header { position:sticky; top:0; z-index:2; height:var(--toolbar-height); background:var(--navy); color:var(--on-navy); padding:0 20px; display:flex; gap:12px; align-items:center; }
+  header h1 { font-size:19px; margin:0; min-width:0; }
+  #home { display:block; color:inherit; text-decoration:none; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:44px; }
+  header .sub { font-size:13px; white-space:nowrap; }
+  .layout { display:flex; align-items:flex-start; max-width:1320px; margin:auto; }
+  nav { width:300px; flex:none; position:sticky; top:var(--toolbar-height); height:calc(100vh - var(--toolbar-height)); height:calc(100dvh - var(--toolbar-height)); overflow-y:auto; background:var(--card); border-right:1px solid var(--border); padding:18px; }
+  nav input, nav select { width:100%; padding:8px; margin-bottom:8px; border:1px solid var(--border); border-radius:8px; font-size:15px; color:var(--text); background:var(--card); }
   nav h3 { font-size:12px; color:var(--muted); margin:16px 0 6px; letter-spacing:.05em; }
   nav h4 { font-size:11px; color:var(--muted); margin:10px 0 4px 8px; }
-  nav a { display:block; padding:5px 8px; border-radius:6px; color:var(--text); text-decoration:none; font-size:13.5px; line-height:1.45; }
-  nav a:hover { background:var(--hover); }
-  nav a.active { background:var(--active); }
-  main { flex:1; min-width:0; padding:24px 28px 60px; max-width:920px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:22px 26px; }
-  .badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; background:var(--badge); color:var(--ink); margin-right:6px; }
+  nav a { display:flex; align-items:center; gap:8px; min-height:44px; padding:8px 10px; border-radius:8px; color:var(--text); text-decoration:none; font-size:15px; line-height:1.4; }
+  .nav-id { margin-left:auto; text-align:right; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; max-width:48%; }
+  nav a:hover, nav a.active { background:var(--active); color:var(--accent); }
+  nav a.active { font-weight:700; }
+  main { flex:1; min-width:0; padding:28px 36px 60px; max-width:1020px; }
+  .breadcrumb { display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:var(--muted); font-size:14px; margin-bottom:10px; }
+  .breadcrumb a { display:inline-flex; align-items:center; min-height:44px; }
+  .breadcrumb [aria-current] { font-weight:600; color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:24px 28px; }
+  .badge { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; background:var(--badge); color:var(--ink); margin-right:6px; }
+  .badge svg, #menu-toggle svg, .next-action svg { flex:none; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,168px),1fr)); gap:14px; margin:20px 0 12px; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; color:var(--muted); }
+  .stat-label { font-size:14px; font-weight:600; }
+  .stat-value { font-size:34px; font-weight:800; line-height:1.25; color:var(--primary); font-variant-numeric:tabular-nums; }
+  .stat-unit { font-size:14px; font-weight:600; color:var(--muted); margin-left:3px; }
+  .stat-desc { font-size:13px; line-height:1.55; margin-top:4px; }
+  .stat.emphasis { background:var(--active); border:2px solid var(--accent); padding:15px; }
+  .emphasis .stat-value, .emphasis .stat-label { color:var(--accent); }
+  .next-action { display:flex; align-items:flex-start; gap:12px; background:var(--active); border-left:4px solid var(--accent); border-radius:8px; padding:16px; margin:16px 0; }
+  .next-action svg, .next-action strong { color:var(--accent); }
+  .next-action p { margin:4px 0 0; }
+  .coverage-pills { display:flex; flex-wrap:wrap; gap:8px; list-style:none; padding:0; margin-bottom:12px; }
+  .coverage-pills li { background:var(--hover); border:1px solid var(--border); border-radius:999px; padding:5px 14px; font-size:14px; font-variant-numeric:tabular-nums; }
   .badge.approved { background:var(--ok-bg); color:var(--ok); }
   .badge.draft { background:var(--warn-bg); color:var(--warn); }
   .badge.deprecated { background:var(--ng-bg); color:var(--ng); }
-  h2.title { font-size:24px; margin:10px 0 4px; }
+  h2.title { font-size:28px; line-height:1.3; margin:10px 0 8px; }
   .meta { color:var(--muted); font-size:13px; margin-bottom:14px; }
-  section { margin-top:22px; }
-  section > h3 { font-size:15px; border-left:4px solid var(--accent); padding-left:9px; margin:0 0 10px; }
-  p.body { white-space:pre-wrap; line-height:1.8; margin:0; overflow-wrap:anywhere; }
-  ul { margin:0; padding-left:22px; line-height:1.8; }
-  table { border-collapse:collapse; width:100%; font-size:13.5px; }
-  th, td { border:1px solid var(--border); padding:7px 10px; text-align:left; vertical-align:top; line-height:1.6; }
+  section { margin-top:28px; scroll-margin-top:calc(var(--toolbar-height) + 12px); }
+  section > h3 { font-size:19px; border-left:4px solid var(--accent); padding-left:9px; margin:0 0 10px; }
+  p.body { white-space:pre-wrap; line-height:1.625; margin:0; overflow-wrap:anywhere; }
+  ul { margin:0; padding-left:22px; line-height:1.625; }
+  table { border-collapse:collapse; width:100%; font-size:15px; }
+  th, td { border:1px solid var(--border); padding:10px 12px; text-align:left; vertical-align:top; line-height:1.6; }
   th { background:var(--hover); white-space:nowrap; }
   .table-wrap { overflow-x:auto; }
   /* Shown by script only when the table actually overflows its
      wrapper (#582), so a comparison table that fits does not
      claim to scroll. */
   .table-scroll-hint { display:none; margin:0 0 6px; font-size:12.5px; color:var(--muted); text-align:right; }
-  .links a { display:inline-block; margin:0 8px 8px 0; padding:6px 12px; border:1px solid var(--border); border-radius:8px; text-decoration:none; color:var(--ink); background:var(--panel); font-size:13.5px; }
-  td a, p.body a { color:var(--ink); }
+  .links a { display:inline-block; min-height:44px; margin:0 8px 8px 0; padding:6px 12px; border:1px solid var(--border); border-radius:8px; text-decoration:none; color:var(--ink); background:var(--panel); font-size:13.5px; }
+  td a, p.body a { color:var(--accent); }
   tr.reg-target td { background:var(--active); }
   /* Proposal before/after/summary keep their line breaks (#598). */
   table.change-table td { white-space:pre-wrap; }
   td.multiline { white-space:pre-wrap; }
   .page-toc { margin:16px 0 4px; border:1px solid var(--border); border-radius:10px; padding:10px 16px; background:var(--panel); }
-  .page-toc summary { cursor:pointer; font-size:15px; font-weight:700; }
+  .page-toc summary { cursor:pointer; font-size:16px; font-weight:700; min-height:44px; padding:9px 0; }
   .page-toc ul { margin:8px 0 4px; }
   .section-anchor { float:right; color:var(--muted); text-decoration:none; font-size:13px; padding:2px 6px; }
   .section-anchor:hover { color:var(--accent); }
   section.section-target { background:var(--active); border-radius:10px; padding:10px 14px; margin-left:-14px; margin-right:-14px; }
-  nav a.search-hit { margin-left:14px; padding:4px 8px; font-size:12.5px; border-left:3px solid var(--border); border-radius:0 6px 6px 0; }
+  nav a.search-hit { display:block; margin-left:14px; padding:4px 8px; font-size:12.5px; border-left:3px solid var(--border); border-radius:0 6px 6px 0; }
   nav a.search-hit .hit-section { display:block; font-weight:700; color:var(--ink); }
   nav a.search-hit .hit-excerpt { display:block; color:var(--muted); line-height:1.55; }
   nav .hit-more { margin:2px 0 6px 14px; font-size:12px; color:var(--muted); }
-  nav .hit-more summary { cursor:pointer; padding:2px 8px; }
-  .summary-lead { color:var(--muted); line-height:1.7; margin:6px 0 0; }
+  nav .hit-more summary { cursor:pointer; padding:12px 8px; min-height:44px; }
+  .summary-lead { color:var(--muted); line-height:1.625; margin:6px 0 0; }
   /* Previous/next item links (#668): reading order across all
      items, shown at the top and foot of an item page. */
   /* Equal tracks keep both links aligned even with long titles (#690). */
@@ -94,7 +151,7 @@ TEMPLATE = '''
   nav mark { background:var(--warn-bg); color:inherit; padding:0 1px; border-radius:2px; }
   .links a:hover { border-color:var(--accent); }
   .rule-id { color:var(--accent); font-weight:700; margin-right:8px; font-size:12.5px; }
-  .kv { display:grid; grid-template-columns:180px 1fr; gap:6px 14px; font-size:14px; line-height:1.7; }
+  .kv { display:grid; grid-template-columns:180px minmax(0,1fr); gap:6px 14px; font-size:16px; line-height:1.625; }
   .kv dt { color:var(--muted); }
   .kv dd { margin:0; white-space:pre-wrap; }
   .diagram { overflow-x:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px; }
@@ -107,8 +164,8 @@ TEMPLATE = '''
   .diagram-zoom:hover { border-color:var(--accent); }
   .figure-wrap { overflow-x:auto; }
   .figure-wrap img { display:block; margin:auto; }
-  img.figure { max-width:100%; height:auto; border:1px solid var(--border); border-radius:10px; background:#fff; }
-  .figure-svg { border:1px solid var(--border); border-radius:10px; background:#fff; padding:8px; overflow-x:auto; }
+  img.figure { max-width:100%; height:auto; border:1px solid var(--border); border-radius:10px; background:var(--figure-bg); }
+  .figure-svg { border:1px solid var(--border); border-radius:10px; background:var(--figure-bg); padding:8px; overflow-x:auto; }
   .figure-svg svg { display:block; margin:0 auto; width:100%; max-width:900px; height:auto; }
   .figure-block:has(.figure-svg, .figure-wrap) .diagram-zoom { display:block; }
   .figure-block.expanded .figure-svg svg { min-width:900px; }
@@ -127,7 +184,7 @@ TEMPLATE = '''
   .figure-block:has(svg.layered-diagram) .diagram-zoom { display:block; }
   .figure-block.expanded:has(svg.layered-diagram) .diagram { overflow-x:auto; }
   .figure-block.expanded .diagram svg.layered-diagram { min-width:var(--diagram-w, 0px); width:auto; max-width:none; max-height:none; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr)); gap:14px; }
   .tile { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; text-decoration:none; color:var(--text); }
   .tile:hover { border-color:var(--accent); }
   /* Card titles are never clamped (#652): only summaries are.
@@ -137,40 +194,55 @@ TEMPLATE = '''
      summary or description used to stretch long cards (and,
      through the grid row, their neighbours). The item page
      carries the full text; hovering shows it here too. */
-  .tile .s { color:var(--muted); font-size:13px; line-height:1.6; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .tile .s { color:var(--muted); font-size:14px; line-height:1.6; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   /* Home list view (#647): one row per item, for scanning many
      items at once. The card/list choice is remembered in
      localStorage like the theme and the menu. */
   .home-switch { display:flex; gap:8px; margin:18px 0 2px; }
   .home-switch button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:999px; padding:7px 16px; font-size:14px; cursor:pointer; }
-  .home-switch button.on { background:var(--ink); border-color:var(--ink); color:var(--card); font-weight:700; }
+  .home-switch button.on { background:var(--accent); border-color:var(--accent); color:var(--card); font-weight:700; }
   .home-list { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
   /* Keep the badge, title and ID tracks consistent across rows
      so the title, ID and summary start at the same positions
      regardless of their content (#686). Divide the space left
      by the fixed tracks between the title and summary. */
-  .home-row { display:grid; grid-template-columns:84px minmax(0, 3fr) 160px minmax(0, 2fr); align-items:start; gap:10px; padding:10px 14px; text-decoration:none; color:var(--text); border-top:1px solid var(--border); }
+  .home-row { display:grid; grid-template-columns:108px minmax(0, 3fr) 160px minmax(0, 2fr); align-items:start; gap:10px; padding:10px 14px; text-decoration:none; color:var(--text); border-top:1px solid var(--border); }
   .home-row:first-child { border-top:none; }
   .home-row:hover { background:var(--hover); }
-  .home-row .badge { margin-right:0; text-align:center; }
+  .home-row .badge { margin-right:0; text-align:center; justify-content:center; }
   /* The list title is the heading that identifies the item, so
      it wraps in full (#652); only the summary is ellipsized. */
   .home-row .rt { font-weight:700; line-height:1.5; min-width:0; overflow-wrap:anywhere; }
   .home-row .rid { color:var(--muted); font-size:12.5px; min-width:0; overflow-wrap:anywhere; font-family:ui-monospace,monospace; }
-  .home-row .rs { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
-  #theme-toggle { margin-left:auto; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
-  #menu-toggle { display:block; margin-left:8px; background:transparent; color:#fff; border:1px solid #4a5a7d; border-radius:8px; padding:7px 14px; font-size:14px; cursor:pointer; }
+  .home-row .rs { color:var(--muted); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  #theme-toggle { margin-left:auto; }
+  #menu-toggle { order:1; }
+  header button { display:flex; align-items:center; gap:8px; background:transparent; color:inherit; border:1px solid var(--toolbar-border); border-radius:999px; padding:8px 14px; font-size:14px; font-weight:600; white-space:nowrap; }
+  header button:hover { background:var(--toolbar-border); }
+  .drawer-head, .nav-backdrop { display:none; }
   nav.closed { display:none; }
   /* Hiding the menu is how a reader asks for a wider page
      (#620): the column grows so wide figures and tables use
      the freed space, instead of staying at the reading width. */
   .layout:has(nav.closed) main { margin:0 auto; max-width:1200px; }
-  @media (max-width:760px) {
-    .layout{flex-direction:column}
-    #menu-toggle{display:block}
-    nav{display:none; width:100%; height:auto; position:static; border-right:none; border-bottom:1px solid var(--border)}
-    nav.open{display:block}
-    main{padding:12px 8px 40px; width:100%}
+  @media screen and (max-width:760px) {
+    header { padding:0 10px; gap:8px; }
+    header .sub { display:none; }
+    header button { padding:8px 10px; }
+    #menu-toggle { order:0; }
+    body:has(nav.open) { overflow:hidden; }
+    .nav-backdrop { position:fixed; inset:0; z-index:3; background:var(--backdrop); }
+    .layout:has(nav.open) .nav-backdrop { display:block; }
+    nav, nav.closed { display:block; position:fixed; inset:0 auto 0 0; z-index:4; width:min(340px,90vw); height:100%; overscroll-behavior:contain; visibility:hidden; transform:translateX(-100%); transition:transform 200ms, visibility 200ms; }
+    nav.open { visibility:visible; transform:translateX(0); }
+    .drawer-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+    .drawer-head h2 { margin:0; font-size:20px; }
+    #menu-close { padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--text); }
+    main{padding:14px 10px 40px; width:100%}
+    .stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .stat { padding:12px; }
+    .stat.emphasis { padding:11px; }
+    .stat-value { font-size:28px; }
     .card{padding:16px 14px}
     h2.title{font-size:21px}
     section.section-target{margin-left:-10px; margin-right:-10px; padding:10px}
@@ -180,7 +252,7 @@ TEMPLATE = '''
     .prev-next .pn-next{grid-column:1; text-align:left}
     /* List rows (#647) wrap on a phone: badge, title and ID on
        the first line, the summary below clamped to two lines. */
-    .home-row{grid-template-columns:84px minmax(0, 1fr) min(160px, 40%); row-gap:3px; padding:10px 12px}
+    .home-row{grid-template-columns:100px minmax(0, 1fr) min(160px, 40%); row-gap:3px; padding:10px 12px}
     .home-row .rs{grid-column:1 / -1; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
     .kv{grid-template-columns:1fr; gap:2px 0}
     .kv dt{margin-top:10px; font-weight:600}
@@ -211,16 +283,20 @@ TEMPLATE = '''
     table.table-stack > tbody > tr > td::before{content:attr(data-label); display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:2px}
     table.table-stack > tbody > tr > td:empty{display:none}
   }
+  @media (prefers-reduced-motion:reduce) {
+    *, *::before, *::after { transition:none !important; }
+  }
   @media print {
     @page { size:A4; margin:15mm; }
-    header, nav, #menu-toggle, #theme-toggle, .no-print, .page-toc, .section-anchor, .diagram-zoom, .table-scroll-hint, .home-switch, .prev-next { display:none !important; }
+    header, nav, .nav-backdrop, #menu-toggle, #theme-toggle, .no-print, .page-toc, .section-anchor, .diagram-zoom, .table-scroll-hint, .home-switch, .prev-next { display:none !important; }
     .home-row { break-inside:avoid; }
     /* Paper has no hover or item-page jump, so the clamped
        summaries print in full (#647). */
     .tile .s { display:block; overflow:visible; }
     .home-row .rs { display:block; white-space:normal; overflow:visible; overflow-wrap:anywhere; }
-    body { background:#fff; }
-    :root, :root[data-theme="dark"], :root:not([data-theme="light"]) { --bg:#fff; --card:#fff; --text:#222; --muted:#667; --border:#dde1e8; --hover:#eef1f6; --active:#fdeee2; --panel:#fff; --badge:#e8edf5; --ok-bg:#e2f3e5; --ok:#1c6b34; --warn-bg:#fdf3d8; --warn:#8a6d1a; --ng-bg:#f3e2e2; --ng:#8a2a2a; --ink:#1b2a4a; --g0:#1b2a4a; --g0-bg:#e8ecf4; --g1:#2c5f8a; --g1-bg:#e6f0f8; --g2:#7a5c2e; --g2-bg:#f7efdd; --g3:#6b4a8a; --g3-bg:#f0e8f8; --g4:#8a4a2c; --g4-bg:#f8ece6; --g5:#1c6b34; --g5-bg:#e2f3e5; color-scheme:light; }
+    body { background:var(--card); }
+    .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .stat, .next-action, .coverage-pills li { break-inside:avoid; }
     .layout { display:block; }
     main { max-width:none; padding:0; }
     .card { border:none; border-radius:0; padding:0; }
@@ -246,16 +322,24 @@ TEMPLATE = '''
     tr { break-inside:avoid; }
     p.body, li { orphans:3; widows:3; }
     a { color:inherit; text-decoration:none; }
-    .print-scope { display:block; color:#667; font-size:12.5px; margin:2px 0 0; }
+    .print-scope { display:block; color:var(--muted); font-size:12.5px; margin:2px 0 0; }
   }
 </style>
 </head>
 <body>
-<header><h1 id="home">__TITLE__</h1><span class="sub" id="subtitle"></span><button id="theme-toggle" type="button">テーマ切替</button><button id="menu-toggle" type="button">メニュー</button></header>
+<header>
+  <button id="menu-toggle" type="button" aria-controls="nav" aria-expanded="true">
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>メニュー
+  </button>
+  <h1><a id="home" href="#">__TITLE__</a></h1><span class="sub" id="subtitle"></span>
+  <button id="theme-toggle" type="button">テーマ切替</button>
+</header>
 <div class="layout">
-  <nav id="nav">
-    <input id="q" type="search" placeholder="検索（ID・タイトル・節名・本文）">
-    <select id="status"><option value="">すべての状態</option></select>
+  <div class="nav-backdrop" aria-hidden="true"></div>
+  <nav id="nav" aria-label="仕様目次">
+    <div class="drawer-head"><h2>仕様目次</h2><button id="menu-close" type="button">閉じる</button></div>
+    <input id="q" type="search" aria-label="仕様目次を検索" placeholder="検索（ID・タイトル・節名・本文）">
+    <select id="status" aria-label="状態で絞り込む"><option value="">すべての状態</option></select>
     <div id="menu"></div>
   </nav>
   <main id="main"></main>
@@ -301,7 +385,7 @@ const TYPE_ORDER = Object.keys(TYPE_LABEL);
 const FIELD_LABEL = {
 id:"ID",type:"型",title:"タイトル",domain:"ドメイン",component:"構成要素",status:"状態",
 version:"版",owner:"担当",created:"作成日",updated:"更新日",
-tags:"タグ",phase:"工程",states:"状態",change_units:"変更単位",changed_after_approval:"承認後に変更",basis:"決定の区分",delegation:"委任された範囲",uses_terms:"用語",uses_design:"デザイントークン",uses_calendars:"カレンダー",modules:"モジュール",relationships:"関係",final_states:"終了状態",artifact:"成果物",environment:"環境",cardinality:"多重度",key:"キー",nullable:"NULL可",destination:"遷移先",packs:"有効パック",counts:"件数",requirements:"要件",description:"概要",rationale:"理由",source:"発生源",priority:"優先度",
+tags:"タグ",phase:"工程",states:"状態",change_units:"変更単位",changed_after_approval:"承認後に変更",basis:"決定の区分",delegation:"委任された範囲",uses_terms:"用語",uses_design:"デザイントークン",uses_calendars:"カレンダー",modules:"モジュール",relationships:"関係",final_states:"終了状態",artifact:"成果物",environment:"環境",cardinality:"多重度",key:"キー",nullable:"NULL可",destination:"遷移先",packs:"有効な機能パック",requirements:"要件",description:"概要",rationale:"理由",source:"発生源",priority:"優先度",
 category:"分類",verification_method:"確認方法",tech_stack:"技術スタック",design_rules:"デザインの決まり",screen_rules:"画面の決まり",display:"表示",appearance:"見た目",scope:"適用範囲",policy:"方針の本文",reference:"参照先",
 directories:"フォルダ構成",layers:"層構成",classes:"クラス構成",responsibility:"責務",depends_on:"依存先",args:"引数",
 returns:"戻り値",constraints:"制約",acceptance:"受け入れ条件",acceptance_refs:"受け入れ条件の参照先",actors:"関係者",preconditions:"前提条件",
@@ -487,15 +571,27 @@ const itemName = (item, id = item?.id) => {
   return title ? `${title}（${id}）` : id;
 };
 const itemLink = item => `<a href="#${esc(item.id)}">${esc(itemName(item))}</a>`;
-// 状態は3.00の導出状態（日本語）をそのまま表示し、バッジの色だけ
-// 現行版の承認済み・下書き・廃止の色へ対応付ける。
 const statusClass = s => ["承認済み","完了"].includes(s) ? "approved"
-  : ["承認待ち","提示待ち","提示中","承認後に変更","未決事項あり"].includes(s) ? "draft" : "";
-// 状態表示は代表状態＋追加の印（state_labels）で、目次・バッジ・
-// 絞り込みをそろえる。
+  : ["承認待ち","提示待ち","提示中","承認後に変更","未決事項あり"].includes(s) ? "draft"
+  : ["取り下げ","取り下げた変更の対象"].includes(s) ? "deprecated" : "";
+
+function icon(path, size = 16) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+}
+
+function stateBadge(state) {
+  const kind = statusClass(state);
+  const path = kind === "approved" ? "M4 12l5 5L20 6"
+    : kind === "deprecated" ? "M6 6l12 12M18 6L6 18"
+    : state === "承認後に変更" || state === "未決事項あり" ? "M12 3L2 21h20zM12 9v5M12 17v.1"
+    : kind === "draft" ? "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2"
+    : "M3 12h18";
+  return `<span class="badge ${kind}">${icon(path)}${esc(state)}</span>`;
+}
+
+// 代表状態と追加の印を、状態絞り込みと同じ語彙で表示する。
 const stateBadges = item => (item.state_labels || [item.status])
-  .filter(Boolean)
-  .map(s => `<span class="badge ${statusClass(s)}">${esc(s)}</span>`).join("");
+  .filter(Boolean).map(stateBadge).join("");
 // 削除された登録簿行は実在しないので、存在しないアンカーへの
 // リンクにせずラベルだけにする（Markdown側の _node_cell と同じ）。
 const nodeCell = (key, label) => {
@@ -744,7 +840,7 @@ function graphSvg(nodes, edges) {
     .map(e => 82 + sizes.get(e).h - pos[e.from][1]));
   pos.forEach(p => { p[1] += topPad; });
   H += topPad;
-  let defs = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e8762d"/></marker></defs>`;
+  let defs = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>`;
   // 逆向きの矢印を別の曲線に載せる。
   const pairs = new Set(edges.map(e => e.from + ">" + e.to));
   let lines = "";
@@ -752,7 +848,7 @@ function graphSvg(nodes, edges) {
   edges.forEach((e, idx) => {
     const [x1, y1] = pos[e.from], [x2, y2] = pos[e.to];
     if (e.from === e.to) {
-      lines += `<path d="M ${x1 - 30} ${y1 - bh / 2} C ${x1 - 55} ${y1 - 85}, ${x1 + 55} ${y1 - 85}, ${x1 + 30} ${y1 - bh / 2}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+      lines += `<path d="M ${x1 - 30} ${y1 - bh / 2} C ${x1 - 55} ${y1 - 85}, ${x1 + 55} ${y1 - 85}, ${x1 + 30} ${y1 - bh / 2}" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr)"/>`;
       if (e.label) {
         const label = sizes.get(e);
         labels.push({...label, x: x1, y: y1 - 66 - label.h, anchor: "middle", maxY: y1 - 66});
@@ -782,7 +878,7 @@ function graphSvg(nodes, edges) {
     const t2 = Math.max(0, boxT(nx * shift, ny * shift, -ux, -uy) - 1);
     const sx = x1 + nx * shift + ux * t1, sy = y1 + ny * shift + uy * t1;
     const tx = x2 + nx * shift - ux * t2, ty = y2 + ny * shift - uy * t2;
-    lines += `<path d="M ${sx} ${sy} Q ${mx} ${my} ${tx} ${ty}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+    lines += `<path d="M ${sx} ${sy} Q ${mx} ${my} ${tx} ${ty}" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr)"/>`;
     if (e.label) {
       const label = sizes.get(e);
       const x = mx - (mutual ? uy * 22 : 0);
@@ -1033,7 +1129,7 @@ function drawLayers(nodes, edges, longest, wide, layout) {
     const list = limits.band === above || limits.band === below ? sideLabels : labels;
     list.push({...label, x, y: center - label.h / 2 + 13, anchor, ...limits});
   };
-  let defs = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e8762d"/></marker></defs>`;
+  let defs = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>`;
   let lines = "";
   // 描画範囲とラベルの配置に使う矢印の点と、交差判定用の矩形。
   const linePts = [], lineBoxes = [];
@@ -1151,7 +1247,7 @@ function drawLayers(nodes, edges, longest, wide, layout) {
     const k = kind(e);
     if (k === "self") {
       const lx = x1 - bw / 2;
-      lines += `<path d="M ${lx} ${y1 + 11} C ${lx - 46} ${y1 + 32}, ${lx - 46} ${y1 - 32}, ${lx - 3} ${y1 - 11}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+      lines += `<path d="M ${lx} ${y1 + 11} C ${lx - 46} ${y1 + 32}, ${lx - 46} ${y1 - 32}, ${lx - 3} ${y1 - 11}" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr)"/>`;
       cubicPts([lx, y1 + 11], [lx - 46, y1 + 32],
         [lx - 46, y1 - 32], [lx - 3, y1 - 11]);
       addLabel(lx - 52, y1 - bh / 2 - 8 - sizes.get(e).h / 2, "end", e);
@@ -1162,7 +1258,7 @@ function drawLayers(nodes, edges, longest, wide, layout) {
       const {gy1, gy2} = backRoute.get(e);
       const sx = x1 + slotOff(bottomSlots[e.from], e), sy = y1 + bh / 2;
       const tx = x2 + slotOff(bottomSlots[e.to], e), ty = y2 + bh / 2 - 2;
-      lines += `<path d="M ${sx} ${sy} L ${sx} ${gy1 - 10} Q ${sx} ${gy1} ${sx + 10} ${gy1} L ${xb - 10} ${gy1} Q ${xb} ${gy1} ${xb} ${gy1 - 10} L ${xb} ${gy2 + 10} Q ${xb} ${gy2} ${xb - 10} ${gy2} L ${tx + 10} ${gy2} Q ${tx} ${gy2} ${tx} ${gy2 - 10} L ${tx} ${ty}" fill="none" stroke="#e8762d" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr)"/>`;
+      lines += `<path d="M ${sx} ${sy} L ${sx} ${gy1 - 10} Q ${sx} ${gy1} ${sx + 10} ${gy1} L ${xb - 10} ${gy1} Q ${xb} ${gy1} ${xb} ${gy1 - 10} L ${xb} ${gy2 + 10} Q ${xb} ${gy2} ${xb - 10} ${gy2} L ${tx + 10} ${gy2} Q ${tx} ${gy2} ${tx} ${gy2 - 10} L ${tx} ${ty}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr)"/>`;
       segPts([sx, sy], [sx, gy1]); segPts([sx, gy1], [xb, gy1]);
       segPts([xb, gy1], [xb, gy2]); segPts([xb, gy2], [tx, gy2]);
       segPts([tx, gy2], [tx, ty]);
@@ -1182,12 +1278,12 @@ function drawLayers(nodes, edges, longest, wide, layout) {
       const half = sizes.get(e).h / 2;
       if (Math.abs(col[e.to] - col[e.from]) > 1) {
         const arc = y1 - dir * (bh / 2 + 58);
-        lines += `<path d="M ${sx} ${sySide} C ${sx + dir * 40} ${arc}, ${ex - dir * 40} ${arc}, ${ex} ${eySide}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+        lines += `<path d="M ${sx} ${sySide} C ${sx + dir * 40} ${arc}, ${ex - dir * 40} ${arc}, ${ex} ${eySide}" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr)"/>`;
         cubicPts([sx, sySide], [sx + dir * 40, arc],
           [ex - dir * 40, arc], [ex, eySide]);
         addLabel((sx + ex) / 2, arc - dir * half, "middle", e, limits);
       } else {
-        lines += `<line x1="${sx}" y1="${sySide}" x2="${ex}" y2="${eySide}" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+        lines += `<line x1="${sx}" y1="${sySide}" x2="${ex}" y2="${eySide}" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr)"/>`;
         segPts([sx, sySide], [ex, eySide]);
         addLabel((sx + ex) / 2, y1 - dir * (16 + half), "middle", e, limits);
       }
@@ -1199,7 +1295,7 @@ function drawLayers(nodes, edges, longest, wide, layout) {
     if (skipRoute.has(e)) {
       const xb = laneX.get(e);
       const {gy1, gy2} = skipRoute.get(e);
-      lines += `<path d="M ${sx} ${sy} L ${sx} ${gy1 - 10} Q ${sx} ${gy1} ${sx + 10} ${gy1} L ${xb - 10} ${gy1} Q ${xb} ${gy1} ${xb} ${gy1 + 10} L ${xb} ${gy2 - 10} Q ${xb} ${gy2} ${xb - 10} ${gy2} L ${ex + 10} ${gy2} Q ${ex} ${gy2} ${ex} ${gy2 + 10} L ${ex} ${ey}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+      lines += `<path d="M ${sx} ${sy} L ${sx} ${gy1 - 10} Q ${sx} ${gy1} ${sx + 10} ${gy1} L ${xb - 10} ${gy1} Q ${xb} ${gy1} ${xb} ${gy1 + 10} L ${xb} ${gy2 - 10} Q ${xb} ${gy2} ${xb - 10} ${gy2} L ${ex + 10} ${gy2} Q ${ex} ${gy2} ${ex} ${gy2 + 10} L ${ex} ${ey}" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr)"/>`;
       segPts([sx, sy], [sx, gy1]); segPts([sx, gy1], [xb, gy1]);
       segPts([xb, gy1], [xb, gy2]); segPts([xb, gy2], [ex, gy2]);
       segPts([ex, gy2], [ex, ey]);
@@ -1211,7 +1307,7 @@ function drawLayers(nodes, edges, longest, wide, layout) {
     // the layers between (the curve reaches three quarters of
     // the bend), instead of passing behind them (#643).
     const bend = skip ? (x2 >= x1 ? 150 : -150) : 0;
-    lines += `<path d="M ${sx} ${sy} C ${sx + bend} ${sy + (ey - sy) / 3}, ${ex + bend} ${ey - (ey - sy) / 3}, ${ex} ${ey}" fill="none" stroke="#e8762d" stroke-width="1.8" marker-end="url(#arr)"/>`;
+    lines += `<path d="M ${sx} ${sy} C ${sx + bend} ${sy + (ey - sy) / 3}, ${ex + bend} ${ey - (ey - sy) / 3}, ${ex} ${ey}" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr)"/>`;
     cubicPts([sx, sy], [sx + bend, sy + (ey - sy) / 3],
       [ex + bend, ey - (ey - sy) / 3], [ex, ey]);
     const l = layer[e.from];
@@ -2101,7 +2197,8 @@ function commonMenu() {
   return `<a href="#" data-id="" style="font-weight:700">トップ（項目一覧）</a>` +
     `<h3>プロジェクト共通</h3>` +
     `<a href="#_project" data-id="_project">プロジェクト概要</a>` +
-    `<a href="#_digest" data-id="_digest">確認ダイジェスト（承認待ち${d.waiting.length}・未決${d.questions.length}` +
+    `<a href="#_digest" data-id="_digest">確認ダイジェスト（` +
+    (DATA.digest.delta ? "" : `承認待ち${d.waiting.length}・`) + `未決${d.questions.length}` +
     (d.confirmations.length ? `・確認待ち${d.confirmations.length}（レビュー以前）` : "") +
     (d.changed.length ? `・承認後変更${d.changed.length}` : "") + "）</a>" +
     (changes.length
@@ -2237,15 +2334,40 @@ function bugfixSections(data) {
     `<section><h3>${esc(title)}</h3><p class="body">${esc(text)}</p></section>`).join("");
 }
 
+function stat(label, count, description, emphasis = false) {
+  return `<div class="stat${emphasis ? " emphasis" : ""}"><div class="stat-label">${label}</div>`
+    + `<div class="stat-value">${esc(count)}<span class="stat-unit">件</span></div>`
+    + `<div class="stat-desc">${description}</div></div>`;
+}
+
+function nextAction(message) {
+  return `<aside class="next-action">${icon("M4 12h16M13 5l7 7-7 7", 22)}`
+    + `<div><strong>次の行動</strong><p>${message}</p></div></aside>`;
+}
+
 function digestPage() {
   const d = DATA.digest || {};
   const {waiting, questions, confirmations, changed} = digestData();
+  const summary = `承認待ち ${waiting.length}件　未決事項 ${questions.length}件　`
+    + `承認後に変わった項目 ${changed.length}件`;
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
-    + `<span class="badge draft">承認待ち ${waiting.length}件</span>`
-    + `<span class="badge draft">未決事項 ${questions.length}件</span>`
-    + (confirmations.length ? `<span class="badge draft">確認待ち ${confirmations.length}件（レビュー以前）</span>` : "")
-    + (changed.length ? `<span class="badge draft">承認後に変わった項目 ${changed.length}件</span>` : "")
-    + `<h2 class="title">確認ダイジェスト</h2>`;
+    + `<h2 class="title">確認ダイジェスト</h2><section><h3>確認の要点</h3>`;
+  if (!d.delta) {
+    const confirmationSummary = d.confirmation_summary ? `<br>${esc(d.confirmation_summary)}`
+      : confirmations.length ? `　確認待ち ${confirmations.length}件（レビュー以前）` : "";
+    h += `<div class="stats">`
+      + stat("承認待ちの変更", waiting.length, "承認の判断が必要なもの", waiting.length > 0)
+      + stat("決まっていないこと", questions.length, "回答・判断が必要なもの")
+      + (confirmations.length ? stat("確認待ちの論点", confirmations.length, "レビュー以前に確認・回答が必要なもの") : "")
+      + stat("承認後に変わった項目", changed.length, "再確認が必要なもの")
+      + `</div><p class="summary-lead">${summary}${confirmationSummary}</p>`;
+  }
+  const action = d.delta ? "承認対象と影響範囲、差分、未決事項を順に確認してください。"
+    : waiting.length ? esc(waiting[0].guide || "承認待ちの変更の差分と詳細を確認してください。")
+    : questions.length || confirmations.length ? '<a href="#_open-questions">未決事項・確認待ちの一覧</a>で、回答や判断が必要な論点を確認してください。'
+    : changed.length ? "承認後に変わった項目の現在の状態を確認してください。"
+    : '承認待ち、未決事項、承認後に変わった項目はありません。<a href="#">項目一覧</a>から仕様を確認してください。';
+  h += nextAction(action) + "</section>";
   if (d.delta) {
     h += `<p class="body">変更ID　${esc(d.change_id)}　基準リビジョン　${esc(d.base_label)}</p>`;
     h += bugfixSections(d);
@@ -2290,14 +2412,6 @@ function digestPage() {
       + `</section>`;
     return h + "</div>";
   }
-  const summary = `承認待ち ${waiting.length}件　未決事項 ${questions.length}件　`
-    + `承認後に変わった項目 ${changed.length}件`;
-  h += `<section><h3>確認の要点</h3><p class="body">${esc(summary)}<br>`
-    + (d.confirmation_summary ? `${esc(d.confirmation_summary)}<br>` : "")
-    + (waiting.length || questions.length || confirmations.length || changed.length
-      ? `承認待ち、未決事項、${confirmations.length ? "確認待ち、" : ""}承認後に変わった項目を先に確認してください。`
-      : "承認待ち、未決事項、承認後に変わった項目はありません。")
-    + `</p></section>`;
   const waitingTable = tableHtml("table-stack",
     "<th>変更ID</th><th>提案</th><th>工程</th><th>次の行動</th>",
     waiting.map(w => `<tr><td data-label="変更ID"><a href="#_changes/${encodeURIComponent(w.stem)}">${esc(w.id)}</a></td>`
@@ -2356,9 +2470,9 @@ function digestPage() {
     + (d.approval_guide || []).map(g => `<p class="body">${esc(g)}</p>`).join("")
     + `</section>`;
   const counts = d.coverage_counts || {};
-  h += `<section><h3>テスト到達</h3><p class="body">`
-    + Object.entries(counts).map(([label, count]) => `${esc(label)} ${count}件`).join("　")
-    + `</p>` + coverageLegend(Object.keys(counts))
+  h += `<section><h3>テスト到達</h3><ul class="coverage-pills">`
+    + Object.entries(counts).map(([label, count]) => `<li>${esc(label)} ${count}件</li>`).join("")
+    + `</ul>` + coverageLegend(Object.keys(counts))
     + `<p class="body"><a href="#_matrix">トレーサビリティ対応表</a></p></section>`;
   return h + "</div>";
 }
@@ -2393,7 +2507,7 @@ function changePage(stem) {
   const t = changes.find(x => x.stem === stem);
   if (!t) return changesPage();
   let h = `<div class="card"><span class="badge">${t.bugfix ? esc(t.kind) : "変更提案"}</span>`
-    + `<span class="badge ${statusClass(t.state)}">${esc(t.state || "")}</span>`
+    + stateBadge(t.state || "")
     + `<h2 class="title">変更提案　${esc(t.id)}</h2>`;
   if (t.approval_notice)
     h += `<p class="body">${esc(t.approval_notice)}</p>`;
@@ -2465,12 +2579,20 @@ function changePage(stem) {
 function projectPage() {
   const p = DATA.project;
   let h = `<div class="card"><span class="badge">プロジェクト共通</span><h2 class="title">プロジェクト概要</h2>`;
+  const counts = p.counts || {};
+  h += `<div class="stats">`
+    + stat("仕様項目", counts["項目"] ?? items.length, "要件・仕様・画面・テストなど")
+    + stat("登録簿の登録件数", counts["登録"] ?? 0, "用語・設定値・通知などの一覧")
+    + stat("有効な機能パック", (p.packs || []).length, "核・画面・データ・設計・運用")
+    + stat("変更のまとまり", counts["変更単位"] ?? changes.length, "承認・実装を進める単位")
+    + `</div>`
+    + nextAction('まず<a href="#_digest">確認ダイジェスト</a>で、承認待ちの変更や確認が必要な論点を確認してください。');
   h += `<section>${imageHtml("overview.svg")}</section>`;
-  const pageOrder = ["project","notice","packs","counts","requirements","domains","id_rules","components","profile","statuses","applicability","review_policy"];
+  const pageOrder = ["project","notice","packs","requirements","domains","id_rules","components","profile","statuses","applicability","review_policy"];
   const pageRank = k => { const i = pageOrder.indexOf(k); return i < 0 ? 99 : i; };
   for (const [k, v] of Object.entries(p).sort(([a], [b]) => pageRank(a) - pageRank(b) || a.localeCompare(b))) {
-    if (v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
-    const title = {project:"プロジェクト",notice:"注意書き",packs:"有効パック",counts:"件数",requirements:"要件",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針",review_policy:"レビュー方針"}[k] || label(k);
+    if (k === "counts" || v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
+    const title = {project:"プロジェクト",notice:"注意書き",packs:"有効な機能パック",requirements:"要件",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針",review_policy:"レビュー方針"}[k] || label(k);
     // Components show their resolved display name (#600), the
     // same one item pages use, whichever form project.yaml
     // declares them in.
@@ -2479,10 +2601,6 @@ function projectPage() {
           v.filter(id => byId[id]).map(id => `<tr><td data-label="要件">${itemLink(byId[id])}</td>`
             + `<td data-label="状態">${esc((byId[id].state_labels || [byId[id].status]).join("、"))}</td>`
             + `<td data-label="概要">${esc(byId[id].summary || byId[id].description || "")}</td></tr>`).join(""))
-      : k === "counts" && v && typeof v === "object"
-      ? tableHtml("table-compare", "<th>項目</th><th>件数</th>",
-          Object.entries(v).map(([name, n]) => `<tr><td data-label="項目">${esc(name)}</td>`
-            + `<td data-label="件数">${esc(n)}</td></tr>`).join(""))
       : k === "id_rules" && v && typeof v === "object"
       ? `<p class="body">${esc(v.format || "")}</p>`
         + tableHtml("table-compare", "<th>コード</th><th>種別</th>",
@@ -2609,14 +2727,11 @@ function renderMenu() {
   // order would put e.g. tests/frontend after tests/auth.
   for (const t of Object.keys(groups))
     groups[t].sort((a, b) => a.item.id.localeCompare(b.item.id));
-  // Menu labels are the title only (#656); the ID is shown on
-  // hover through the title attribute, which carries the full
-  // "title (ID)" name (#633). An item without a title falls back
-  // to its ID so the label is always present. Search still matches
-  // IDs (searchMatches includes item.id), and the section hits
-  // below keep their section label and excerpt.
+  // 同じ題名を区別できるようにIDを右に添える。題名がない場合はIDだけを表示する。
   const renderItem = ({item: i, matches}) =>
-      `<a href="#${esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">${esc(itemTitle(i) || i.id)}</a>`
+      `<a href="#${esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">`
+      + (itemTitle(i) ? `<span>${esc(itemTitle(i))}</span><span class="nav-id">${esc(i.id)}</span>` : esc(i.id))
+      + `</a>`
       + matches.slice(0, 3).map(m =>
           `<a class="search-hit" href="${m.key ? sectionHref(i, m.key) : "#" + esc(i.id)}" data-id="${esc(i.id)}" title="${esc(itemName(i))}">`
           + `<span class="hit-section">${m.labelHtml}</span>`
@@ -2821,7 +2936,12 @@ function markActive() {
   const menuId = id.startsWith("_registry/")
     ? `_registry/${id.slice("_registry/".length).split("/")[0]}`
     : id.split("/")[0];
-  document.querySelectorAll("#menu a").forEach(a => a.classList.toggle("active", a.dataset.id === menuId));
+  document.querySelectorAll("#menu a").forEach(a => {
+    const active = a.dataset.id === menuId;
+    a.classList.toggle("active", active);
+    if (active && !a.classList.contains("search-hit")) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
 }
 
 // The sideways-scroll hint (#582) shows only while its table
@@ -2839,7 +2959,6 @@ function enhanceTables() {
 function route() {
   const rawId = location.hash.slice(1);
   const id = safeDecode(rawId);
-  const back = id ? `<p style="margin:0 0 14px"><a href="#" style="color:var(--ink);text-decoration:none;font-weight:700">← トップへ戻る</a></p>` : "";
   // #_registry/<registry> is the registry page; with a key after
   // it (#_registry/params/auth.lock_minutes) the page opens at
   // that definition (#580), and a further segment names the
@@ -2870,7 +2989,8 @@ function route() {
   const itemId = itemParts === null ? id : safeDecode(itemParts[0]);
   const sectionKey = itemParts !== null && itemParts.length > 1
     ? safeDecode(itemParts[1]) : undefined;
-  document.getElementById("main").innerHTML = back + (
+  const main = document.getElementById("main");
+  main.innerHTML = (
     id === "_digest" ? digestPage()
     : id === "_matrix" ? matrixPage()
     : id === "_graph" ? graphPage()
@@ -2882,6 +3002,12 @@ function route() {
     : changeParts !== null ? (changeStem === undefined ? changesPage() : changePage(changeStem))
     : regParts !== null ? registryPage(regName, regEntry, regOrdinal)
     : byId[itemId] ? itemPage(byId[itemId], sectionKey) : homePage());
+  const current = byId[itemId] ? itemName(byId[itemId]) : main.querySelector("h2.title")?.textContent;
+  const parent = byId[itemId] ? TYPE_LABEL[prefix(itemId)] : "プロジェクト共通";
+  const trail = id ? `<a href="#">トップ（項目一覧）</a><span aria-hidden="true">/</span>`
+    + `<span>${esc(parent || "仕様項目")}</span><span aria-hidden="true">/</span>` : "";
+  main.insertAdjacentHTML("afterbegin", `<div class="breadcrumb" role="navigation" aria-label="パンくず">`
+    + trail + `<span aria-current="page">${esc(id ? current || id : "トップ（項目一覧）")}</span></div>`);
   document.querySelectorAll("[data-home-view]").forEach(b => b.addEventListener("click", () => {
     if (homeView === b.dataset.homeView) return;
     homeView = b.dataset.homeView;
@@ -2936,13 +3062,52 @@ const statuses = STATE_ORDER.filter(s => items.some(i =>
 document.getElementById("status").innerHTML += statuses.map(s => `<option value="${esc(s)}">${esc(statusJa(s))}</option>`).join("");
 document.getElementById("q").addEventListener("input", renderMenu);
 document.getElementById("status").addEventListener("change", renderMenu);
-document.getElementById("home").addEventListener("click", () => { location.hash = ""; });
 const nav = document.getElementById("nav");
+const menuToggle = document.getElementById("menu-toggle");
+const mobile = matchMedia("(max-width:760px)");
 try { if (localStorage.getItem("tora-menu") === "closed") nav.classList.add("closed"); } catch (e) {}
-document.getElementById("menu-toggle").addEventListener("click", () => {
-  if (matchMedia("(max-width:760px)").matches) { nav.classList.toggle("open"); return; }
-  nav.classList.remove("open");
+
+function setDrawer(open) {
+  nav.classList.toggle("open", open);
+  nav.inert = mobile.matches && !open;
+  document.querySelector("header").inert = open;
+  document.getElementById("main").inert = open;
+  menuToggle.setAttribute("aria-expanded", String(mobile.matches ? open : !nav.classList.contains("closed")));
+  if (open) {
+    nav.scrollTop = 0;
+    document.getElementById("menu-close").focus();
+  }
+}
+
+function closeDrawer() {
+  if (!nav.classList.contains("open")) return;
+  setDrawer(false);
+  menuToggle.focus();
+}
+
+setDrawer(false);
+mobile.addEventListener("change", () => setDrawer(false));
+document.getElementById("menu-close").addEventListener("click", closeDrawer);
+document.querySelector(".nav-backdrop").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", e => {
+  if (!nav.classList.contains("open")) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeDrawer();
+  }
+  if (e.key === "Tab") {
+    const controls = [...nav.querySelectorAll("button, input, select, a, summary")].filter(el => el.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (document.activeElement === (e.shiftKey ? first : last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  }
+});
+menuToggle.addEventListener("click", () => {
+  if (mobile.matches) { setDrawer(true); return; }
   nav.classList.toggle("closed");
+  setDrawer(false);
   try { localStorage.setItem("tora-menu", nav.classList.contains("closed") ? "closed" : "open"); } catch (e) {}
   enhanceTables();
 });
@@ -2951,7 +3116,7 @@ addEventListener("resize", enhanceTables);
 // can make its table overflow, or stop overflowing (#582).
 addEventListener("toggle", enhanceTables, true);
 nav.addEventListener("click", e => {
-  if (e.target.closest("a")) nav.classList.remove("open");
+  if (e.target.closest("a")) closeDrawer();
 });
 window.addEventListener("hashchange", route);
 // Clicking a link to the hash already shown (a search result
@@ -3054,6 +3219,7 @@ def render_html(data):
     if not isinstance(title, str) or not title:
         title = "仕様書"
     head, _, tail = TEMPLATE.partition("__DATA__")
+    head = head.replace("__LIGHT__", _LIGHT).replace("__DARK__", _DARK)
     tail = tail.replace("__OUTSIDE_CHANGE_GUIDE__", OUTSIDE_CHANGE_GUIDE)
     tail = tail.replace("__SCOPE_COVERAGE_GUIDE__", SCOPE_COVERAGE_GUIDE)
     tail = tail.replace("__COVERAGE_GUIDE__", json.dumps(COVERAGE_GUIDE, ensure_ascii=False))

@@ -47,12 +47,28 @@ const routes = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 const script = html.split("<script>\n")[1].split("\n</script>")[0];
 const elements = new Map();
 function element() {
+  const classes = new Set();
   return {
     innerHTML: "", textContent: "", value: "", dataset: {}, style: {},
-    classList: {add() {}, remove() {}, toggle() { return false; },
-                contains() { return false; }},
-    addEventListener() {}, querySelectorAll() { return []; },
-    querySelector() { return null; }, closest() { return null; },
+    setAttribute(key, value) { this[key] = value; }, removeAttribute(key) { delete this[key]; },
+    insertAdjacentHTML(position, value) { this.innerHTML = value + this.innerHTML; },
+    classList: {
+      add(name) { classes.add(name); },
+      remove(name) { classes.delete(name); },
+      toggle(name, enabled = !classes.has(name)) {
+        if (enabled) classes.add(name); else classes.delete(name);
+        return enabled;
+      },
+      contains(name) { return classes.has(name); },
+    },
+    addEventListener(type, handler) { this["on" + type] = handler; },
+    querySelectorAll() { return []; },
+    querySelector(selector) {
+      if (selector !== "h2.title") return null;
+      const title = this.innerHTML.match(/<h2 class="title">(.*?)<\/h2>/);
+      return title ? {textContent: title[1]} : null;
+    },
+    closest() { return null; },
     scrollIntoView() {}, focus() {},
   };
 }
@@ -60,7 +76,7 @@ const sandbox = {
   console,
   location: {hash: ""},
   localStorage: {getItem() { return null; }, setItem() {}},
-  matchMedia() { return {matches: false}; },
+  matchMedia(query) { return {matches: query === "(max-width:760px)", addEventListener() {}}; },
   addEventListener() {},
   scrollTo() {},
   document: {
@@ -70,12 +86,35 @@ const sandbox = {
       return elements.get(id);
     },
     querySelectorAll() { return []; },
-    querySelector() { return null; },
+    querySelector(selector) {
+      return ["header", ".nav-backdrop"].includes(selector) ? this.getElementById(selector) : null;
+    },
+    addEventListener(type, handler) { this["on" + type] = handler; },
   },
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(script, sandbox);
+if (routes.includes("_project")) {
+  const assert = require("assert").strict;
+  const nav = elements.get("nav");
+  const toggle = elements.get("menu-toggle");
+  for (const close of [
+    () => elements.get("menu-close").onclick(),
+    () => elements.get(".nav-backdrop").onclick(),
+    () => sandbox.document.onkeydown({key: "Escape", preventDefault() {}}),
+    () => nav.onclick({target: {closest: selector => selector === "a"}}),
+  ]) {
+    toggle.onclick();
+    assert.equal(toggle["aria-expanded"], "true");
+    assert(nav.classList.contains("open"));
+    assert(elements.get("main").inert);
+    close();
+    assert.equal(toggle["aria-expanded"], "false");
+    assert(!nav.classList.contains("open"));
+    assert(!elements.get("main").inert);
+  }
+}
 const out = {};
 for (const route of routes) {
   // 文字列はハッシュ、オブジェクトは {hash, status} で状態の
@@ -146,6 +185,51 @@ class RenderTest(ProjectTest):
             self.assertNotRegex(text, r"(?m)^\|(?:---\|)+$(?!\n\|)", name)
         for route, page in pages.items():
             self.assertNotRegex(page["main"], r"<tbody>\s*</tbody>", route)
+
+    def test_html_dashboard_and_mobile_menu(self):
+        self.load_sample()
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        for marker in ('--primary:#0F172A', '--accent:#0369A1', 'font-variant-numeric:tabular-nums',
+                       'id="menu-toggle"', 'aria-controls="nav"', 'メニュー', 'class="nav-backdrop"',
+                       'class="drawer-head"', '仕様目次', 'id="menu-close"', '閉じる',
+                       'nav.open { visibility:visible; transform:translateX(0); }'):
+            self.assertIn(marker, html)
+        self.assertNotIn("#e8762d", html)
+        pages = self.run_routes(html, ["", "_project", "_digest", "SPEC-BOOK-001", "_screens"])
+        for page in pages.values():
+            self.assertIn('aria-label="パンくず"', page["main"])
+            self.assertIn('aria-current="page"', page["main"])
+        self.assertIn('<span class="nav-id">SPEC-BOOK-001</span>', pages[""]["menu"])
+        self.assertRegex(pages["SPEC-BOOK-001"]["main"], r'class="badge [^"]*"><svg .*?</svg>変更対象外')
+        project = pages["_project"]["main"]
+        for label, count, description in (
+            ("仕様項目", 20, "要件・仕様・画面・テストなど"),
+            ("登録簿の登録件数", 9, "用語・設定値・通知などの一覧"),
+            ("有効な機能パック", 5, "核・画面・データ・設計・運用"),
+            ("変更のまとまり", 0, "承認・実装を進める単位"),
+        ):
+            self.assertIn(f'<div class="stat-label">{label}</div><div class="stat-value">{count}'
+                          f'<span class="stat-unit">件</span></div><div class="stat-desc">{description}', project)
+        digest = pages["_digest"]["main"]
+        for label in ("承認待ちの変更", "決まっていないこと", "承認後に変わった項目"):
+            self.assertIn(f'<div class="stat-label">{label}</div>', digest)
+        self.assertNotIn('class="stat emphasis"', digest)
+        self.assertIn('class="coverage-pills"', digest)
+        for content in (project, digest):
+            self.assertIn('class="next-action"', content)
+
+    def test_html_dashboard_counts_registry_entries(self):
+        self.load_sample()
+        glossary = self.sources / "glossary.yaml"
+        data = self.read(glossary)
+        data["terms"].append({"term": "返却", "definition": "借りた図書を図書館に戻すこと。"})
+        self.write(glossary, data)
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        project = self.run_routes(html, ["_project"])["_project"]["main"]
+        self.assertIn('<div class="stat-label">登録簿の登録件数</div><div class="stat-value">10'
+                      '<span class="stat-unit">件</span></div>', project)
 
     def test_generated_control_characters_block_build_and_request(self):
         unit = self.sample()
@@ -674,7 +758,11 @@ class RenderTest(ProjectTest):
         listing = pages["_open-questions"]["main"]
         self.assertIn("未決事項　0件", listing)
         self.assertIn("表示位置", listing.split("確認待ち　1件")[1])
-        self.assertIn("確認待ち 1件", pages["_digest"]["main"])
+        digest = pages["_digest"]["main"]
+        self.assertIn("確認待ちの論点", digest)
+        lead = digest.split('<p class="summary-lead">', 1)[1].split("</p>", 1)[0]
+        self.assertEqual(lead.count("確認待ち　1件（レビュー以前の論点）"), 1)
+        self.assertNotIn("確認待ち 1件（レビュー以前）", lead)
 
     def test_confirmation_summary_by_blocking_phase(self):
         self.sample()
@@ -932,6 +1020,7 @@ class RenderTest(ProjectTest):
         request = self.run_cli("request", "count")
         self.assertTrue(request["can_approve"])
         page = self.run_routes(html.read_text(), ["_digest"])["_digest"]["main"]
+        self.assertIn('class="stat emphasis"><div class="stat-label">承認待ちの変更', page)
         for content in (digest.read_text(), page):
             self.assertIn("承認待ち 1件", content)
             self.assertNotIn(hint, content)
@@ -1161,6 +1250,12 @@ class RenderTest(ProjectTest):
             self.assert_no_internal_details(content, result["record"]["request_id"])
         self.assertIn("変更ID　count　基準リビジョン　なし", md)
         self.assertIn("変更ID　count　基準リビジョン　なし", pages["_digest"]["main"])
+        digest = pages["_digest"]["main"]
+        self.assertNotIn('class="stats"', digest)
+        self.assertNotIn("承認待ち 0件", digest)
+        self.assertNotIn("承認待ち0", pages["_digest"]["menu"])
+        self.assertIn("承認対象と影響範囲、差分、未決事項を順に確認してください。", digest)
+        self.assertIn("<h3>承認待ち　1件</h3>", pages["_changes"]["main"])
         for content in (md, pages["_digest"]["main"]):
             self.assertIn("提示された内容に承認が記録され、実装へ進みます。", content)
         self.assert_no_empty_tables({"spec.md": md}, pages)
@@ -1186,6 +1281,11 @@ class RenderTest(ProjectTest):
         self.assert_no_empty_tables({"spec.md": files["spec.md"]}, pages)
         self.assertIn("## 差分\n\nありません。", files["spec.md"])
         self.assertIn('<h3>差分</h3><p class="body">ありません。</p>', pages["_digest"]["main"])
+
+    def diagram_svg(self, page):
+        # 状態バッジのアイコンを除き、図の枠からSVGを取得する。
+        diagram = page["main"].split('<div class="diagram">', 1)[1]
+        return diagram.split("<svg", 1)[1].split("</svg>", 1)[0]
 
     def assert_diagram_clearance(self, svg):
         """描画された各行の幅とベースラインから、節点・ラベルの交差を調べる。"""
@@ -1262,7 +1362,7 @@ class RenderTest(ProjectTest):
                 path = route.replace("_registry/", "registry-")
                 path = "_project/" + path.lstrip("_") if route.startswith("_") else "items/" + path
                 diagram = files[f"specs/markdown/{path}.md"].split("```mermaid\n")[1].split("```")[0]
-                svg = pages[route]["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                svg = self.diagram_svg(pages[route])
                 self.assertEqual(diagram.count("-->"), count + (route == "STATE-BOOK-001"))
                 self.assertEqual(svg.count('marker-end="url(#arr)"'), count)
                 if route in ("DATA-BOOK-001", "_data"):
@@ -1303,7 +1403,7 @@ class RenderTest(ProjectTest):
         self.assertIn("s1 --> s2: " + expected, diagram.replace("<br/>", ""))
         self.assertIn("s2 --> s3: 通知\n", diagram)
         page = self.run_routes(render_html.render_html(data), [state["id"]])[state["id"]]
-        svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+        svg = self.diagram_svg(page)
         self.assertEqual(svg.count('marker-end="url(#arr)"'), 2)
         self.assertEqual(set(self.assert_diagram_clearance(svg)), {expected, "通知"})
 
@@ -1319,7 +1419,7 @@ class RenderTest(ProjectTest):
             with self.subTest(route=route):
                 diagram = files[f"specs/markdown/{path}.md"].split("```mermaid\n")[1].split("```")[0]
                 self.assertIn("<br/>".join(name + "、" for name in actions[:-1]) + "<br/>" + actions[-1], diagram)
-                svg = pages[route]["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                svg = self.diagram_svg(pages[route])
                 root = ElementTree.fromstring("<svg" + svg + "</svg>")
                 self.assertEqual([t.text for t in root.findall("./text/tspan")],
                                  [actions[0] + "、", actions[1] + "、", actions[2] + "、", actions[3]])
@@ -1336,7 +1436,7 @@ class RenderTest(ProjectTest):
         pages = self.run_routes(render_html.render_html(data), ["_screens", target["id"]])
         for route, page in pages.items():
             with self.subTest(route=route):
-                svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                svg = self.diagram_svg(page)
                 boxes = self.assert_diagram_clearance(svg)
                 root = ElementTree.fromstring("<svg" + svg + "</svg>")
                 arrows = root.findall("./path[@marker-end]")
@@ -1368,7 +1468,7 @@ class RenderTest(ProjectTest):
         pages = self.run_routes(render_html.render_html(data), ["_screens", left["id"]])
         for route, page in pages.items():
             with self.subTest(route=route):
-                svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                svg = self.diagram_svg(page)
                 labels = self.assert_diagram_clearance(svg)
                 self.assertEqual(len(labels), 5 if route == "_screens" else 4)
                 self.assertIn("<tspan", svg)
@@ -1408,7 +1508,7 @@ class RenderTest(ProjectTest):
         pages = self.run_routes(render_html.render_html(data), ["_screens", start["id"]])
         for route, page in pages.items():
             with self.subTest(route=route):
-                svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                svg = self.diagram_svg(page)
                 labels = self.assert_diagram_clearance(svg)
                 self.assertEqual(set(labels), {"予約（新規）、予約（変更）", "検索に戻る"})
                 root = ElementTree.fromstring("<svg" + svg + "</svg>")
@@ -1442,7 +1542,7 @@ class RenderTest(ProjectTest):
         end["transitions"] = [{"to": start["id"], "on": "最初に戻る"}] + [
             {"to": middle["id"], "on": name} for name in ("予約内容を変更", "確認画面に戻る")]
         page = self.run_routes(render_html.render_html(data), ["_screens"])["_screens"]
-        svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+        svg = self.diagram_svg(page)
         labels = self.assert_diagram_clearance(svg)
         root = ElementTree.fromstring("<svg" + svg + "</svg>")
         lanes = []
@@ -1476,7 +1576,7 @@ class RenderTest(ProjectTest):
         pages = self.run_routes(render_html.render_html(data), ["_screens", start["id"]])
         for route, page in pages.items():
             with self.subTest(route=route):
-                svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+                svg = self.diagram_svg(page)
                 labels = self.assert_diagram_clearance(svg)
                 root = ElementTree.fromstring("<svg" + svg + "</svg>")
                 returns = root.findall("./path[@stroke-dasharray]")
@@ -1508,7 +1608,7 @@ class RenderTest(ProjectTest):
         for i, target in enumerate((branches[3], branches[2])):
             branches[i]["transitions"] = [{"to": target["id"], "on": f"切替{i}" + "操作" * 31}]
         page = self.run_routes(render_html.render_html(data), ["_screens"])["_screens"]
-        svg = page["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+        svg = self.diagram_svg(page)
         labels = self.assert_diagram_clearance(svg)
         root = ElementTree.fromstring("<svg" + svg + "</svg>")
         tops = sorted({float(rect.get("y")) for rect in root.iter("rect")})
@@ -1532,7 +1632,7 @@ class RenderTest(ProjectTest):
         self.assertIn("#124;#34;#59;#58;#60;#38;#62;", diagram.replace("<br/>", ""))
         self.assertEqual(diagram.count("-->"), 2)
         pages = self.run_routes((self.specs / "spec.html").read_text(), ["_screens"])
-        svg = pages["_screens"]["main"].split("<svg", 1)[1].split("</svg>", 1)[0]
+        svg = self.diagram_svg(pages["_screens"])
         root = ElementTree.fromstring("<svg" + svg + "</svg>")
         self.assert_diagram_clearance(svg)
         self.assertEqual(svg.count('marker-end="url(#arr)"'), 2)
@@ -1703,7 +1803,7 @@ class RenderTest(ProjectTest):
         screens = pages["_screens"]["main"]
         self.assertIn("（SCR-BOOK-001）", screens)
         self.assertIn("（SCR-BOOK-002）", screens)
-        flow_page = pages["FLOW-BOOK-001"]["main"]
+        flow_page = self.diagram_svg(pages["FLOW-BOOK-001"])
         self.assertEqual(flow_page.count('marker-end="url(#arr)"'), 3)
         for label in ("select", "middle", "confirm", "受付成功", "受付失敗", "終了"):
             self.assertIn(label, flow_page)
@@ -1852,7 +1952,7 @@ class RenderTest(ProjectTest):
         for digest in ((project / "digest.md").read_text(), pages["_digest"]["main"]):
             self.assertIn(f"{label} {count}件", digest)
             self.assertIn("承認済みあり 0件", digest)
-        self.assertNotIn('class="badge approved">変更対象外', pages["TEST-BOOK-001"]["main"])
+        self.assertNotRegex(pages["TEST-BOOK-001"]["main"], r'class="badge approved"><svg .*?</svg>変更対象外')
 
     def test_preserved_behaviors_in_digest_detail_and_withdrawal(self):
         self.sample()
