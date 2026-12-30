@@ -11,6 +11,7 @@ digest 等を受け取ってHTML文字列を返す。カード/リスト切替�
 import html as html_module
 import json
 
+from .diagrams import DATA_DIAGRAM_NOTE
 from .images import data_uri, image_mime
 from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE, glossary_columns
 
@@ -364,6 +365,7 @@ addEventListener("afterprint", () => { printOpened.forEach(d => d.open = false);
 const items = DATA.items;
 const outsideChangeGuide = "__OUTSIDE_CHANGE_GUIDE__";
 const coverageGuide = __COVERAGE_GUIDE__;
+const dataDiagramNote = __DATA_DIAGRAM_NOTE__;
 const hasOutsideChange = item => (item.state_labels || [item.status]).includes("変更対象外");
 const domainTitles = new Map();
 for (const d of Array.isArray(DATA.project.domains) ? DATA.project.domains : []) {
@@ -732,20 +734,24 @@ function mergeEdges(edges) {
 
 // 表示幅を抑え、折り返した行を含めて配置とviewBoxを計算する。
 function edgeLabel({label, parts = [label]}) {
+  return wrapDiagramText(parts, 138, true);
+}
+
+function wrapDiagramText(parts, limit, keepComma = false) {
   const rows = [];
   const size = c => c.codePointAt(0) > 0x2e7f || /[MW]/.test(c) ? 11.5 : 7;
   const measure = text => [...text].reduce((sum, c) => sum + size(c), 0);
   let line = "";
   parts.forEach((part, index) => {
     const separator = index ? "、" : "";
-    if (line && measure(line + separator + part) > 138) {
+    if (line && measure(line + separator + part) > limit) {
       rows.push(line + separator);
       line = "";
     } else {
       line += separator;
     }
     for (const c of part) {
-      if (c !== "、" && measure(line + c) > 138) {
+      if ((!keepComma || c !== "、") && measure(line + c) > limit) {
         rows.push(line);
         line = "";
       }
@@ -1014,10 +1020,10 @@ function layeredLayers(nodes, edges, initial, longest, preset) {
   return {layer, order};
 }
 
-function layeredSvg(nodes, edges, initial, longest, wide, preset) {
+function layeredSvg(nodes, edges, initial, longest, wide, preset, bw = 150) {
   const n = nodes.length;
   if (!n) return "";
-  const bw = 150, bh = 46;
+  const bh = Math.max(46, ...nodes.map(node => (node.lines?.length || 0) * 16 + 14));
   const sizes = new Map(edges.map(e => [e, edgeLabel(e)]));
   const colPitch = Math.max(272, ...[...sizes.values()].map(l => bw + l.w + 16));
   const {layer, order} = layeredLayers(nodes, edges, initial, longest, preset);
@@ -1574,7 +1580,7 @@ function diagramFor(item) {
     const stages = item.stages;
     const indexByName = new Map(stages.map((st, i) => [st.name, i]));
     const labels = stages.map(st =>
-      `${shorten(String(st.name || ""), 13)}\n担当: ${st.actor || ""}`);
+      `${st.name || ""}\n担当: ${st.actor || ""}`);
     const edges = [];
     stages.forEach((st, i) => {
       if (Array.isArray(st.branches) && st.branches.length) {
@@ -1591,7 +1597,12 @@ function diagramFor(item) {
       }
     });
     if (!edges.length) return "";
-    return layeredSvg(labels, mergeEdges(edges), -1, false, true);
+    // 手順IDを含む名前は照合に使い、表示だけを節点の幅で折り返す。
+    const width = 200;
+    const nodes = labels.map(name => ({
+      name, lines: name.split("\\n").flatMap(line => wrapDiagramText([line], width - 26).rows)
+    }));
+    return layeredSvg(nodes, mergeEdges(edges), -1, false, true, undefined, width);
   }
   if ((t === "DES" || t === "DDES")) {
     const rows = (Array.isArray(item.components) && item.components.length)
@@ -1663,7 +1674,8 @@ function diagramFor(item) {
           edges.push({from: indexOf(other.id), to: 0, label: relLabel(r)});
     }
     if (edges.length)
-      return graphSvg(keys.map(id => graphItem(byId[id], id)), mergeEdges(edges));
+      return graphSvg(keys.map(id => graphItem(byId[id], id)), mergeEdges(edges))
+        + `<p class="body">読み方　${esc(dataDiagramNote)}</p>`;
   }
   return "";
 }
@@ -2244,7 +2256,7 @@ function dataPage() {
     + `<h2 class="title">データ関係図</h2>`;
   if (!edges.length)
     return h + `<p class="body">データ項目同士の関係はまだありません。</p></div>`;
-  h += `<p class="body">データ項目同士の関係を集めたページです。矢印は参照する側から参照先へ向かい、ラベルは参照する項目名や関係の種類を表します。</p>`;
+  h += `<p class="body">データ項目同士の関係を集めたページです。\n読み方　${esc(dataDiagramNote)}</p>`;
   h += graphSvg(nodes, edges);
   return h + "</div>";
 }
@@ -2827,8 +2839,9 @@ function graphSection(includeRegistries) {
     + `<p class="body">${legend}</p>`
     + `<p class="body">${includeRegistries
         ? "項目と登録簿の繋がり全体を図にします。"
-        : "項目同士の繋がりを図にします。"}節点を選ぶと、その下流だけに絞れます。節点をタップすると、直系の先祖（上流）と子孫（下流）だけが強調されます。もう一度タップで解除します。矢印は参照する側から参照先へ向かいます。</p>`
+        : "項目同士の繋がりを図にします。"}\n節点を選ぶと、その下流だけに絞れます。\n節点をタップすると、直系の先祖（上流）と子孫（下流）が強調されます。\nもう一度タップで解除します。\n選んだ節点に直接つながる矢印のラベルを一覧に示します。\n矢印は参照する側から参照先へ向かいます。</p>`
     + `<p class="no-print" style="margin:12px 0"><select id="graph-req" style="font-size:15px;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink)">${options}</select></p>`
+    + `<div id="graph-relations" aria-live="polite"></div>`
     + figureBlock(`<div id="graph" style="overflow-x:auto"></div>`);
 }
 
@@ -2857,7 +2870,8 @@ function drawGraph(rootId) {
     (cols[l] = cols[l] || []).push(key);
   });
   const BW = 170, BH = 44, GX = 60, GY = 18;
-  const pairs = new Set(edges.map(e => JSON.stringify([e.source, e.target])));
+  const visible = edges.filter(e => seen.has(e.source) && seen.has(e.target));
+  const pairs = new Set(visible.map(e => JSON.stringify([e.source, e.target])));
   const layers = Object.keys(cols).map(Number).sort((a, b) => a - b);
   const pos = {};
   layers.forEach((l, li) => cols[l].forEach((key, j) =>
@@ -2866,8 +2880,7 @@ function drawGraph(rootId) {
   const H = Math.max(...layers.map(l => cols[l].length)) * (BH + GY) + 40;
   let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;--graph-w:${W}px">`;
   svg += '<defs><marker id="graph-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>';
-  for (const e of edges) {
-    if (!seen.has(e.source) || !seen.has(e.target)) continue;
+  for (const e of visible) {
     const [x1, y1] = pos[e.source], [x2, y2] = pos[e.target];
     const cx1 = x1 + BW / 2, cy1 = y1 + BH / 2;
     const cx2 = x2 + BW / 2, cy2 = y2 + BH / 2;
@@ -2915,17 +2928,23 @@ function drawGraph(rootId) {
       + `<text x="${x + BW / 2}" y="${y + 35}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${esc(shorten(sub, 16))}</text></g>`;
   }
   document.getElementById("graph").innerHTML = svg + "</svg>";
+  return visible;
 }
 
 let graphFocus = null;
-function highlightGraph() {
+function highlightGraph(edges, rootId) {
   const g = document.getElementById("graph");
   if (!g) return;
+  const selected = graphFocus || rootId;
+  const relations = edges.filter(e => e.source === selected || e.target === selected);
+  document.getElementById("graph-relations").innerHTML = relations.length
+    ? `<ul>${relations.map(e =>
+        `<li>${esc(e.source_label)} → ${esc(e.target_label)}（${esc(e.label)}）</li>`
+      ).join("")}</ul>` : "";
   if (!graphFocus) {
     g.querySelectorAll("[data-node],[data-edge]").forEach(el => { el.style.opacity = ""; el.style.strokeWidth = ""; });
     return;
   }
-  const edges = graphEdges(graphIncludeRegistries);
   // Ancestors and descendants only: walking both directions at once
   // would spread through siblings and light up nearly everything.
   const rel = new Set([graphFocus]);
@@ -3051,14 +3070,19 @@ function route() {
   });
   const graphReq = document.getElementById("graph-req");
   if (graphReq) {
-    graphFocus = null;
-    drawGraph("");
-    graphReq.addEventListener("change", () => { graphFocus = null; drawGraph(graphReq.value); });
+    let visible;
+    const refreshGraph = () => {
+      graphFocus = null;
+      visible = drawGraph(graphReq.value);
+      highlightGraph(visible, graphReq.value);
+    };
+    refreshGraph();
+    graphReq.addEventListener("change", refreshGraph);
     document.getElementById("graph").addEventListener("click", e => {
       const node = e.target.closest("[data-node]");
       if (!node) return;
       graphFocus = graphFocus === node.dataset.node ? null : node.dataset.node;
-      highlightGraph();
+      highlightGraph(visible, graphReq.value);
     });
   }
   enhanceTables();
@@ -3245,4 +3269,5 @@ def render_html(data):
     tail = tail.replace("__OUTSIDE_CHANGE_GUIDE__", OUTSIDE_CHANGE_GUIDE)
     tail = tail.replace("__SCOPE_COVERAGE_GUIDE__", SCOPE_COVERAGE_GUIDE)
     tail = tail.replace("__COVERAGE_GUIDE__", json.dumps(COVERAGE_GUIDE, ensure_ascii=False))
+    tail = tail.replace("__DATA_DIAGRAM_NOTE__", json.dumps(DATA_DIAGRAM_NOTE, ensure_ascii=False))
     return head.replace("__TITLE__", html_module.escape(title)) + payload + tail

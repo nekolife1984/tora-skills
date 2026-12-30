@@ -14,7 +14,7 @@ import os
 import pathlib
 import re
 
-from .diagrams import clean_label, merge_edges, wrap_labels
+from .diagrams import DATA_DIAGRAM_NOTE, clean_label, merge_edges, wrap_labels
 from .images import asset_name, data_uri, image_mime
 from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE, glossary_columns
 from .project import BARE_URL_PATTERN, term_pattern
@@ -1128,7 +1128,7 @@ _DIAGRAM_NOTES = {
     ("detailed-design", "modules"): "読み方　矢印は設計からモジュールへの関係を表し、ラベルはパスを表す。",
     ("flow", "stages"): "読み方　手順の順序を表し、ラベルは手順間の条件と分岐の条件を表す。",
     ("job", "job_dependencies"): "読み方　矢印は先行ジョブから後続ジョブへ向かい、ラベルは条件を表す。",
-    ("data", "attributes"): "読み方　矢印は参照する側から参照される側へ向かい、ラベルは参照している属性名を表す。",
+    ("data", "attributes"): "読み方　" + DATA_DIAGRAM_NOTE,
 }
 
 
@@ -2747,7 +2747,7 @@ def _write_project_common(items_dir):
             "データ関係図",
             "生成物につき編集禁止。\nデータ項目同士の関係を集めたページである。",
             [(None, [data_diagram, "",
-                     "*読み方　矢印は参照する側から参照先へ向かい、ラベルは参照する項目名や関係の種類を表す。*"])])
+                     f"*読み方　{DATA_DIAGRAM_NOTE}*"])])
         (proj_dir / "data.md").write_text(text, encoding="utf-8")
 
     digest = _data.get("digest") or {}

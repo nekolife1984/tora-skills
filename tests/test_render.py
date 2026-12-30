@@ -133,6 +133,21 @@ for (const route of routes) {
   }
   sandbox.location.hash = hash ? "#" + hash : "";
   sandbox.route();
+  if (route.graphActions) {
+    const select = elements.get("graph-req");
+    const graph = elements.get("graph");
+    const relations = route.graphActions.map(action => {
+      if ("root" in action) {
+        select.value = action.root;
+        select.onchange();
+      } else if (action.tap) {
+        graph.onclick({target: {closest: () => ({dataset: {node: action.tap}})}});
+      }
+      return elements.get("graph-relations").innerHTML;
+    });
+    out[hash] = {main: elements.get("main").innerHTML, relations};
+    continue;
+  }
   out[key] = {
     main: elements.get("main").innerHTML,
     graph: elements.has("graph") ? elements.get("graph").innerHTML : "",
@@ -1563,6 +1578,88 @@ class RenderTest(ProjectTest):
             self.assertIn("<title>自己参照</title>", graph)
             self.assertIn("相手、参照", files[f"specs/markdown/_project/{route[1:]}.md"])
 
+    def test_graph_relation_labels_on_tap_and_filter(self):
+        data = self.diagram_data()
+        req = "REQ-BOOK-001"
+        book = "DATA-BOOK-001"
+        edge = next(e for e in data["edges"] if e["source"] == book and e["target"] == "DATA-BOOK-002")
+        edge["label"] = "相手 <確認>"
+        actions = [{}, {"tap": book}, {"tap": book}, {"root": req},
+                   {"tap": book}, {"tap": book}, {"root": ""}]
+        for route in ("_graph", "_matrix"):
+            with self.subTest(route=route):
+                pages = self.run_routes(render_html.render_html(data), [
+                    {"hash": route, "graphActions": actions}])
+                self.assertIn('id="graph-relations"', pages[route]["main"])
+                initial, tapped, cleared, filtered, focused, restored, reset = pages[route]["relations"]
+                self.assertEqual((initial, cleared, reset), ("", "", ""))
+                for shown in (tapped, focused):
+                    self.assertIn("予約（DATA-BOOK-001） → 蔵書（DATA-BOOK-002）（相手 &lt;確認&gt;）", shown)
+                    self.assertIn("予約サービス（DES-BOOK-001） → 予約（DATA-BOOK-001）（利用）", shown)
+                    self.assertNotIn("予約手続き", shown)
+                self.assertIn("予約手続き（FLOW-BOOK-001） → 図書の予約（REQ-BOOK-001）（満たす要件）", filtered)
+                self.assertNotIn("適用方針", filtered)
+                self.assertEqual(restored, filtered)
+
+    def test_flow_diagram_full_step_names(self):
+        data = self.diagram_data()
+        route = "FLOW-BOOK-001"
+        flow = next(item for item in data["items"] if item["id"] == route)
+        action = "受付番号と予約内容を照合して利用者に確認結果を通知する"
+        names = ["confirm " + action, "retry " + action]
+        flow["stages"] = [
+            {"name": name, "actor": "利用者"} for name in names]
+        flow["stages"][0]["branches"] = [{"to": names[1], "condition": "再確認"}]
+        page = self.run_routes(render_html.render_html(data), [route])[route]
+        svg = self.diagram_svg(page)
+        root = ElementTree.fromstring("<svg" + svg + "</svg>")
+        boxes = root.findall("./g")
+        self.assertEqual(len(boxes), 2)
+        rects = {}
+        for box, name in zip(boxes, names):
+            lines = box.findall("text")
+            self.assertEqual("".join(line.text for line in lines), name + "担当: 利用者")
+            self.assertGreater(len(lines), 2)
+            rect = box.find("rect")
+            rects[name] = rect
+            top = float(rect.get("y"))
+            for line in lines:
+                self.assertGreaterEqual(float(line.get("y")) - 13, top)
+                self.assertLessEqual(float(line.get("y")) + 4, top + float(rect.get("height")))
+            self.assertIn(name, page["main"].split("</svg>", 1)[1])
+        self.assertEqual(svg.count('marker-end="url(#arr)"'), 1)
+        path = root.find("./path[@marker-end='url(#arr)']")
+        points = path.get("d").split()
+        # 分岐の始点は confirm の下辺、終点は retry の上辺に接する。
+        for name, point, edge in zip(names, (points[1:3], points[-2:]), ("bottom", "top")):
+            with self.subTest(step=name):
+                x, y = map(float, point)
+                rect = rects[name]
+                left, top, width, height = (float(rect.get(k)) for k in ("x", "y", "width", "height"))
+                self.assertTrue(left <= x <= left + width)
+                self.assertAlmostEqual(y, top + height if edge == "bottom" else top)
+        self.assertIn("再確認", self.assert_diagram_clearance(svg))
+
+    def test_data_diagram_notes(self):
+        data = self.diagram_data()
+        route = "DATA-BOOK-001"
+        item = next(item for item in data["items"] if item["id"] == route)
+        note = ("読み方　矢印は参照する側から参照先へ向かう。\n"
+                "ラベルは属性の参照なら属性名、関係なら種類と多重度を表す。")
+        for label in ("対象（多対一）", "蔵書番号"):
+            if label == "蔵書番号":
+                item["relationships"] = []
+                item["attributes"][1]["reference"] = "DATA-BOOK-002"
+            files = render_md.render_markdown(data)
+            pages = self.run_routes(render_html.render_html(data), [route, "_data"])
+            for key, path in ((route, "items/DATA-BOOK-001"), ("_data", "_project/data")):
+                with self.subTest(label=label, key=key):
+                    md = files[f"specs/markdown/{path}.md"]
+                    self.assertIn(note, md)
+                    self.assertIn(label, md.split("```mermaid\n")[1].split("```")[0])
+                    self.assertIn(note, pages[key]["main"])
+                    self.assertIn(label, self.assert_diagram_clearance(self.diagram_svg(pages[key])))
+
     def diagram_data(self):
         self.load_sample()
         self.run_cli("build")
@@ -1970,6 +2067,7 @@ class RenderTest(ProjectTest):
             {str(p): p.read_text() for p in self.specs.rglob("*.md")}, pages)
         for route in routes:
             self.assertTrue(pages[route]["main"], route)
+        self.assertIn(">confirm 番号を確認する</text>", self.diagram_svg(pages["FLOW-BOOK-001"]))
         registry = pages["_registry/calendars"]["main"]
         self.assertIn("使っている項目", registry)
         self.assertIn("受取通知（JOB-BOOK-001）", registry)

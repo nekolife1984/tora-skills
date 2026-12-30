@@ -2,6 +2,11 @@
 
 import re
 
+DATA_DIAGRAM_NOTE = (
+    "矢印は参照する側から参照先へ向かう。\n"
+    "ラベルは属性の参照なら属性名、関係なら種類と多重度を表す。"
+)
+
 
 def clean_label(value):
     return re.sub(r"[\r\n]+", " ", str(value)).strip() if value is not None else ""
