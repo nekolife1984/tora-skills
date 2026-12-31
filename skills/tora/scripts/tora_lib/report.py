@@ -37,7 +37,8 @@ def history(project, units):
         withdrawn = unit["phase"] == "取り下げ"
         approval = latest(records, "approval")
         shown = latest(records, "presentation")
-        approved = completed or unit.get("can_implement", False)
+        # 同じ版への承認は、継続判断や確認事項で実装が止まっても有効。
+        approved = completed or unit["guidance"].get("approval_valid", False)
         if withdrawn:
             state = "取り下げ"
             delta = presented_delta(project, unit["id"], shown)

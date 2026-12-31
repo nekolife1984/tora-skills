@@ -2319,6 +2319,36 @@ _COVERAGE_LABELS = {
 }
 
 
+def _project_actions(digest, items_dir, proj_dir, digest_link=""):
+    """目次からは確認ダイジェストへ、ダイジェストからは変更の詳細へ案内する。"""
+    actions = []
+    if waiting := digest.get("waiting"):
+        if digest_link:
+            ids = "、".join(_md_link_text(w["id"]) for w in waiting)
+            lead = f"承認待ちの変更「{ids}」は{digest_link}で"
+        else:
+            ids = "、".join(_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir))
+                           for w in waiting)
+            lead = f"承認待ちの変更「{ids}」の"
+        actions.append(lead + "差分と詳細を確認し、承認するか判断してください。")
+    for hint in digest.get("presentation_hints") or []:
+        text = _md_link_text(hint)
+        if digest_link:
+            text = text.replace("差分と詳細を確認", f"{digest_link}で差分と詳細を確認")
+        actions.append(text)
+    pending = []
+    if questions := digest.get("questions"):
+        pending.append(f"決まっていないこと{len(questions)}件")
+    if confirmations := digest.get("confirmations"):
+        pending.append(f"確認待ちの論点{len(confirmations)}件")
+    prefix = f"{digest_link}で" if digest_link else ""
+    if pending:
+        actions.append(prefix + "と".join(pending) + "に回答してください。")
+    if changed := digest.get("changed"):
+        actions.append(f"{prefix}承認後に変わった項目{len(changed)}件を再確認してください。")
+    return actions
+
+
 def _digest_sections(items_dir, proj_dir):
     digest = _data.get("digest") or {}
     questions = digest.get("questions") or []
@@ -2368,21 +2398,7 @@ def _digest_sections(items_dir, proj_dir):
     waiting = digest.get("waiting") or []
     changed = digest.get("changed") or []
     counts = digest.get("coverage_counts") or {}
-    actions = []
-    if waiting:
-        ids = "、".join(_md_link(w["id"], _change_rel(w["stem"], items_dir, proj_dir))
-                       for w in waiting)
-        actions.append(f"承認待ちの変更「{ids}」の差分と詳細を確認し、承認するか判断してください。")
-    actions.extend(_md_link_text(hint) for hint in digest.get("presentation_hints") or [])
-    pending = []
-    if questions:
-        pending.append(f"決まっていないこと{len(questions)}件")
-    if confirmations:
-        pending.append(f"確認待ちの論点{len(confirmations)}件")
-    if pending:
-        actions.append("と".join(pending) + "に回答してください。")
-    if changed:
-        actions.append(f"承認後に変わった項目{len(changed)}件を再確認してください。")
+    actions = _project_actions(digest, items_dir, proj_dir)
     summary = _md_table(["数えるもの", "件数"], [
         ["承認待ちの変更（承認の判断が必要なもの）", f"{len(waiting)}件"],
         ["決まっていないこと（回答・判断が必要なもの）", f"{len(questions)}件"],
@@ -2611,10 +2627,10 @@ def _write_change_detail(tora, items_dir, changes_dir):
                      imp["action"], imp["reason"], successor or "—"])
     sections.append(("影響候補",
                      _md_table(["項目", "判断", "理由", "引き継ぎ先"], rows)))
-    if tora.get("guide"):
-        sections.append(("次の行動", [tora["guide"]]))
     if tora["stop_reasons"]:
         sections.append(("停止理由", list(tora["stop_reasons"])))
+    if tora.get("guide"):
+        sections.append(("次の行動", [tora["guide"]]))
     for intake in tora.get("intake") or []:
         lines = [intake["path"], "",
                  "粒度確認済み" if intake["confirmed"] else "粒度未確認", ""]
@@ -2849,13 +2865,10 @@ def _write_generated_index(items_dir):
     if project.get("scope"):
         out += [f"対象範囲: {project['scope']}", ""]
     digest_link = "[確認ダイジェスト](markdown/_project/digest.md)"
-    actions = []
     if digest.get("delta"):
-        actions.append(f"{digest_link}で、この変更の承認対象と差分を確認してください。")
-    elif waiting := digest.get("waiting"):
-        actions.append(f"承認待ちの変更が{len(waiting)}件あります。{digest_link}で確認してください。")
-    actions.extend(_md_link_text(hint).replace("差分と詳細を確認", f"{digest_link}で差分と詳細を確認")
-                   for hint in digest.get("presentation_hints") or [])
+        actions = [f"{digest_link}で、この変更の承認対象と差分を確認してください。"]
+    else:
+        actions = _project_actions(digest, items_dir, proj_dir, digest_link)
     if not actions:
         actions.append(f"承認待ちの変更はありません。内容を確認する場合は、まず{digest_link}を見てください。")
     out += _next_actions(actions) + [""]

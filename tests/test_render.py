@@ -7,6 +7,7 @@ JSエラー、権限マトリクスの見出し、カレンダー1件の展開�
 """
 import base64
 from hashlib import sha256
+from itertools import product
 import json
 from pathlib import PureWindowsPath
 import re
@@ -20,7 +21,7 @@ import zlib
 
 import yaml
 
-from test_workflow import PROTECTED_URL_CASES, REQ, ROOT, SKILL, SPEC, TEST, ProjectTest, copy_sample
+from test_workflow import PROTECTED_URL_CASES, R1, R2, REQ, ROOT, SKILL, SPEC, TEST, ProjectTest, copy_sample
 
 sys.path.insert(0, str(SKILL / "scripts"))
 from tora_lib import build as build_lib
@@ -789,10 +790,12 @@ class RenderTest(ProjectTest):
         digest = pages["_digest"]["main"]
         self.assertIn("<h3>確認待ちの論点（1件）</h3>", digest)
         action = digest.split("<strong>次にすること</strong>")[1].split("</aside>")[0]
-        self.assertIn("変更「count」の承認依頼はまだ提示されていません。", action)
+        self.assertIn("変更「count」の確認・判断を先に済ませてください。その後、仕様を作成", action)
+        self.assertNotIn("承認するか判断", action)
         self.assertIn("確認待ちの論点の一覧", action)
         markdown = (self.specs / "markdown/_project/digest.md").read_text().split("## 確認の要点")[0]
-        self.assertIn("変更「count」の承認依頼はまだ提示されていません。", markdown)
+        self.assertIn("変更「count」の確認・判断を先に済ませてください。その後、仕様を作成", markdown)
+        self.assertNotIn("承認するか判断", markdown)
         self.assertIn("確認待ちの論点1件に回答してください。", markdown)
         lead = digest.split('<p class="summary-lead">', 1)[1].split("</p>", 1)[0]
         self.assertEqual(lead.count("確認待ちの論点　1件（レビュー以前の論点）"), 1)
@@ -1144,6 +1147,13 @@ class RenderTest(ProjectTest):
             page.split("<strong>次にすること</strong>")[1].split("</aside>")[0],
         )
 
+    def generated_actions(self):
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        index = (self.specs / "spec.md").read_text()
+        page = self.run_routes((self.specs / "spec.html").read_text(), ["_digest"])["_digest"]["main"]
+        for action in self.next_actions(digest, index, page):
+            yield re.sub(r"\[([^]]+)\]\([^)]+\)|<[^>]+>", r"\1", action)
+
     def test_digest_html_actions_include_all_active_categories(self):
         digest = {
             "waiting": [{"id": "count", "stem": "count"}],
@@ -1157,6 +1167,401 @@ class RenderTest(ProjectTest):
         for label in ("承認待ちの変更", "決まっていないこと", "確認待ちの論点", "承認後に変わった項目"):
             self.assertIn(label, action)
         self.assertNotIn("ありません", action)
+
+    def prepare_independent_changes(self):
+        self.sample()
+        change = self.read(self.change)
+        policy = self.read(self.req.with_name("POL-COUNT-001.yaml"))
+        self.change.unlink()
+        for ident in ("lookup", "shop"):
+            target = f"POL-{ident.upper()}-001"
+            self.write(self.req.with_name(f"{target}.yaml"), {**policy, "id": target})
+            self.write(self.change.with_name(f"{ident}.yaml"), {
+                **change, "id": ident, "targets": {"add": [target], "update": [], "delete": []},
+            })
+
+    def test_next_actions_separate_blocked_and_ready_reviews(self):
+        self.prepare_independent_changes()
+        path = self.req.with_name("POL-LOOKUP-001.yaml")
+        self.write(path, {**self.read(path), "pending_confirmations": [
+            {"what": "検索条件", "owner": "依頼者", "evidence": "回答", "blocks": "レビュー"},
+        ]})
+
+        lookup, shop = self.run_cli("build")["changes"]
+        self.assertEqual([lookup["phase"], shop["phase"]], ["レビュー", "レビュー"])
+        self.assertTrue(lookup["confirmation_block"])
+        self.assertFalse(lookup["review_prep"]["mechanical_check"]["passed"])
+        self.assertTrue(shop["review_prep"]["mechanical_check"]["passed"])
+        for action in self.generated_actions():
+            self.assertIn("変更「lookup」の変更提案で停止理由を確認してください。", action)
+            self.assertRegex(action, r"確認待ちの論点[^。]*に回答してください。")
+            self.assertIn("変更「shop」の独立した仕様レビューを実施し、結果を記録してください。", action)
+            self.assertNotIn("変更「lookup、shop」", action)
+
+    def test_next_actions_respect_failed_mechanical_check_for_impact_candidate(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"].remove(TEST)
+        self.write(self.change, change)
+        path = self.req.with_name(f"{TEST}.yaml")
+        self.write(path, {**self.read(path), "open_questions": ["絵文字の数え方"]})
+        self.defer_impacts(self.run_cli("status")["changes"][0])
+
+        unit = self.run_cli("build")["changes"][0]
+        self.assertEqual(unit["phase"], "レビュー")
+        self.assertFalse(unit.get("confirmation_block"))
+        self.assertFalse(unit["review_prep"]["mechanical_check"]["passed"])
+        cause = "未回答の論点（絵文字の数え方）"
+        self.assertEqual(unit["stop_reasons"][0], cause)
+        for command in ("next", "status", "validate"):
+            result = self.run_cli(command)
+            self.assertEqual(result["stop_reasons"][0], cause)
+            self.assertEqual(result["changes"][0]["stop_reasons"][0], cause)
+            output = self.run_cli(command, human=True)
+            self.assertIn(cause, output)
+            self.assertNotIn("独立した仕様レビューを記録する", output)
+            if command != "validate":
+                self.assertIn("機械チェック未合格", result["next_actions"][0])
+                self.assertNotIn("独立した仕様レビューを記録する", " ".join(result["next_actions"]))
+                self.assertLess(output.index(cause), output.index("次の行動"))
+        for detail in self.change_pages()[-2:]:
+            self.assertIn(cause, detail)
+            self.assertLess(detail.index(cause), detail.index("次の行動"))
+            self.assertNotIn("機械チェック", detail)
+        for action in self.generated_actions():
+            self.assertIn("変更「count」はまだレビューできる状態ではありません。停止理由を確認してください。", action)
+            self.assertNotIn("レビューを実施", action)
+
+    def change_pages(self):
+        markdown = self.specs / "markdown"
+        routes = ["_changes", "_digest", "_changes/count"]
+        pages = self.run_routes((self.specs / "spec.html").read_text(), routes)
+        paths = ["_project/changes.md", "_project/digest.md", "changes/change-count.md"]
+        return [content for path, route in zip(paths, routes)
+                for content in ((markdown / path).read_text(), pages[route]["main"])]
+
+    def test_creation_waits_for_confirmation_and_impact_decision(self):
+        self.sample()
+        original = self.read(self.req)
+        pending = {"what": "表示上限", "owner": "依頼者", "evidence": "回答", "blocks": "作成"}
+        self.write(self.req, {**original, "pending_confirmations": [pending]})
+        for condition in ("確認待ち", "対応範囲"):
+            with self.subTest(condition=condition):
+                if condition == "対応範囲":
+                    self.write(self.req, original)
+                    change = self.read(self.change)
+                    change["targets"]["add"] = [REQ]
+                    self.write(self.change, change)
+                unit = self.run_cli("build")["changes"][0]
+                self.assertEqual(unit["phase"], "作成")
+                self.assertIn(condition, unit["human_decisions"][0])
+                for command in ("next", "status", "validate"):
+                    self.assertIn(condition, self.run_cli(command)["stop_reasons"][0])
+                    output = self.run_cli(command, human=True)
+                    self.assertIn(condition, output)
+                    self.assertNotIn("独立した仕様レビューを記録", output)
+                    if command != "validate":
+                        self.assertLess(output.index(condition), output.index("次の行動"))
+                for action in self.generated_actions():
+                    self.assertIn("確認・判断を先に済ませてください。その後、仕様を作成", action)
+                for detail in self.change_pages()[-2:]:
+                    self.assertLess(detail.index(condition), detail.index("次の行動"))
+
+    def test_phase_action_matrix_except_approval_list_and_closed_changes(self):
+        phases = ("聞き取り", "作成", "レビュー", "承認", "実装", "検証")
+        states = ("承認前", "提示待ち", "承認待ち", "承認済み")
+        limits = ((), ("仕様レビュー",), ("実装レビュー",), ("仕様レビュー", "実装レビュー"))
+        flags = (False, True)
+        for phase, state, labels, blocked, passed, rereview in product(
+                phases, states, limits, flags, flags, flags):
+            reasons = [f"{label}で必須指摘が 3 回連続で残り、上限 2 回を超えました。"
+                       "継続するか人の判断が必要です。" for label in labels]
+            if blocked:
+                reasons.insert(0, "確認待ち（表示上限）")
+            unit = {
+                "phase": phase, "stop_reasons": reasons,
+                "confirmation_block": blocked,
+                "review_prep": {"mechanical_check": {"passed": passed}},
+                "guidance": {"limits": [kind for kind, label in legacy.REVIEW_LABELS.items() if label in labels],
+                             "kind": "rereview" if rereview else "phase"},
+            }
+            with self.subTest(phase=phase, state=state, limits=labels, blocked=blocked,
+                              passed=passed, rereview=rereview):
+                action = legacy.phase_action({"unit": unit, "state": state, "shown": None})
+                self.assertNotIn("機械チェック", action)
+                if labels:
+                    self.assertEqual(action, f"は{'と'.join(labels)}の継続判断待ちです。"
+                                     "依頼者または承認者の判断を確認してください。")
+                    continue
+                if state == "承認待ち":
+                    # 承認待ちはリンク付きの承認待ち一覧で案内する。
+                    self.assertEqual(action, "")
+                    continue
+                self.assertTrue(action)
+                if state == "提示待ち":
+                    self.assertIn("まだ提示されていません", action)
+                elif state == "承認済み" and phase in ("実装", "検証"):
+                    expected = f"{phase}工程で保留中" if blocked else f"承認済みで、{phase}中"
+                    self.assertIn(expected, action)
+                elif state == "承認前" and (phase == "レビュー" or (phase == "作成" and rereview)):
+                    if blocked:
+                        self.assertIn("変更提案で停止理由を確認", action)
+                    elif not passed:
+                        self.assertIn("まだレビューできる状態ではありません", action)
+                    elif phase == "作成":
+                        self.assertIn("現在の仕様を再レビュー", action)
+                    else:
+                        self.assertIn("独立した仕様レビューを実施", action)
+
+        # 完了・取り下げは履歴に残し、次にすることには表示しない。
+        for closed in ("完了", "取り下げ"):
+            self.assertEqual(legacy.phase_action({"unit": {"phase": closed, "stop_reasons": []},
+                                                  "state": closed}), "")
+
+    def assert_generated_review_limit(self, phase, label):
+        unit = self.run_cli("build")["changes"][0]
+        self.assertEqual(unit["phase"], phase)
+        self.assertFalse(unit.get("can_implement"))
+        self.assertIn(f"{label}で必須指摘が 3 回連続", " ".join(unit["stop_reasons"]))
+        # 変更提案の両形式でも、判断待ちが再レビュー指示より先に出る。
+        self.assertTrue(unit["stop_reasons"][0].startswith(f"{label}で必須指摘が"))
+        detail = (self.specs / "markdown/changes/change-count.md").read_text()
+        page = self.run_routes((self.specs / "spec.html").read_text(),
+                               ["_changes/count"])["_changes/count"]["main"]
+        for content in (detail, page):
+            self.assertLess(content.index("継続するか人の判断が必要です。"),
+                            content.index("再レビューしてください。")
+                            if "再レビューしてください。" in content else len(content))
+            self.assertNotIn("レビュー後に仕様が変わりました。現在の版を再レビューしてください。",
+                             content)
+            if "再レビューしてください。" in content:
+                self.assertIn("継続が決まった後に、現在の版を再レビューしてください。", content)
+        for action in self.generated_actions():
+            self.assertIn(f"変更「count」は{label}の継続判断待ちです。"
+                          "依頼者または承認者の判断を確認してください。", action)
+            for ordinary in ("聞き取り結果を記録", "仕様を作成", "再レビュー", "レビューを実施",
+                             "承認済みで、", "工程で保留中", "機械チェック"):
+                self.assertNotIn(ordinary, action)
+        self.assert_cli_decision(label)
+
+    def assert_cli_decision(self, label, *, error=False):
+        reason = f"{label}で必須指摘が 3 回連続"
+        for command in ("next", "status", "validate"):
+            with self.subTest(command=command, error=error):
+                result = self.run_cli(command, expected=int(error))
+                for state in (result, result["changes"][0]):
+                    self.assertIn(reason, state["stop_reasons"][0])
+                    if command != "validate":
+                        self.assertIn(reason, state["human_decisions"][0])
+                        self.assertIn("review_continue", state["next_actions"][0])
+                        self.assertFalse(state.get("can_implement"))
+                        self.assertFalse(state.get("can_request"))
+                        self.assertFalse(state.get("can_approve"))
+                        for action in state["next_actions"]:
+                            if any(term in action for term in ("再レビューする", "再検証する", "行を作成する")):
+                                self.assertTrue(action.startswith("継続が決まった後に、"), action)
+                output = self.run_cli(command, expected=int(error), human=True)
+                self.assertIn(reason, output)
+                for term in ("エラー　", "次の行動", "レビュー方式", "前回の必須指摘", "生成物 "):
+                    if term in output:
+                        self.assertLess(output.index(reason), output.index(term))
+                self.assertNotIn("解消確認を行う", output)
+                self.assertNotIn("だけをレビューします", output)
+                self.assertNotIn("対象範囲全体をレビューします", output)
+                if error and command != "validate":
+                    self.assertIn("継続が決まった後に、検証エラーを修正して再検証する", output)
+
+    def test_spec_review_limit_before_diff_and_missing_addition(self):
+        unit = self.sample()
+        self.run_cli("build")
+        review = self.review(unit["revision"], unit["impact_basis"])
+        self.append(*[{**review, "findings": ["修正必須"]}] * 3)
+        self.write(self.req, {**self.read(self.req), "title": "変更後の文字数"})
+        self.assert_generated_review_limit("作成", "仕様レビュー")
+        prep = self.run_cli("status")["review_prep"]
+        self.assertEqual(prep["mode"], "diff")
+        self.assertTrue(prep["reference_only"])
+        self.assertIn("前回の必須指摘（参考） 1件", self.run_cli("status", human=True))
+
+        change = self.read(self.change)
+        change["targets"]["add"].append("REQ-COUNT-002")
+        self.write(self.change, change)
+        self.assert_cli_decision("仕様レビュー", error=True)
+        result = self.run_cli("next", expected=1)
+        self.assertIn("継続が決まった後に、作成途中なら", " ".join(result["next_actions"]))
+        self.assertIn("正本が未作成", " ".join(result["stop_reasons"]))
+
+    def test_next_actions_wait_for_decision_at_spec_review_limit(self):
+        unit = self.sample()
+        review = self.review(unit["revision"], unit["impact_basis"])
+        self.append(*[{**review, "findings": ["修正必須"]}] * 3)
+
+        self.assert_generated_review_limit("作成", "仕様レビュー")
+        self.write(self.req, {**self.read(self.req), "open_questions": ["表示位置"]})
+        self.assert_generated_review_limit("聞き取り", "仕様レビュー")
+
+    def test_next_actions_for_implementation_confirmation(self):
+        self.sample()
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [
+            {"what": "表示上限", "owner": "依頼者", "evidence": "回答", "blocks": "実装"},
+        ]})
+        self.approve(self.request()["record"])
+
+        unit = self.run_cli("build")["changes"][0]
+        self.assertEqual(unit["phase"], "実装")
+        self.assertTrue(unit["confirmation_block"])
+        self.assertFalse(unit.get("can_implement"))
+        for content in self.change_pages():
+            self.assertIn("実装工程で確認・判断を待っています。現在の仕様への承認は有効です。", content)
+            self.assertNotIn("承認前", content)
+            self.assertNotIn("過去の承認は失効", content)
+            self.assertNotIn("再承認が必要", content)
+        for action in self.generated_actions():
+            self.assertIn("変更「count」は実装工程で保留中です。変更提案で停止理由を確認してください。", action)
+            self.assertNotIn("承認待ちの変更はありません。", action)
+            self.assertNotIn("機械チェック", action)
+        # 別項目の検証エラーでも、全体要約の作業指示を重複させない。
+        other = self.req.with_name("REQ-OTHER-001.yaml")
+        self.write(other, {**self.read(self.req), "id": other.stem, "title": ""})
+        result = self.run_cli("status", expected=1)
+        self.assertEqual(result["next_actions"].count("検証エラーを修正して再検証する"), 1)
+        other.unlink()
+        self.append(self.exception(unit["revision"], "表示上限"))
+        self.assertTrue(self.run_cli("next")["can_implement"])
+
+    def test_next_actions_for_verification_confirmation(self):
+        self.sample()
+        original = self.read(self.req)
+        for blocks in ("検証", "完了"):
+            with self.subTest(blocks=blocks):
+                self.write(self.req, {**original, "pending_confirmations": [
+                    {"what": "表示上限", "owner": "依頼者", "evidence": "回答", "blocks": blocks},
+                ]})
+                unit = self.run_cli("status")
+                semantic = self.start_verification(unit["revision"], impact_basis=unit["impact_basis"])
+                self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+
+                unit = self.run_cli("build")["changes"][0]
+                self.assertEqual(unit["phase"], "検証")
+                self.assertTrue(unit["confirmation_block"])
+                self.assertTrue(unit["can_implement"])
+                for action in self.generated_actions():
+                    self.assertIn("変更「count」は検証工程で保留中です。変更提案で停止理由を確認してください。", action)
+                    self.assertNotIn("承認済みで、検証中です", action)
+                    self.assertNotIn("機械チェック", action)
+
+    def test_approved_change_with_new_decisions_waits_before_work_guidance(self):
+        cases = (
+            ("未決", {"type": "question", "topic": "表示位置"}, "聞き取り"),
+            ("確認待ち", {"type": "confirmation", "topic": "表示上限",
+                          "owner": "依頼者", "evidence": "回答"}, "作成"),
+        )
+        self.sample()
+        original = self.read(self.req)
+        self.approve(self.request()["record"])
+        for label, record, phase in cases:
+            with self.subTest(label=label):
+                self.append(record)
+                unit = self.run_cli("build")["changes"][0]
+                self.assertEqual(unit["phase"], phase)
+                self.assertTrue(unit["human_decisions"])
+                for action in self.generated_actions():
+                    self.assertIn(f"変更「count」は{phase}工程で確認・判断を待っています。"
+                                  "変更提案で停止理由を確認してください。", action)
+                    self.assertNotIn("承認済みで、", action)
+                for content in self.change_pages()[-2:]:
+                    self.assertIn("必要な確認・判断を先に済ませてください。", content)
+                    self.assertNotIn("承認した内容と実装を照らし合わせてください。", content)
+                for content in self.change_pages():
+                    self.assertIn(f"{phase}工程で確認・判断を待っています。"
+                                  "現在の仕様への承認は有効です。作業は保留中です。", content)
+                # 別項目の検証エラーでも、判断待ちを全体要約に残す。
+                other = self.req.with_name("REQ-OTHER-001.yaml")
+                self.write(other, {**original, "id": other.stem, "title": ""})
+                result = self.run_cli("status", expected=1)
+                self.assertTrue(result["human_decisions"])
+                self.assertIn(result["changes"][0]["human_decisions"][0],
+                              result["human_decisions"])
+                other.unlink()
+                self.append({"type": "decision", "topic": record["topic"],
+                             "actor": "依頼者", "outcome": "resolved", "reason": "確認済み"})
+
+    def test_next_actions_for_verification_at_review_limit(self):
+        self.sample()
+        unit = self.run_cli("status")
+        self.start_verification(unit["revision"], impact_basis=unit["impact_basis"])
+        unit = self.run_cli("status")
+        review = self.implementation_review({"revision": unit["revision"],
+                                             "implementation": unit["implementation_version"]})
+        self.append(*[{**review, "findings": ["修正必須"]}] * 3)
+
+        self.assert_generated_review_limit("検証", "実装レビュー")
+        for content in self.change_pages():
+            self.assertIn("現在の仕様への承認は有効です。作業は保留中です。", content)
+            self.assertNotIn("承認前", content)
+            self.assertNotIn("過去の承認は失効", content)
+            self.assertNotIn("再承認が必要", content)
+        # 対象外の項目のエラーで検証に留まる場合も、判断待ちを全体要約に残す。
+        other = self.req.with_name("REQ-OTHER-001.yaml")
+        self.write(other, {**self.read(self.req), "id": other.stem, "title": ""})
+        self.assertEqual(self.run_cli("status", expected=1)["changes"][0]["phase"], "検証")
+        self.assert_cli_decision("実装レビュー", error=True)
+        other.unlink()
+        self.write(self.req, {**self.read(self.req), "title": "変更後の文字数"})
+        self.assert_generated_review_limit("作成", "実装レビュー")
+        for content in self.change_pages():
+            self.assertLess(content.index("継続判断待ち"), content.index("過去の承認は失効"))
+            self.assertNotIn("再レビュー・再提示・再承認が必要です。", content)
+
+    def test_next_actions_follow_two_independent_changes(self):
+        self.prepare_independent_changes()
+        units = self.run_cli("build")["changes"]
+        self.assertEqual([u["phase"] for u in units], ["レビュー", "レビュー"])
+        review = "の独立した仕様レビューを実施し、結果を記録してください。"
+        for action in self.generated_actions():
+            self.assertIn("変更「lookup、shop」" + review, action)
+            self.assertNotIn("承認するか判断", action)
+            self.assertNotIn("提示されたら", action)
+
+        lookup = units[0]
+        self.change = self.change.with_name("lookup.yaml")
+        self.append(self.review(lookup["revision"], lookup["impact_basis"]))
+        request = self.run_cli("request", "lookup")
+        self.assertTrue(request["changes"][0]["can_approve"])
+        for action in self.generated_actions():
+            self.assertIn("変更「shop」" + review, action)
+            self.assertIn("承認待ちの変更「lookup」", action)
+            self.assertIn("差分と詳細を確認し、承認するか判断してください。", action)
+            self.assert_no_internal_details(action, request["record"]["request_id"])
+
+        self.run_cli("approve", "lookup", "--request-id", request["record"]["request_id"], "--actor", "依頼者")
+        self.run_cli("build")
+        for action in self.generated_actions():
+            self.assertIn("変更「lookup」は承認済みで、実装中です。", action)
+            self.assertIn("変更「shop」" + review, action)
+            self.assertNotIn("承認するか判断", action)
+
+    def test_next_actions_for_interview_verification_and_completion(self):
+        self.sample()
+        original = self.read(self.req)
+        self.write(self.req, {**original, "open_questions": ["表示位置"]})
+        self.assertEqual(self.run_cli("build")["phase"], "聞き取り")
+        for action in self.generated_actions():
+            self.assertIn("変更「count」の要望と変更対象を確認し、聞き取り結果を記録してください。", action)
+            self.assertEqual(action.count("決まっていないこと"), 1)
+            self.assertNotIn("承認するか判断", action)
+
+        self.write(self.req, original)
+        unit = self.run_cli("status")
+        semantic = self.start_verification(unit["revision"], impact_basis=unit["impact_basis"])
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.assertEqual(self.run_cli("build")["phase"], "検証")
+        for action in self.generated_actions():
+            self.assertIn("変更「count」は承認済みで、検証中です。", action)
+        self.complete()
+        self.run_cli("build")
+        for action in self.generated_actions():
+            self.assertNotIn("count", action)
 
     def test_request_refreshes_project_digest_and_reuse_checks_current_files(self):
         unit = self.sample()
@@ -1177,7 +1582,7 @@ class RenderTest(ProjectTest):
         request = self.run_cli("request", "count")
         self.assertTrue(request["can_approve"])
         index = (self.specs / "spec.md").read_text()
-        self.assertIn("承認待ちの変更が1件あります。[確認ダイジェスト](markdown/_project/digest.md)", index)
+        self.assertIn("承認待ちの変更「count」は[確認ダイジェスト](markdown/_project/digest.md)で差分と詳細を確認し、承認するか判断してください。", index)
         self.assertIn("> 承認待ちの変更「[count](../changes/change-count.md)」", digest.read_text())
         page = self.run_routes(html.read_text(), ["_digest"])["_digest"]["main"]
         self.assertIn('class="stat emphasis"><div class="stat-label">承認待ちの変更', page)
@@ -1338,7 +1743,7 @@ class RenderTest(ProjectTest):
         index = (self.specs / "spec.md").read_text()
         for actions in self.next_actions(digest, index, page):
             self.assertIn("承認待ちの変更", actions)
-            self.assertIn("変更「display、layout」の承認依頼はまだ提示されていません。", actions)
+            self.assertIn("変更「display、layout」の独立した仕様レビューを実施し、結果を記録してください。", actions)
         for content, start, end in ((digest, "## 承認待ちの変更", "## 決まっていないこと"),
                                     (page, "<h3>承認待ちの変更（1件）</h3>", "<h3>決まっていないこと（0件）</h3>")):
             self.assert_waiting_count(content, 1)
@@ -1363,7 +1768,8 @@ class RenderTest(ProjectTest):
         html = (self.specs / "spec.html").read_text()
         page = self.run_routes(html, ["_digest"])["_digest"]["main"]
         for actions in self.next_actions(digest, index, page):
-            self.assertIn("変更「count」の承認依頼は、現在の版の再レビュー後に再提示されます。", actions)
+            self.assertIn("変更「count」の現在の仕様を再レビューし、結果を記録してください。", actions)
+            self.assertNotIn("承認するか判断", actions)
             self.assertNotIn("承認依頼はまだ提示されていません。", actions)
             self.assertNotIn("現在、確認や回答が必要な事項はありません。", actions)
             self.assertNotIn("承認待ちの変更はありません。", actions)
@@ -2338,6 +2744,8 @@ class RenderTest(ProjectTest):
             self.assertIn("変更の種類", detail)
             self.assertIn("新規", detail)
         self.assert_no_internal_details((self.specs / "spec.html").read_text(), shown["request_id"])
+        for action in self.generated_actions():
+            self.assertNotIn("count", action)
         self.assertIn("## 変更の種類\n\n新規", markdown_detail)
         self.assertIn("<h3>変更の種類</h3>", html_detail)
         self.assertIn("## 取り下げ", markdown_detail)

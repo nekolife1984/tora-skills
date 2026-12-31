@@ -36,6 +36,8 @@ PRESENTATION_GUIDANCE = "提示文は references/review.md の定型に従い、
 POLICY_CHECK = "specs/tora.yaml の review_policy を確認する"
 MISSING_COMPLETION = "完了記録（completion）がありません。"
 REREVIEW_ACTION = "現在の仕様を再レビューし、結果を記録する"
+REVIEW_LABELS = {"review": "仕様レビュー", "implementation_review": "実装レビュー"}
+ERROR_ACTION = "検証エラーを修正して再検証する"
 WITHDRAWAL_GUIDANCE = "人が中止を決めた場合は"
 POLICY_GUIDANCE = {
     "personal": "個人（personal）は通常利用を中心に考える",
@@ -82,11 +84,12 @@ def load_changes(project):
             project.issue("structure", path.name, f"{path.name} {error}")
 
 
-def stage(phase, reasons=(), decisions=(), back=None, *, action=None):
+def stage(phase, reasons=(), decisions=(), back=None, *, action=None, kind=None):
     default_action, docs = GUIDANCE[phase]
     return {
         "phase": phase, "stop_reasons": list(reasons), "human_decisions": list(decisions),
         "next_actions": [action or default_action], "return_to": back or phase,
+        "guidance": {"kind": kind or ("review" if phase == "レビュー" else "phase")},
         "references": [f"references/{doc}.md" for doc in docs],
     }
 
@@ -366,6 +369,15 @@ def review_prep(project, change, records, unit, on_date):
             "warning_count": len(warnings)}
         if intake:
             prep["mechanical_check"].update(question_count=len(unresolved), confirmation_count=len(confirmations))
+        if not prep["mechanical_check"]["passed"]:
+            causes = [f"未回答の論点（{topic}）" for topic in unresolved]
+            causes.extend(f"確認待ち（{topic}）" for topic in confirmations)
+            causes.extend(reason for summary in intake for reason in summary["stop_reasons"])
+            if errors:
+                causes.append(f"検証エラーが{len(errors)}件あります。")
+            if not unit.get("semantic_targets"):
+                causes.append("受入条件がありません。")
+            prep["blockers"] = list(dict.fromkeys(causes))
         return prep, sources
 
     review = latest(records, "review")
@@ -444,7 +456,7 @@ def review_prep_guidance(prep):
             "機械で確認済みのことを再確認させない。観点ごとに担当を分けない")
 
 
-def apply_review_limit(unit, records, config):
+def review_limits(records, config):
     """修正で版が変わっても、変更単位内で種別ごとに連続回数を数える。"""
     counts = {"review": 0, "implementation_review": 0}
     for record in records:
@@ -454,20 +466,9 @@ def apply_review_limit(unit, records, config):
         elif kind in counts:
             counts[kind] = counts[kind] + 1 if required_findings(record, config["review_policy"]) else 0
     limit = config["review_limit"]
-    actions = []
-    for kind, label in (("review", "仕様レビュー"), ("implementation_review", "実装レビュー")):
-        if counts[kind] <= limit:
-            continue
-        reason = (f"{label}で必須指摘が {counts[kind]} 回連続で残り、上限 {limit} 回を超えました。"
-                  "継続するか人の判断が必要です。")
-        unit["stop_reasons"].append(reason)
-        unit["human_decisions"].append(reason)
-        actions.append(f"人が継続を決めたら records に review_continue（review: {kind}、actor、reason）を"
-                       "追記し、指摘を解消して再レビューする")
-    if actions:
-        unit["next_actions"] = actions
-        for key in ("can_request", "can_approve", "can_implement", "completion_template"):
-            unit.pop(key, None)
+    return {kind: (f"{label}で必須指摘が {counts[kind]} 回連続で残り、上限 {limit} 回を超えました。"
+                   "継続するか人の判断が必要です。")
+            for kind, label in REVIEW_LABELS.items() if counts[kind] > limit}
 
 
 def verification_problems(records, version, required, targets, waived, inputs, author, policy):
@@ -690,7 +691,8 @@ def pending_stage(records, questions, topics, waived, waiting, *, needs_targets=
                 reason += " 例外の期限切れまたは版の変更"
             waiting.append(reason)
     if waiting:
-        return stage("作成", waiting, waiting, action="停止理由にある確認・判断を済ませ、正本と変更記録に反映する")
+        return stage("作成", waiting, waiting, kind="confirmation",
+                     action="停止理由にある確認・判断を済ませ、正本と変更記録に反映する")
 
 
 def sequence_problem(records, revision, at, policy):
@@ -700,13 +702,14 @@ def sequence_problem(records, revision, at, policy):
     review = records[positions["review"]] if "review" in positions else None
     if not review or review != latest(records, "review"):
         if latest(records, "review"):
-            reason = "レビュー後に仕様が変わりました。現在の版を再レビューしてください。"
+            reason = "レビュー後に仕様が変わりました。"
             if latest(records, "approval"):
                 reason += " 以前の承認は失効しました。"
-            return stage("作成", [reason], action=REREVIEW_ACTION)
+            return stage("作成", [reason], action=REREVIEW_ACTION, kind="rereview")
         return stage("レビュー", ["仕様レビューの記録がありません。"], back="作成")
     if problem := review_problem(review, policy):
-        return stage("作成", [problem], action="仕様レビューの指摘を解消し、独立したレビューを記録する")
+        return stage("作成", [problem], action="仕様レビューの指摘を解消し、独立したレビューを記録する",
+                     kind="review_findings")
     presentation = latest(records, "presentation")
     approval = latest(records, "approval")
     if not presentation or presentation["revision"] != revision:
@@ -846,7 +849,8 @@ def apply_confirmations(items, state, waived, on_date):
     for phase in PHASES:
         if phase in confirmations:
             # 完了の確認が済むまで検証工程に留まり、重なる変更の承認を待たせる。
-            blocked = stage("検証" if phase == "完了" else phase, confirmations[phase], confirmations[phase])
+            blocked = stage("検証" if phase == "完了" else phase, confirmations[phase], confirmations[phase],
+                            kind="confirmation")
             if state and phase == state["phase"]:
                 blocked["stop_reasons"].extend(state["stop_reasons"])
                 blocked["human_decisions"].extend(state["human_decisions"])
@@ -961,7 +965,7 @@ def evaluate(project, change, records, deleted, at, active_changes):
     aliases = question_topics(result["intake"])
     project.change_questions[ident] = list(dict.fromkeys(aliases.get(text, text) for text in unresolved))
     if invalid:
-        return {**result, **stage("作成", ["検証エラーを修正してください。"], action="検証エラーを修正して再検証する")}
+        return {**result, **stage("作成", ["検証エラーを修正してください。"], action=ERROR_ACTION, kind="error")}
     if any(not summary["confirmed"] for summary in result["intake"]):
         reasons = [f"{summary['path']} {reason}" for summary in result["intake"]
                    for reason in summary["stop_reasons"]]
@@ -970,7 +974,7 @@ def evaluate(project, change, records, deleted, at, active_changes):
     if not scope:
         if any(summary["stop_reasons"] for summary in result["intake"]):
             reasons = [reason for summary in result["intake"] for reason in summary["stop_reasons"]]
-            return {**result, **stage("作成", reasons, reasons)}
+            return {**result, **stage("作成", reasons, reasons, kind="confirmation")}
         state = pending_stage(records, questions, topics, waived, [], needs_targets=True)
         return {**result, **state}
     if missing:
@@ -1005,6 +1009,87 @@ def priority(records, unit, *, independent=False):
     return (1 if latest(current, "presentation") else 2, independent, unit["id"])
 
 
+def pending_additions(project):
+    """追加予定の正本の欠落だけを、変更単位ごとにまとめる。"""
+    missing = {(ident, missing_target_message(key))
+               for ident, change in project.changes.items() for key in change["targets"]["add"]
+               if key not in project.nodes}
+    grouped = defaultdict(list)
+    for error in project.errors:
+        ident = error["target"]
+        if error["category"] == "reference" and (ident, error["message"]) in missing:
+            grouped[ident].append(error)
+    return grouped
+
+
+def select_guidance(unit, records, config, errors, additions):
+    """工程、確認事項、レビュー準備、検証結果がそろった後に行動を決める。"""
+    plan = unit["guidance"]
+    phase = unit["phase"]
+    prep = unit["review_prep"]
+    shown = latest(records, "presentation")
+    approval = latest(records, "approval")
+    if approval and unit["revision"]:
+        previous_review = latest(records, "review")
+        plan["approval_valid"] = (approval["revision"] == unit["revision"]
+                                  and approval["request_id"] == shown["request_id"]
+                                  and previous_review is not None and recorded_after(records, previous_review, shown))
+    limits = review_limits(records, config)
+    plan["limits"] = limits
+    conditions = list(unit["human_decisions"]) if plan["kind"] == "confirmation" else []
+    plan["conditions"] = conditions
+    reasons = unit["stop_reasons"]
+    actions = unit["next_actions"]
+    review = plan["kind"] in ("review", "rereview", "review_findings")
+    failed = review and not prep["mechanical_check"]["passed"]
+    if failed:
+        reasons[:0] = prep["blockers"]
+        actions[:] = [review_prep_guidance(prep)]
+        plan["kind"] = "check"
+    elif plan["kind"] == "rereview" and not errors:
+        prefix = "継続が決まった後に、" if limits else ""
+        reasons[0] += f"{prefix}現在の版を再レビューしてください。"
+    elif phase == "作成" and conditions:
+        actions.append("確認・判断が済んだ後に、仕様を作成し、確認結果を反映する")
+    if errors:
+        if phase in ("承認", "実装", "検証") or (review and not failed):
+            actions[:] = [ERROR_ACTION]
+        elif failed:
+            actions.append(ERROR_ACTION)
+        if additions:
+            reasons.append(f"targets.add に登録した{len(additions)}件の正本が未作成です。")
+            actions.insert(0, "作成途中なら登録したIDで項目・登録簿の行を作成する。"
+                           "作成済みならIDの書き間違い・作成漏れを確認する")
+        if plan["kind"] not in ("error", "dependency"):
+            reasons.append("検証エラーを修正してください。")
+    if limits or errors:
+        for key in ("can_request", "can_approve", "can_implement", "completion_template"):
+            unit.pop(key, None)
+    if limits:
+        reasons[:0] = limits.values()
+        unit["human_decisions"][:0] = limits.values()
+        if not (errors or conditions or failed):
+            actions[:] = ["指摘を解消して再レビューする"]
+        plan["after_decision"] = actions.copy()
+        actions[:] = [f"人が継続を決めたら records に review_continue（review: {kind}、actor、reason）を追記する"
+                      for kind in limits]
+        actions.extend(f"継続が決まった後に、{action}" for action in plan["after_decision"])
+        plan["kind"] = "decision"
+    if limits or conditions or failed or errors:
+        prep["reference_only"] = True
+        if prep["mode"] != "current":
+            prep["reason"] = "レビューの範囲は進行条件を満たした後に確認します。"
+    if review and "references/review.md" not in unit["references"]:
+        unit["references"].append("references/review.md")
+    if not errors and shown:
+        unit["can_withdraw"] = True
+        withdrawal = (f"{WITHDRAWAL_GUIDANCE} tora withdraw {unit['id']} --request-id {shown['request_id']} "
+                      "--actor <判断者> --reason <理由> で取り下げを記録する")
+        actions.insert(len(limits) if limits else 1, withdrawal)
+        if "references/review.md" not in unit["references"]:
+            unit["references"].append("references/review.md")
+
+
 def workflow(project, completion_id=None, completed_at=None, building=False):
     now = datetime.now().astimezone()
     project.change_questions.clear()
@@ -1021,30 +1106,14 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
     for unit in units:
         if unit["phase"] not in ("完了", "取り下げ"):
             ident = unit["id"]
-            apply_review_limit(unit, records[ident], project.config)
             unit["review_prep"], sources_by_unit[ident] = review_prep(
                 project, project.changes[ident], records[ident], unit, now.date())
     project.confirmation_rows, project.approval_confirmations = confirmation_rows(sources_by_unit)
-    focus = POLICY_GUIDANCE[project.config["review_policy"]]
-    guidance = (f"{POLICY_CHECK}。{focus}。"
-                "個人情報・認証情報・金銭・法規制の確認は全範囲で必須")
+    additions = pending_additions(project) if project.errors else {}
     for unit in units:
-        prep = unit.get("review_prep")
-        if prep:
-            if not project.errors and (shown := latest(records[unit["id"]], "presentation")):
-                unit["can_withdraw"] = True
-                unit["next_actions"].append(
-                    f"{WITHDRAWAL_GUIDANCE} tora withdraw {unit['id']} --request-id {shown['request_id']} "
-                    "--actor <判断者> --reason <理由> で取り下げを記録する")
-                if "references/review.md" not in unit["references"]:
-                    unit["references"].append("references/review.md")
-        if prep and not any("上限" in reason and "人の判断" in reason for reason in unit["stop_reasons"]):
-            if unit["phase"] == "レビュー" or (prep["previous_revision"] and prep["mode"] != "current"):
-                unit["next_actions"].append(review_prep_guidance(prep))
-                if "references/review.md" not in unit["references"]:
-                    unit["references"].append("references/review.md")
-        if unit["phase"] == "作成" or (unit["phase"] == "実装" and not project.errors):
-            unit["next_actions"].append(guidance)
+        if "review_prep" in unit:
+            ident = unit["id"]
+            select_guidance(unit, records[ident], project.config, project.errors, additions.get(ident))
         if unit["intake"]:
             unit["references"].append("references/intake.md")
             for summary in unit["intake"]:
@@ -1079,25 +1148,36 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
             "missing": "要再生成（照合記録がありません）。レビュー依頼前に build してください。",
         }[output_state],
     }
+    if output_state != "current" and any(unit["review_prep"].get("reference_only")
+                                         for unit in units if "review_prep" in unit):
+        outputs["generated_outputs"] = "要再生成。レビュー依頼前の build が必要です。"
+    focus = POLICY_GUIDANCE[project.config["review_policy"]]
+    guidance = (f"{POLICY_CHECK}。{focus}。"
+                "個人情報・認証情報・金銭・法規制の確認は全範囲で必須")
     for unit in units:
         if prep := unit.get("review_prep"):
             actions = unit["next_actions"]
-            original = review_prep_guidance(prep)
             prep.update(outputs)
-            if original in actions:
-                actions[actions.index(original)] = review_prep_guidance(prep)
-            elif (unit["phase"] == "作成" and prep["mode"] == "current" and prep["previous_findings"]
-                  and output_state != "current" and not any("上限" in reason and "人の判断" in reason
-                                                          for reason in unit["stop_reasons"])):
+            if unit["guidance"]["kind"] in ("review", "rereview") and not prep.get("reference_only"):
+                actions.append(review_prep_guidance(prep))
+            elif unit["guidance"]["kind"] == "review_findings" and output_state != "current" and not project.errors:
                 actions.insert(0, outputs["generated_outputs"])
+            if unit["phase"] == "作成" or (unit["phase"] == "実装" and not project.errors):
+                actions.append(guidance)
     if project.errors:
-        for unit in units:
-            for key in ("can_request", "can_approve", "can_implement", "completion_template"):
-                unit.pop(key, None)
-            if unit["phase"] in ("承認", "実装", "検証"):
-                unit["next_actions"] = ["検証エラーを修正して再検証する"]
-        summary = stage("作成", ["検証エラーを修正してください。"], action="検証エラーを修正して再検証する")
-        if any(unit["phase"] == "作成" for unit in units):
+        summary = stage("作成", ["検証エラーを修正してください。"], action=ERROR_ACTION, kind="error")
+        waiting = [unit for unit in units if unit["human_decisions"]]
+        # 上限超過の継続判断を先に置き、他の判断待ちも全体要約から落とさない。
+        waiting.sort(key=lambda unit: not unit["guidance"].get("limits"))
+        if waiting:
+            if len(waiting) == 1:
+                summary["guidance"] = waiting[0]["guidance"]
+            for key in ("stop_reasons", "human_decisions", "next_actions"):
+                summary[key] = list(dict.fromkeys(value for unit in waiting for value in unit[key]))
+            if not any(unit["guidance"].get("limits") for unit in waiting) \
+                    and ERROR_ACTION not in summary["next_actions"]:
+                summary["next_actions"].insert(0, ERROR_ACTION)
+        elif any(unit["phase"] == "作成" for unit in units):
             summary["next_actions"].append(guidance)
     elif not units:
         summary = stage("聞き取り", ["変更提案がありません。"],
@@ -1238,5 +1318,6 @@ def serialize(project, units, records):
         if unit["phase"] == "検証" and unit["human_decisions"]:
             reasons.extend(unit["stop_reasons"])
             decisions = unit["human_decisions"]
-        unit.update(stage("承認" if waiting_for or overlaps or presenting else "作成", reasons, decisions))
+        unit.update(stage("承認" if waiting_for or overlaps or presenting else "作成", reasons, decisions,
+                          kind="dependency"))
         unit["next_actions"] = actions

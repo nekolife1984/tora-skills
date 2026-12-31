@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from .approval import check_presentation, present, presented_delta
-from .bindings import binding_problems, context, read_bindings
+from .bindings import binding_key, binding_problems, context, initial_bindings, read_bindings
 from .records import check_withdrawal, recorded_at, validate_record, withdrawal_digest
 from .testing import latest_test_results, make_plan, test_requirements
 from .workflow import latest, recorded_after
@@ -66,7 +66,10 @@ def approve(project, args, change, unit, result):
     if not args.request_id or not args.actor:
         raise ValueError("確認した依頼IDを --request-id、承認者を --actor で指定してください。")
     if not unit.get("can_approve") or args.request_id != shown["request_id"]:
-        stop(result, *unit["stop_reasons"], "現在の依頼IDを確認し、仕様レビュー後に request で新しい差分を提示してください。")
+        if unit["guidance"].get("limits"):
+            stop(result, *unit["stop_reasons"])
+        else:
+            stop(result, *unit["stop_reasons"], "現在の依頼IDを確認し、仕様レビュー後に request で新しい差分を提示してください。")
         return
     # 照合は仕様リビジョンの一致と、保存済み提示物の改変検査に限る。
     # 無関係なパック追加などリビジョンを変えない表示変更では再提示を求めない。
@@ -165,7 +168,7 @@ def check(project, args, change, unit, result):
     return record
 
 
-def test_plan(args, change, unit):
+def test_plan(project, args, change, unit):
     if any((args.target, args.result, args.acceptance, args.revision, args.implementation)) or args.input is not None:
         raise ValueError("対応付けと実行結果は別々に記録してください。"
                          "--plan では --revision と --implementation を外し、実行結果の記録時に指定してください。")
@@ -173,8 +176,8 @@ def test_plan(args, change, unit):
         raise ValueError("網羅性と除外理由の確認者を --actor、根拠を --evidence で指定してください。")
     inputs = unit["test_inputs"]
     targets = unit["test_targets"]
-    regression = set(args.regression or [])
-    regression.update(set(latest(change["records"], "implementation")["tests"]) - set(targets))
+    additional = set(latest(change["records"], "implementation")["tests"]) - set(targets)
+    regression = set(args.regression or []) | additional
     excluded = {}
     for entry in args.exclude or []:
         key, sep, reason = entry.partition("=")
@@ -183,6 +186,35 @@ def test_plan(args, change, unit):
         excluded[key] = reason
     if set(targets) & regression or regression & excluded.keys() or set(targets) & excluded.keys():
         raise ValueError("対象、回帰、除外に同じ TEST を重複して指定できません。")
+    outside = regression - inputs.keys()
+    if outside:
+        unknown = sorted(key for key in outside if project.kinds.get(key) != "TEST")
+        if unknown:
+            raise ValueError("回帰に指定した TEST がありません。ID を確認してください。" + "、".join(unknown))
+        # 候補が増えると旧計画が無効になる。初回の境界にない Verifies の維持に必要な回帰だけを再指定する。
+        # 旧計画がすでに無効だと unit["tests"] から旧回帰が外れるため、最新計画の回帰も維持対象に含める。
+        initial = initial_bindings(change["records"], unit["revision"])
+        bound = {b["id"] for b in unit["bindings"]
+                 if b["kind"] == "Verifies" and binding_key(b) not in initial}
+        plan = latest([r for r in change["records"] if r.get("revision") == unit["revision"]], "test_plan")
+        planned = set(plan["regression"]) if plan else set()
+        retained = (bound & (set(unit["tests"]) | planned)) - set(targets) - additional
+        options = " ".join(f"--test {key}" for key in sorted(additional | outside | retained))
+        notice = ""
+        if retained:
+            notice = (f"候補の追加で旧計画が無効になるため、Verifies を維持する回帰 TEST "
+                      f"{'、'.join(sorted(retained))} も再指定します。再指定した TEST は実装上の必須 TEST になります。\n")
+        raise ValueError(
+            f"候補外の回帰 TEST は {'、'.join(sorted(outside))} です。\n"
+            "自動テストを追加する場合は、その code_ref を編集境界に含め、"
+            "code_ref のファイルに Verifies: <TEST-ID> が必要です。\n"
+            "code_ref が編集境界の外にある場合は、先に "
+            f"check {change['id']} --before --author <実装者> --file <既存の全ファイル> "
+            "--file <code_ref> で境界を再記録してください。\n"
+            f"check {change['id']} --after {options} で検証対象に追加してください。\n"
+            f"{notice}"
+            f"追加後に record-test {change['id']} --plan を再実行し、全候補を対象、回帰、除外に対応付けてください。"
+        )
     if set(inputs) != set(targets) | regression | excluded.keys():
         raise ValueError("全候補を対象、回帰、除外に対応付けてください。候補 " + "、".join(inputs))
     return make_plan(change["id"], unit["revision"], targets, inputs, regression, excluded,
@@ -231,7 +263,7 @@ def action(project, args, unit, units, result):
         return
     if args.command == "record-test":
         if args.plan:
-            return test_plan(args, change, unit)
+            return test_plan(project, args, change, unit)
         if args.regression or args.exclude:
             raise ValueError("回帰と除外は --plan で指定してください。")
     if args.command == "semantic":

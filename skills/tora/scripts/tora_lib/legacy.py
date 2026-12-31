@@ -19,7 +19,7 @@ from .overview import overview
 from .project import SKILL
 from .report import COVERAGE_LABELS, coverage, display_rows, history, item_states
 from .revision import digest
-from .workflow import REREVIEW_ACTION
+from .workflow import REVIEW_LABELS
 
 
 # 項目種別 -> 描画側の type の語。DATA/PDATA・DES/DDESも別の語に
@@ -119,9 +119,32 @@ def reader_stop_reason(reason):
     return reason[:match.start()] if match else reason
 
 
+def decision_notice(unit):
+    labels = [REVIEW_LABELS[kind] for kind in unit["guidance"].get("limits", [])]
+    if labels:
+        return (f"{'と'.join(labels)}の継続判断待ちです。"
+                "依頼者または承認者の判断を確認してください。")
+    return ""
+
+
 def approval_notice(report):
     if not report["approval"]:
         return ""
+    unit = report["unit"]
+    plan = unit["guidance"]
+    notice = decision_notice(unit)
+    if not notice and (plan.get("conditions") or unit.get("confirmation_block")
+                       or (unit.get("human_decisions") and plan.get("approval_valid")
+                           and unit["phase"] not in ("実装", "検証"))):
+        notice = f"{unit['phase']}工程で確認・判断を待っています。"
+    if plan.get("approval_valid"):
+        if notice:
+            return notice + "現在の仕様への承認は有効です。作業は保留中です。"
+        return ""
+    if notice:
+        if plan.get("approval_valid") is False:
+            return notice + "過去の承認は失効しています。判断後に必要な手続きを確認してください。"
+        return notice
     if report["state"] == "承認待ち":
         return "過去の承認は失効しています。再承認が必要です。"
     if report["state"] == "提示待ち":
@@ -129,6 +152,53 @@ def approval_notice(report):
     if report["state"] == "承認前":
         return "過去の承認は失効しています。再レビュー・再提示・再承認が必要です。"
     return ""
+
+
+def phase_action(report):
+    """承認待ちはリンク付きの一覧で案内し、他の工程は同じ行動ごとにまとめる。"""
+    unit = report["unit"]
+    phase = unit["phase"]
+    if phase in ("完了", "取り下げ"):
+        return ""
+    plan = unit["guidance"]
+    if notice := decision_notice(unit):
+        return "は" + notice
+    if report["state"] == "承認済み" and phase not in ("実装", "検証") and (
+            plan.get("conditions") or unit.get("confirmation_block")
+            or unit.get("human_decisions")):
+        return f"は{phase}工程で確認・判断を待っています。変更提案で停止理由を確認してください。"
+    if report["state"] == "承認待ち":
+        return ""
+    if report["state"] == "提示待ち":
+        if report["shown"] is not None:
+            return ("の現在の版の承認依頼はまだ再提示されていません。"
+                    "再提示されたら差分と詳細を確認し、承認するか判断してください。")
+        return ("の承認依頼はまだ提示されていません。"
+                "提示されたら差分と詳細を確認し、承認するか判断してください。")
+    if report["state"] == "承認前":
+        if phase == "聞き取り":
+            return "の要望と変更対象を確認し、聞き取り結果を記録してください。"
+        # レビュー後の仕様変更は「作成」に戻るが、次の行動は再レビュー。
+        if phase == "作成" and plan["kind"] == "confirmation":
+            return "の確認・判断を先に済ませてください。その後、仕様を作成し、確認結果を反映してください。"
+        if plan["kind"] == "dependency":
+            return "の変更提案で停止理由を確認してください。"
+        rereview = phase == "作成" and plan["kind"] == "rereview"
+        if phase == "レビュー" or rereview or plan["kind"] == "check":
+            if unit.get("confirmation_block"):
+                return "の変更提案で停止理由を確認してください。"
+            if not unit["review_prep"]["mechanical_check"]["passed"]:
+                return "はまだレビューできる状態ではありません。停止理由を確認してください。"
+            if rereview:
+                return "の現在の仕様を再レビューし、結果を記録してください。"
+            return "の独立した仕様レビューを実施し、結果を記録してください。"
+        if phase == "作成":
+            return "の仕様を作成し、確認結果を反映してください。"
+    if phase in ("承認", "実装", "検証") and (report["state"] == "承認前" or unit.get("confirmation_block")):
+        return f"は{phase}工程で保留中です。変更提案で停止理由を確認してください。"
+    if report["state"] == "承認済み" and phase in ("実装", "検証"):
+        return f"は承認済みで、{phase}中です。"
+    return "の変更提案で現在の工程と停止理由を確認してください。"
 
 
 class Converter:
@@ -512,12 +582,19 @@ class Converter:
         state = report["state"]
         # 生成物には読者向けの案内だけを渡す。工程の作業指示はCLIが扱う。
         guide = None
-        if state == "承認待ち":
+        if notice := decision_notice(unit):
+            guide = notice
+        elif unit["guidance"]["kind"] in ("check", "confirmation") or (
+                state == "承認済み" and unit["phase"] not in ("実装", "検証") and (
+                    unit["guidance"].get("conditions") or unit.get("confirmation_block")
+                    or unit.get("human_decisions"))):
+            guide = "停止理由を確認し、必要な確認・判断を先に済ませてください。"
+        elif state == "承認待ち":
             guide = REVIEW_GUIDE
         elif state == "提示待ち":
             action = "再提示" if report["shown"] else "提示"
             guide = f"現在の版の差分と詳細の{action}をお待ちください。"
-        elif state == "承認前" and REREVIEW_ACTION in unit["next_actions"]:
+        elif state == "承認前" and unit["guidance"]["kind"] == "rereview":
             guide = "現在の版の再レビューをお待ちください。"
         elif state == "承認前":
             guide = "変更内容と影響範囲を確認してください。"
@@ -644,30 +721,13 @@ class Converter:
                     "changes": changes, "questions": self.questions(), "confirmations": self.confirmations(),
                     "approval_guide": list(APPROVAL_GUIDE)}
         waiting = [report for report in self.reports if report["state"] == "承認待ち"]
-        before_first_presentation = [
-            report["unit"]["id"] for report in self.reports
-            if report["shown"] is None and report["state"] in ("承認前", "提示待ち")]
-        awaiting_rereview = [
-            report["unit"]["id"] for report in self.reports
-            if report["shown"] is not None and report["state"] == "承認前"]
-        before_representation = [
-            report["unit"]["id"] for report in self.reports
-            if report["shown"] is not None and report["state"] == "提示待ち"]
-        presentation_hints = []
-        if before_first_presentation:
-            ids = "、".join(before_first_presentation)
-            presentation_hints.append(
-                f"変更「{ids}」の承認依頼はまだ提示されていません。"
-                "提示されたら差分と詳細を確認し、承認するか判断してください。")
-        if awaiting_rereview:
-            ids = "、".join(awaiting_rereview)
-            presentation_hints.append(
-                f"変更「{ids}」の承認依頼は、現在の版の再レビュー後に再提示されます。")
-        if before_representation:
-            ids = "、".join(before_representation)
-            presentation_hints.append(
-                f"変更「{ids}」の現在の版の承認依頼はまだ再提示されていません。"
-                "再提示されたら差分と詳細を確認し、承認するか判断してください。")
+        hints = defaultdict(list)
+        for report in self.reports:
+            if action := phase_action(report):
+                hints[action].append(report["unit"]["id"])
+        presentation_hints = [f"変更「{'、'.join(ids)}」{action}" for action, ids in hints.items()]
+        before_first_presentation = any(
+            report["state"] == "提示待ち" and report["shown"] is None for report in self.reports)
         changed_keys = sorted({key for report in self.reports for key in report["changed"]})
         questions = self.questions()
         counts = Counter(row["state"] for row in coverage_rows)
@@ -706,7 +766,8 @@ class Converter:
                                      for key in report["unit"]["impact_candidates"]],
                          "impact_keys": list(report["unit"]["impact_candidates"])}
                         for report in self.reports
-                        if report["state"] not in ("完了", "承認済み", "取り下げ")],
+                        if report["state"] not in ("完了", "取り下げ")
+                        and (report["state"] != "承認済み" or approval_notice(report))],
             "approval_guide": list(APPROVAL_GUIDE),
             "coverage_counts": {label: counts[label] for label in COVERAGE_LABELS},
         }

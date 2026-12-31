@@ -17,9 +17,9 @@ from tora_lib.definitions import enabled_packs
 from tora_lib.intake import pending_message
 from tora_lib.project import CLI_VERSION, CONFIG, Project
 from tora_lib.revision import specification
-from tora_lib.workflow import (MISSING_COMPLETION, POLICY_CHECK, REREVIEW_ACTION, WITHDRAWAL_GUIDANCE,
+from tora_lib.workflow import (MISSING_COMPLETION, POLICY_CHECK, WITHDRAWAL_GUIDANCE,
                                completion_problem, load_changes, make_completion, mechanical_check_failure,
-                               missing_target_message, workflow)
+                               pending_additions, workflow)
 from tora_lib.records import COMPLETION_GUIDANCE, append_record, recorded_at, validate_record
 
 
@@ -97,6 +97,7 @@ revision は対象と上流の仕様リビジョンです。対象IDが未定の
 変更単位の preserved_behaviors（変えない振る舞い）がある場合も revision に含め、変更したら再レビュー、再提示、再承認、再判定が必要です。
 route は工程の重さの選択です。mode が standard（通常）か light（軽量）、actor は選んだ人、reason は理由です。route が無い変更単位は通常ルートとして扱い、route も revision に含めます。
 implementation_version はコード、テスト、設定等の実装の版です。
+test_targets はこの変更の検証対象です。tests は、テスト計画が有効な場合は回帰を含めて結果記録が必要な全件、計画が無効または未計画の間は再計画後に確定する暫定集合です。
 test_inputs は個別の TEST の入力版、semantic_targets は意味的チェックの受入条件です。
 人向け表示は受入条件の件数を示し、検証工程で対象IDを表示します。全工程の一覧は --json で確認できます。
 intake は原典対応表ごとの配列です。取り込み以外では [] です。詳細は help import を参照してください。
@@ -233,6 +234,8 @@ implementation の files、bindings、tests、semantic_targets を記録しま�
 追加する Implements は対象と上流、Verifies は検証対象の TEST に限ります。
 check --after には対象と上流のすべてのSPECに Implements: の束縛が必要です。部分実装では先に進めません。{SPLIT_GUIDANCE}
 有効な test_plan の回帰 TEST も含めます。--test での再指定は不要です。
+計画が無効になる場合は、編集後に追加した Verifies を維持する回帰 TEST を --test で再指定してください。
+再指定した TEST は実装上の必須 TEST になります。
 承認済みの targets.delete の束縛は取り除き、他の束縛は維持してください。
 関数名やファイルを変える場合は、編集前に両方のパスを境界に含めます。編集後に次の形で移動を記録します。
 check <変更ID> --after --move Implements SPEC-COUNT-001 code.py count util.py count_text --actor <判断者> --reason <理由>
@@ -244,6 +247,15 @@ check <変更ID> --after --move Implements SPEC-COUNT-001 code.py count util.py 
 検証では現物と最新の実装記録の束縛を集合として照合します。束縛を追加したら再記録してください。""",
     "record-test": """--plan --actor <確認者> --evidence <根拠> に回帰 --regression <TEST-ID> と
 除外 --exclude <TEST-ID=理由> を必要な数だけ追加し、全候補の対応付けを確認します。
+自動テストを追加する場合は、その code_ref を編集境界に含め、code_ref のファイルに
+Verifies: <TEST-ID> が必要です。code_ref が編集境界の外にある場合は、先に
+check <変更ID> --before --author <実装者> --file <既存の全ファイル> --file <code_ref> で
+境界を再記録してください。
+候補外の回帰 TEST は check <変更ID> --after --test <TEST-ID> で検証対象に追加してから
+record-test <変更ID> --plan を再実行します。実装で追加済みの TEST も --test で再指定してください。
+候補の追加で旧計画が無効になるため、追加した Verifies を維持する回帰 TEST も --test で再指定します。
+再指定した TEST は実装上の必須 TEST になります。
+計画後は status --json の tests の全件について、実行結果と受入判定を1件ずつ記録します。
 --plan では --revision と --implementation を外し、実行結果の記録時に指定してください。
 test_plan の version は完了記録の test_plan_version と照合します。
 """ + RESULT + """
@@ -497,33 +509,6 @@ def pack_command(project, args, result):
     return 0
 
 
-def guide_pending_additions(project, result, human_output):
-    """追加予定の正本だけを案内し、更新対象の欠落や他の参照エラーは個別に示す。"""
-    pending = {(ident, missing_target_message(key))
-               for ident, change in project.changes.items() for key in change["targets"]["add"]
-               if key not in project.nodes}
-    counts = {}
-    for error in project.errors:
-        ident = error["target"]
-        if error["category"] == "reference" and (ident, error["message"]) in pending:
-            counts[ident] = counts.get(ident, 0) + 1
-    if human_output:
-        result["errors"] = [
-            error for error in project.errors
-            if counts.get(error["target"], 0) <= 1 or error["category"] != "reference"
-            or (error["target"], error["message"]) not in pending
-        ]
-    for unit in result["changes"]:
-        count = counts.get(unit["id"])
-        if not count:
-            continue
-        action = (f"targets.add に登録した{count}件の正本が未作成です。"
-                  "作成途中なら登録したIDで項目・登録簿の行を作成する。"
-                  "作成済みならIDの書き間違い・作成漏れを確認する")
-        unit["next_actions"].insert(0, action)
-        result["next_actions"].insert(0, f"{unit['id']} の{action}")
-
-
 def execute(args, result, *, human_output=False):
     project = Project(Path.cwd())
     result["versions"] = project.versions
@@ -550,10 +535,13 @@ def execute(args, result, *, human_output=False):
     base = result.copy()
     result.update(errors=project.errors, warnings=project.warnings, **state)
     if project.errors:
-        if args.command == "next":
-            guide_pending_additions(project, result, human_output)
+        if args.command == "next" and human_output:
+            # まとめて案内した追加対象の欠落だけを省き、他の参照エラーは個別に示す。
+            grouped = pending_additions(project)
+            result["errors"] = [error for error in project.errors
+                                if len(grouped[error["target"]]) <= 1 or error not in grouped[error["target"]]]
         if args.command == "approve" and not any(error["category"] == "pack" for error in project.errors):
-            result["message"] = "提示内容と検証エラーを確認し、request で新しい差分を提示してください。"
+            result["message"] = "提示内容と検証エラーを確認し、進行条件を満たした後に request で新しい差分を提示してください。"
         return 1
     result["project_revision"] = specification(project)
     if args.command in RECORD_COMMANDS:
@@ -642,6 +630,16 @@ def print_pack_contents(packs, names):
 
 def print_guidance(unit):
     converge = unit.get("converge")
+    limits = unit.get("guidance", {}).get("limits", {})
+    for item in unit["human_decisions"]:
+        if item not in limits.values():
+            print("人の判断", item)
+    for item in unit["stop_reasons"]:
+        if item in limits.values() or item in unit["human_decisions"]:
+            continue
+        if converge and converge["ready"] and item == MISSING_COMPLETION:
+            continue
+        print("停止理由", item)
     for item in unit["next_actions"]:
         if item.startswith(WITHDRAWAL_GUIDANCE):
             print("中止する場合", item.removeprefix(WITHDRAWAL_GUIDANCE).strip(),
@@ -652,11 +650,6 @@ def print_guidance(unit):
             print("次の行動", item, sep="\n")
         else:
             print("次の行動", item)
-    for key, label in (("stop_reasons", "停止理由"), ("human_decisions", "人の判断")):
-        for item in unit[key]:
-            if key == "stop_reasons" and converge and converge["ready"] and item == MISSING_COMPLETION:
-                continue
-            print(label, item)
     if converge:
         if converge["ready"]:
             print("収束チェック　完了可能（complete で完了記録を残してください）")
@@ -691,9 +684,11 @@ NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisi
              "route")
 
 
-def slim_state(result):
+def slim_state(result, *, human_output=False):
     """next は次の行動、validate は合否と工程の停止理由に絞る。"""
     keys = NEXT_KEYS if result["command"] == "next" else ("phase", "stop_reasons")
+    if human_output:
+        keys += ("guidance",)
     slim = {key: result[key] for key in
             ("output_version", "command", "ok", "errors", "warnings", "message")
             if key in result}
@@ -740,12 +735,16 @@ def human(result, target_id=None):
     )
     if result["command"] == "validate":
         print("検証合格" if result["ok"] else "検証不合格",
-              f"エラー{result['error_count']}件", f"警告{result['warning_count']}件")
+              f"エラー{len(result['errors'])}件", f"警告{len(result['warnings'])}件")
     if result["command"] == "build":
         print("生成成功" if result["ok"] else "生成失敗",
               f"生成物 {result.get('generated_state', '不明')}",
               f"エラー{len(result['errors'])}件", f"警告{len(result['warnings'])}件",
               f"生成ファイル{len(result.get('files', []))}件")
+    for unit in units:
+        if shows_details(unit):
+            for reason in unit.get("guidance", {}).get("limits", {}).values():
+                print("人の判断", unit["id"], reason)
     if "message" in result:
         print(result["message"])
     if "available" in result:
@@ -776,10 +775,6 @@ def human(result, target_id=None):
         print("正本全体の仕様リビジョン", version_text(result["project_revision"]))
     if version_shortened:
         print("版の全文は status --json で確認できます。")
-    if result["command"] in ("status", "next") and "generated_state" in result:
-        print("生成物", result["generated_state"], result["generated_outputs"])
-        if result["generated_state"] == "stale" and any(unit.get("converge", {}).get("ready") for unit in units):
-            print("完了可能な変更単位は、現在の正本・実装・検証記録を直接照合しているため、生成物が古くても完了できます。")
     record = result.get("record", {})
     guided_units = []
     remaining = VALIDATE_REASON_LIMIT
@@ -793,7 +788,7 @@ def human(result, target_id=None):
         if not unit.get("phase"):
             continue
         phase = unit["phase"]
-        if phase == "作成" and REREVIEW_ACTION in unit.get("next_actions", []):
+        if unit.get("guidance", {}).get("kind") == "rereview":
             phase += "（再レビュー待ち）"
         print(f"工程　{unit.get('id', '')}　{phase}")
         if not shows_details(unit):
@@ -811,8 +806,12 @@ def human(result, target_id=None):
             detail = f"（選んだ人: {route['actor']}、理由: {route['reason']}）" if "actor" in route else ""
             print(f"工程の重さ　{label}ルート{detail}")
         guided_units.append(unit)
+        print_guidance(unit)
+        if len(guided_units) == 1 and result["command"] in ("status", "next") and "generated_state" in result:
+            print("生成物", result["generated_state"], result["generated_outputs"])
+            if result["generated_state"] == "stale" and any(u.get("converge", {}).get("ready") for u in units):
+                print("完了可能な変更単位は、現在の正本・実装・検証記録を直接照合しているため、生成物が古くても完了できます。")
         if result["command"] == "next":
-            print_guidance(unit)
             continue
         if withdrawal := unit.get("withdrawal"):
             print("取り下げ", withdrawal["request_id"], "判断者", withdrawal["actor"],
@@ -864,7 +863,9 @@ def human(result, target_id=None):
                   f"警告{check['warning_count']}件")
             modes = {"full": "全体レビュー", "diff": "差分レビュー", "current": "現在の版はレビュー済み"}
             mode = modes[prep["mode"]]
-            if prep["reason"] == f"{mode}です。":
+            if prep.get("reference_only"):
+                print("レビュー方式（参考）", mode)
+            elif prep["reason"] == f"{mode}です。":
                 print("レビュー方式", mode)
             else:
                 print("レビュー方式", mode, prep["reason"])
@@ -873,13 +874,20 @@ def human(result, target_id=None):
                   f"影響{len(prep['affected_items'])}件、文脈{len(prep['context_items'])}件、"
                   f"削除{len(prep['deleted_items'])}件（変更の内訳。項目の一覧は status --json の review_prep）")
             if prep["mode"] != "current" and prep["previous_findings"]:
-                print(f"前回指摘{len(prep['previous_findings'])}件の解消確認を行う")
+                if prep.get("reference_only"):
+                    print(f"前回の必須指摘（参考） {len(prep['previous_findings'])}件")
+                else:
+                    print(f"前回指摘{len(prep['previous_findings'])}件の解消確認を行う")
         if unit.get("test_plan_version"):
             print("テストの対応付けの版", version_text(unit["test_plan_version"]))
         if unit.get("presentation") and unit["presentation"]["request_id"] != record.get("request_id"):
             print("依頼ID（AIが承認・取り下げに使用）", unit["presentation"]["request_id"])
             for ref in [unit["presentation"]["digest"], *unit["presentation"]["detail"]]:
                 print("提示", ref["path"])
+        if "test_targets" in unit:
+            scope = "全件" if unit.get("test_plan_version") else "暫定件数（再計画後に確定）"
+            print(f"この変更の検証対象 {len(unit['test_targets'])}件（test_targets）"
+                  f"、結果記録が必要な{scope} {len(unit['tests'])}件（tests、回帰を含む）")
         for target, version in unit.get("test_inputs", {}).items():
             print("テスト候補", target, "入力版", version_text(version))
         targets = unit.get("semantic_targets", [])
@@ -888,7 +896,6 @@ def human(result, target_id=None):
             if unit["phase"] == "検証" and "completion_template" not in unit:
                 for target in targets:
                     print("　", target, sep="")
-        print_guidance(unit)
         if "completion_template" in unit:
             print("完了記録の雛形（確認用）")
             print(yaml.safe_dump([unit["completion_template"]], allow_unicode=True, sort_keys=False), end="")
@@ -988,7 +995,7 @@ def main(argv):
     result.pop("action_failed", None)
     result["ok"] = code == 0
     if result["command"] in ("next", "validate") and "help" not in result:
-        result = slim_state(result)
+        result = slim_state(result, human_output=not output_json)
     if output_json:
         print(json.dumps(result, ensure_ascii=False))
     else:

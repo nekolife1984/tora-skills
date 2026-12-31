@@ -2371,14 +2371,16 @@ function digestPage() {
   if (d.delta) {
     actions.push("承認対象と影響範囲、差分、決まっていないこと、確認待ちの論点を順に確認してください。");
   } else {
-    if (waiting.length)
-      actions.push("承認待ちの変更の差分と詳細を確認し、承認するか判断してください。");
+    if (waiting.length) {
+      const ids = waiting.map(w => esc(w.id)).join("、");
+      actions.push(`承認待ちの変更「${ids}」の差分と詳細を確認し、承認するか判断してください。`);
+    }
     actions.push(...(d.presentation_hints || []).map(esc));
     const topics = [];
     if (questions.length) topics.push("決まっていないこと");
     if (confirmations.length) topics.push("確認待ちの論点");
     if (topics.length)
-      actions.push(`<a href="#_open-questions">${topics.join("と")}の一覧</a>で、回答や判断が必要な論点を確認してください。`);
+      actions.push(`<a href="#_open-questions">${topics.join("と")}の一覧</a>で各論点に回答してください。`);
     const targets = items.filter(item => item.pending_confirmations?.length).map(itemLink);
     if (targets.length) {
       const counts = d.confirmation_summary?.split("　項目の確認待ち　")[1]?.replace(/（登録数）$/, "");
@@ -2386,7 +2388,7 @@ function digestPage() {
       actions.push(`${label}は、${targets.join("、")}の「確認待ち」欄で確認してください。`);
     }
     if (changed.length)
-      actions.push("承認後に変わった項目の現在の状態を確認してください。");
+      actions.push("承認後に変わった項目の現在の状態を再確認してください。");
   }
   h += nextAction(actions.join("") || '現在、確認や回答が必要な事項はありません。<a href="#">項目一覧</a>から仕様を確認してください。') + "</section>";
   const questionTitle = `決まっていないこと（${questions.length}件）`;
@@ -2574,12 +2576,12 @@ function changePage(stem) {
               : esc(imp.successor))
           : "—"}</td></tr>`).join(""))
     + `</section>`;
-  if (t.guide)
-    h += `<section><h3>次の行動</h3><p class="body">${esc(t.guide)}</p></section>`;
   if ((t.stop_reasons || []).length)
     h += `<section><h3>停止理由</h3>`
       + t.stop_reasons.map(a => `<p class="body">${esc(a)}</p>`).join("")
       + `</section>`;
+  if (t.guide)
+    h += `<section><h3>次の行動</h3><p class="body">${esc(t.guide)}</p></section>`;
   for (const intake of t.intake || []) {
     h += `<section><h3>原典対応表</h3><p class="body">${esc(intake.path)}<br>`
       + `${intake.confirmed ? "粒度確認済み" : "粒度未確認"}</p>`

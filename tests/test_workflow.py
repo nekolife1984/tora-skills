@@ -432,7 +432,7 @@ class WorkflowTest(ProjectTest):
             "build": ("specs/markdown/items/", "確認ダイジェスト", "未承認のみ"),
             "request": ("承認対象と影響範囲",),
             "status": ("仕様リビジョン", "実装の版", "impact_basis", "impact_candidates", "completion_template",
-                       "generated_state", "generated_outputs",
+                       "generated_state", "generated_outputs", "計画が無効または未計画の間は再計画後に確定する暫定集合",
                        "スキルルート（SKILL.md のあるディレクトリ）からの相対パス", "対象IDが未定"),
             "validate": ("error_count", "warning_count", "旧形式の記録は現行形式で書き直してください",
                          "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
@@ -444,6 +444,9 @@ class WorkflowTest(ProjectTest):
                       "--move で指定した束縛の移動を認めた人"),
             "approve": ("差分と詳細を確認して正式承認した人（承認者）", "最新の提示の request_id", "承認日時"),
             "record-test": ("test_inputs", "--acceptance", "--plan では --revision と --implementation を外し",
+                            "check <変更ID> --before --author <実装者> --file <既存の全ファイル> --file <code_ref>",
+                            "check <変更ID> --after --test <TEST-ID>", "record-test <変更ID> --plan を再実行",
+                            "tests の全件",
                             "--plan は網羅性と除外理由の確認者、結果記録はテストの実行者"),
             "semantic": ("SPEC-ID/規則ID", "別の担当者", "実装者と別に意味的チェックを行った判定者"),
             "complete": ("completion_template", "completion_digest", "検証の証拠を確認して完了記録を残す担当者"),
@@ -4921,7 +4924,9 @@ class WorkflowTest(ProjectTest):
         self.write(child, {**self.read(path), "id": child.stem, "kind": "regression"})
         new = self.run_cli("status")
         self.assertIn("網羅性", new["stop_reasons"][0])
-        self.map_tests(expected=2)
+        missing = self.map_tests(expected=2)
+        self.assertIn("全候補を対象、回帰、除外に対応付けてください", missing["message"])
+        self.assertNotIn("check", missing["message"])
         self.map_tests("--regression", child.stem)
         self.assertIn(child.stem, self.run_cli("status")["stop_reasons"][0])
         self.map_tests("--exclude", f"{child.stem}=対象外の条件")
@@ -5034,10 +5039,7 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(state["tests"], [TEST, path.stem])
         self.assertNotIn("check --after", "".join(state["stop_reasons"]))
 
-    def test_shared_file_preserves_only_existing_unrelated_bindings(self):
-        self.sample()
-        other_spec = "SPEC-OTHER-001"
-        other_test = "TEST-OTHER-001"
+    def add_other_items(self):
         self.write(self.req.with_name("REQ-OTHER-001.yaml"),
                    {key: value for key, value in self.read(self.req).items()
                     if key not in ("upstream", "uses_terms", "uses_params")} | {"id": "REQ-OTHER-001"})
@@ -5045,6 +5047,135 @@ class WorkflowTest(ProjectTest):
             original = self.req.with_name(f"{key}.yaml")
             new = original.with_name(original.name.replace("COUNT", "OTHER"))
             new.write_text(original.read_text().replace("COUNT", "OTHER"))
+
+    def test_regression_outside_candidates_can_be_added_and_replanned(self):
+        self.checked()
+        self.add_other_items()
+        first, second = "TEST-OTHER-001", "TEST-OTHER-002"
+        path = self.req.with_name(f"{first}.yaml")
+        self.write(path, {**self.read(path), "automation": "automated", "code_ref": "other.py"})
+        second_item = {key: value for key, value in self.read(path).items() if key != "code_ref"}
+        self.write(path.with_name(f"{second}.yaml"), {**second_item, "id": second,
+                                                      "automation": "not_yet"})
+        (self.root / "other.py").write_text("# 回帰テスト\n")
+        self.map_tests()
+        output = self.run_cli("status", human=True)
+        self.assertIn("この変更の検証対象 1件", output)
+        self.assertIn("結果記録が必要な全件 1件", output)
+        help_text = self.run_cli("help", "record-test", human=True)
+        self.assertIn("code_ref を編集境界に含め", help_text)
+        self.assertIn("Verifies: <TEST-ID>", help_text)
+        boundary = ("check <変更ID> --before --author <実装者> "
+                    "--file <既存の全ファイル> --file <code_ref>")
+        self.assertIn(boundary, help_text)
+        self.assertLess(help_text.index(boundary),
+                        help_text.index("check <変更ID> --after --test <TEST-ID>"))
+
+        for options, check in (
+                (["--regression", first], f"check count --after --test {first}"),
+                (["--regression", first, "--regression", second],
+                 f"check count --after --test {first} --test {second}")):
+            message = self.map_tests(*options, expected=2)["message"]
+            self.assertIn("候補外", message)
+            self.assertIn(check, message)
+            self.assertIn("code_ref を編集境界に含め", message)
+            self.assertIn("Verifies: <TEST-ID>", message)
+            boundary = ("check count --before --author <実装者> "
+                        "--file <既存の全ファイル> --file <code_ref>")
+            self.assertIn(boundary, message)
+            self.assertLess(message.index(boundary), message.index(check))
+            self.assertLess(message.index(check), message.index("record-test count --plan"))
+            if second not in options:
+                # code_ref が境界外なら、既存ファイルと合わせて境界を再記録してから束縛を足す。
+                self.run_cli("check", "count", "--before", "--author", "作成者",
+                             "--file", "code.py", "--file", "other.py")
+                (self.root / "other.py").write_text(f"# Verifies: {first}\n")
+            self.run_cli(*check.split())
+            # 再計画前は旧計画の回帰が集計から外れるため、暫定件数と示す。
+            output = self.run_cli("status", human=True)
+            self.assertIn("結果記録が必要な暫定件数（再計画後に確定）", output)
+            self.assertNotIn("結果記録が必要な全件", output)
+            state = self.map_tests(*options)
+
+        self.assertEqual(state["record"]["regression"], [first, second])
+        self.assertEqual(state["test_targets"], [TEST])
+        self.assertEqual(state["tests"], [TEST, first, second])
+        self.outcome(state, TEST)
+        output = self.run_cli("status", human=True)
+        self.assertIn("この変更の検証対象 1件", output)
+        self.assertIn("結果記録が必要な全件 3件", output)
+        for target in (first, second):
+            self.assertIn(target, output)
+            self.outcome(state, target)
+        self.assertNotIn("実行記録", "".join(self.run_cli("status")["stop_reasons"]))
+
+    def test_outside_regression_guidance_preserves_planned_verifies(self):
+        bound = self.automated_regression()
+        unbound = bound.with_name("TEST-COUNT-003.yaml")
+        self.write(unbound, {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": unbound.stem})
+        self.add_other_items()
+        outside = "TEST-OTHER-001"
+        self.map_tests("--regression", bound.stem, "--regression", unbound.stem)
+        code = self.root / "code.py"
+        code.write_text(code.read_text() + f"# Verifies: {bound.stem}\n")
+        before = self.run_cli("check", "count", "--after")["record"]
+        self.assertEqual(before["tests"], [TEST])
+
+        message = self.map_tests("--regression", outside, expected=2)["message"]
+        check = next(line for line in message.splitlines() if line.startswith("check ")).split(" で")[0]
+        after = self.run_cli(*check.split())["record"]
+        self.assertEqual(after["bindings"], before["bindings"])
+        self.assertEqual(after["tests"], [TEST, bound.stem, outside])
+        self.assertIn("必須", message)
+
+        state = self.map_tests("--exclude", f"{unbound.stem}=影響なし")
+        self.assertEqual(state["record"]["targets"], [TEST])
+        self.assertEqual(state["record"]["regression"], [bound.stem, outside])
+        self.assertEqual(state["test_targets"], [TEST])
+        self.assertEqual(state["tests"], [TEST, bound.stem, outside])
+        for target in state["tests"]:
+            self.outcome(state, target)
+        self.assertNotIn("実行記録", "".join(self.run_cli("status")["stop_reasons"]))
+
+    def test_outside_regression_guidance_preserves_verifies_when_plan_already_invalid(self):
+        bound = self.automated_regression()
+        unbound = bound.with_name("TEST-COUNT-003.yaml")
+        self.write(unbound, {**self.read(self.req.with_name(f"{TEST}.yaml")), "id": unbound.stem})
+        self.add_other_items()
+        outside = "TEST-OTHER-001"
+        self.map_tests("--regression", bound.stem, "--regression", unbound.stem)
+        code = self.root / "code.py"
+        code.write_text(code.read_text() + f"# Verifies: {bound.stem}\n")
+        before = self.run_cli("check", "count", "--after")["record"]
+        self.assertEqual(before["tests"], [TEST])
+        # 候補の内容が変わり、案内を受ける前に旧計画が無効になっている状態にする。
+        self.write(unbound, {**self.read(unbound), "title": "変更後の確認"})
+        self.assertIn("対応付けが変わりました", "".join(self.run_cli("status")["stop_reasons"]))
+
+        message = self.map_tests("--regression", outside, expected=2)["message"]
+        check = next(line for line in message.splitlines() if line.startswith("check ")).split(" で")[0]
+        self.assertIn(f"--test {bound.stem}", check)
+        after = self.run_cli(*check.split())["record"]
+        self.assertEqual(after["bindings"], before["bindings"])
+        self.assertEqual(after["tests"], [TEST, bound.stem, outside])
+
+        state = self.map_tests("--exclude", f"{unbound.stem}=影響なし")
+        self.assertEqual(state["record"]["regression"], [bound.stem, outside])
+        self.assertEqual(state["tests"], [TEST, bound.stem, outside])
+
+    def test_regression_errors_do_not_suggest_adding_unknown_or_duplicate_tests(self):
+        self.checked()
+        unknown = self.map_tests("--regression", "TEST-COUNT-999", expected=2)
+        self.assertIn("TEST-COUNT-999", unknown["message"])
+        self.assertNotIn("check", unknown["message"])
+        duplicate = self.map_tests("--regression", TEST, expected=2)
+        self.assertIn("重複", duplicate["message"])
+
+    def test_shared_file_preserves_only_existing_unrelated_bindings(self):
+        self.sample()
+        other_spec = "SPEC-OTHER-001"
+        other_test = "TEST-OTHER-001"
+        self.add_other_items()
         self.approve(self.request()["record"])
         code = self.root / "code.py"
         shared = (f"# Implements: {other_spec} @other\n# Verifies: {other_test}\n"
@@ -5428,7 +5559,7 @@ class WorkflowTest(ProjectTest):
             for key in ("stop_reasons", "human_decisions"):
                 self.assertIn("仕様レビューで必須指摘が 3 回連続", " ".join(state[key]))
             self.assertIn("review_continue", state["next_actions"][0])
-            guidance = state["next_actions"][1]
+            guidance = state["next_actions"][-1]
             self.assertIn("specs/tora.yaml の review_policy", guidance)
             self.assertIn("個人情報・認証情報・金銭・法規制の確認は全範囲で必須", guidance)
             self.assertEqual(state["changes"][0]["next_actions"], state["next_actions"])
@@ -5700,7 +5831,7 @@ class WorkflowTest(ProjectTest):
             for command in ("status", "next"):
                 after = self.run_cli(command)
                 self.assertEqual(after["phase"], before["phase"])
-                self.assertEqual(after["stop_reasons"], before["stop_reasons"])
+                self.assertEqual(after["stop_reasons"], [f"確認待ち（{pending['what']}）", *before["stop_reasons"]])
                 if command == "status":
                     self.assertEqual(after["review_prep"]["mechanical_check"],
                                      {**check, "passed": False, "unresolved_count": 1})

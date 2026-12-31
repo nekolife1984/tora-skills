@@ -123,14 +123,12 @@ def implementation(root, files):
 
 
 def rendering_unit(unit):
-    """鮮度判定の結果だけを除き、描画に使う変更単位の状態を保つ。"""
+    """描画に使う行動判定を保ち、CLIの操作案内と鮮度判定の結果を除く。"""
+    unit = {key: value for key, value in unit.items() if key != "next_actions"}
     prep = unit.get("review_prep")
     if not prep or "generated_outputs" not in prep:
         return unit
-    message = prep["generated_outputs"]
-    actions = [action.replace(message, "") if action.startswith("レビュー依頼の下ごしらえ: ") else action
-               for action in unit["next_actions"] if action != message]
-    return {**unit, "next_actions": actions,
+    return {**unit,
             "review_prep": {key: value for key, value in prep.items()
                             if key not in ("generated_state", "generated_outputs")}}
 
