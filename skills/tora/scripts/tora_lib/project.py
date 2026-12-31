@@ -17,7 +17,7 @@ from .revision import digest
 
 
 SKILL = Path(__file__).resolve().parents[2]
-CLI_VERSION = "3.5.0"
+CLI_VERSION = "3.6.0"
 FORMAT_VERSION = 4
 # 3.1.0 時点の旧定義と、3.2.0 から用語集に任意欄 deprecated_synonyms を追加した新定義の組。
 GLOSSARY_MIGRATION = (
