@@ -19,11 +19,13 @@ from .revision import digest
 SKILL = Path(__file__).resolve().parents[2]
 CLI_VERSION = "3.6.0"
 FORMAT_VERSION = 4
-# 3.1.0 時点の旧定義と、3.2.0 から用語集に任意欄 deprecated_synonyms を追加した新定義の組。
-GLOSSARY_MIGRATION = (
+# 任意欄の追加前の定義版は init で現行へ直接更新できる。
+MIGRATABLE_DEFINITIONS = {
+    # 用語集の deprecated_synonyms 追加前
     "7c68a670276ed278cf69b69562ae6f1c063a16175cc48fbc5f352ac419c47daa",
+    # SPEC の規則に確認方法と補足を追加する前
     "68f1d44e84c2e86deea302f28eda41dc653988cd47f7cc449f65ff394f30f80a",
-)
+}
 CONFIG = Path("specs/tora.yaml")
 SOURCE = Path("specs/yaml")
 CHANGES = Path("specs/changes")
@@ -270,9 +272,11 @@ class Project:
                             and re.fullmatch(rf"{re.escape(CLI_VERSION.split('.')[0])}\.\d+\.\d+", recorded)):
                         raise migration(f"{key} が一致しません（記録値 {recorded}、対応値 {value}）")
                     continue
-                if key == "definitions_version" and (self.config.get(key), value) == GLOSSARY_MIGRATION:
+                recorded = self.config.get(key)
+                if (key == "definitions_version" and recorded != value
+                        and isinstance(recorded, str) and recorded in MIGRATABLE_DEFINITIONS):
                     if not init:
-                        raise ValueError("definitions_version が旧版です。init で用語集の定義を更新してください。")
+                        raise ValueError("definitions_version が旧版です。init で定義を更新してください。")
                     migrate = True
                     continue
                 if self.config.get(key) != value or type(self.config[key]) is not type(value):
@@ -538,6 +542,10 @@ class Project:
                 rule_ids = [rule["id"] for rule in item["rules"]]
                 if len(rule_ids) != len(set(rule_ids)) or any(not key.strip() for key in rule_ids):
                     self.issue("structure", ident, "規則IDは空白を避け、仕様内で一意にしてください。")
+                for rule in item["rules"]:
+                    if rule.get("verification_method") == "unverifiable" and not rule.get("verification_note", "").strip():
+                        self.issue("judgment", ident, f"規則 {rule['id']} の確認の補足（verification_note）に"
+                                   "検証できない理由と影響を書いてください。")
                 if not any(link["relation"] == "satisfies" for link in item["upstream"]):
                     self.issue("judgment", ident, "満たす要件を確認してください。")
 
@@ -594,8 +602,15 @@ class Project:
         return targets | {row["id"] for key in targets for row in self.paths(key, "upstream")}
 
     def spec_rules(self, scope):
-        return {f"{key}/{rule['id']}": rule for key in sorted(scope)
-                if self.kinds.get(key) == "SPEC" for rule in self.nodes[key]["rules"]}
+        conditions = {}
+        for key in sorted(scope):
+            if self.kinds.get(key) != "SPEC":
+                continue
+            spec = self.nodes[key]
+            defaults = {"verification_method": spec["verification_method"]} if "verification_method" in spec else {}
+            for rule in spec["rules"]:
+                conditions[f"{key}/{rule['id']}"] = {**defaults, **rule}
+        return conditions
 
     def candidates(self, change):
         targets = {key for ids in change["targets"].values() for key in ids}

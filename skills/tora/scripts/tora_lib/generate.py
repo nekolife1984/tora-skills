@@ -78,6 +78,8 @@ def field_schema(field, name, form):
         return id_schema(field["targets"], form)
     if kind == "image":
         return {"type": "string", "pattern": r"^(?:[\w-]+/)*[\w-]+\.(?:png|svg)$"}
+    if kind == "string" and field.get("allow_empty"):
+        return {"type": "string"}
     if kind in {"string", "registry_ref", "local_ref"}:
         return TEXT
     if kind == "boolean":
@@ -175,6 +177,10 @@ def template(fields, name, form):
         lines.append(f"# {field['label']}（{requirement(field, fields)}）")
         if key == "outputs" and (note := output_note(fields)):
             lines.append(f"# {note}")
+        if key == "rules" and field["type"] == "records":
+            optional = [name for name, col in field["columns"].items() if not col["required"]]
+            if optional:
+                lines.append(f"# 各行の{'、'.join(optional)} は任意です。")
         sample = {key: example(field, name, form, fields)}
         rendered = yaml.safe_dump(sample, allow_unicode=True, sort_keys=False).rstrip()
         if not field["required"]:
@@ -280,6 +286,7 @@ def guide(data, name, available):
             "名前には文字、数字、下線、ハイフンを使い、拡張子は `.svg` か `.png` にします。絶対パス、親ディレクトリ、シンボリックリンクは使えません。",
             "画像は8 MiB以下です。PNGは縦横各8192px以下、合計1600万画素以下、SVGはviewBoxかwidth・heightの縦横各8192以下です。画面ページの「画面イメージ」で確認できます。",
             "SVGのルート要素には `xmlns=\"http://www.w3.org/2000/svg\"` が必要です。SVGではscript、foreignObject、image、a、animate、イベント属性（on〜）、外部参照、DOCTYPE、ENTITY、コメント、処理命令は使えません。参照は同一文書内の `#id` だけにします。",
+            "通常のSVG属性、`xlink:href`（`#id` 参照のみ）、`xml:space`（`preserve` または `default`）が使えます。その他の名前空間付き属性は使えません。",
             "PNGで使えるチャンクは `IHDR`、`IDAT`、`IEND` と、表示用の `PLTE`、`tRNS`、`gAMA`、`pHYs`、`sRGB` です。",
             "`eXIf`、`tEXt`、`zTXt`、`iTXt` などのメタデータやその他のチャンクがあると検証エラーになります。許可されていないチャンクを除去したPNGを再登録してください。",
             "画像を差し替えると、同じパスでもその画面を対象や上流に含む変更の仕様リビジョンが変わります。再レビュー、再提示、再承認を行います。",

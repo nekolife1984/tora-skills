@@ -202,6 +202,35 @@ class RenderTest(ProjectTest):
         for route, page in pages.items():
             self.assertNotRegex(page["main"], r"<tbody>\s*</tbody>", route)
 
+    def test_spec_rule_verification_display(self):
+        self.sample()
+        spec = self.sources / "items" / f"{SPEC}.yaml"
+        item = self.read(spec)
+        item["verification_method"] = "inspection"
+        item["rules"][0].update(verification_method="unverifiable", verification_note="実機がなく<表示>を確認できない。")
+        del item["rules"][1]["verification_method"]
+        for default, expected in (("inspection", "点検（既定）"), (None, "未指定")):
+            with self.subTest(default=default):
+                if default is None:
+                    del item["verification_method"]
+                self.write(spec, item)
+                self.run_cli("build")
+                markdown = (self.specs / "markdown/items" / f"{SPEC}.md").read_text()
+                self.assertIn("| 規則ID | 規則 | 確認方法 | 確認の補足 |", markdown)
+                self.assertIn(r"| 検証できない | 実機がなく\<表示\>を確認できない。 |", markdown)
+                self.assertIn(f"| {expected} |", markdown)
+                html = (self.specs / "spec.html").read_text()
+                body = self.run_routes(html, [SPEC])[SPEC]["main"]
+                self.assertIn("確認方法　検証できない", body)
+                self.assertIn("確認の補足　実機がなく&lt;表示&gt;を確認できない。", body)
+                self.assertIn(f"確認方法　{expected}", body)
+                for query in (expected, "検証できない", "unverifiable"):
+                    with self.subTest(query=query):
+                        menu = self.run_routes(html, [{"hash": SPEC, "query": query}])[SPEC]["menu"]
+                        hit = re.search(rf'href="#{SPEC}/rules"[^>]*>(.*?)</a>', menu)
+                        self.assertIsNotNone(hit)
+                        self.assertIn(f"<mark>{query}</mark>", hit.group(1))
+
     def test_html_dashboard_and_mobile_menu(self):
         self.load_sample()
         self.run_cli("build")

@@ -206,6 +206,7 @@ FIELD_LABELS = {
     "actors": "関係者", "preconditions": "前提条件", "postconditions": "事後条件", "invariants": "不変条件", "open_questions": "未決事項", "pending_confirmations": "確認待ち", "what": "確認内容", "evidence": "必要な証拠", "blocks": "停止する工程", "how": "検証方法", "fallback": "失敗時の扱い", "due": "期限",
     "suspect": "要再確認", "upstream_item": "変更された上流", "since": "付いた日", "via": "起点",
     "flow": "処理の流れ", "rules": "振る舞い", "exceptions": "例外",
+    "verification_note": "確認の補足",
     "fields": "項目", "attributes": "属性", "validations": "入力チェック",
     "method": "メソッド", "path": "パス", "request": "リクエスト", "response": "レスポンス",
     "errors": "エラー", "metrics": "指標", "level": "詳細度", "approach": "方式",
@@ -278,7 +279,7 @@ VALUE_LABELS = {
              "test": "テスト"},
     "priority": {"must": "必須", "should": "推奨", "could": "任意"},
     "verification_method": {"test": "テスト", "inspection": "点検",
-                            "analysis": "分析", "demonstration": "実演"},
+                            "analysis": "分析", "demonstration": "実演", "unverifiable": "検証できない"},
     "kind": {"api": "API", "file": "ファイル", "message": "メッセージ",
              "other": "その他", "acceptance": "受入", "regression": "回帰",
              "unit": "単体", "integration": "結合"},
@@ -308,6 +309,7 @@ def type_code_label(code):
     return f"{name}（{code}）" if name else str(code)
 # 種別ごとの見出しの上書き。同じ欄名でも種別で意味が違うものだけ。
 TYPE_FIELD_LABELS = {
+    "specification": {"verification_method": "確認方法（既定）"},
     "screen": {"transitions": "画面遷移"},
     "policy": {"reference": "外部文書"},
     "test": {"kind": "テストの種類"},
@@ -315,6 +317,7 @@ TYPE_FIELD_LABELS = {
 }
 # 入れ子の列名の上書き（親の欄で意味が決まるもの）。
 NESTED_FIELD_LABELS = {
+    "rules": {"id": "規則ID", "text": "規則"},
     "inputs": {"rule": "制約"},
     "relationships": {"target": "相手"},
     "attributes": {"reference": "参照先"},
@@ -490,18 +493,16 @@ _PATTERN_ORDER = ["ubiquitous", "event-driven", "state-driven", "optional", "unw
 _PATTERN_LABELS = {"ubiquitous": "常時", "event-driven": "契機", "state-driven": "状態", "optional": "任意", "unwanted": "異常", "plain": "その他"}
 
 
-def _grouped_rules(rows):
-    groups = {}
-    for r in rows:
-        if isinstance(r, dict):
-            groups.setdefault(str(r.get("pattern") or ""), []).append(r)
+def _grouped_rules(groups, default_method):
+    fallback = f"{vlabel('verification_method', default_method)}（既定）" if default_method else "未指定"
     order = [p for p in _PATTERN_ORDER if p in groups] \
         + [p for p in groups if p not in _PATTERN_ORDER and p != ""] \
         + ([""] if "" in groups else [])
     out = []
     for p in order:
         out.append(f"##### {_PATTERN_LABELS.get(p) or (p if p else 'その他')}")
-        out.append(_dict_table(groups[p], ["id", "text"], "rules"))
+        rows = [{"verification_method": fallback, **row} for row in groups[p]]
+        out.append(_dict_table(rows, ["id", "text", "verification_method", "verification_note"], "rules"))
         out.append("")
     return out
 
@@ -1285,7 +1286,7 @@ def render(it):
             lines.append("")
         elif k in ("rules", "screen_rules") and isinstance(v, dict):
             _rb = (_grouped_rule_bullets(v, _SCREEN_RULE_ORDER, _SCREEN_RULE_LABELS, "")
-                   if k == "screen_rules" else _grouped_rule_bullets(v))
+                   if k == "screen_rules" else _grouped_rules(v, it.get("verification_method")))
             if _rb:
                 lines.append(f"#### {label(k, None, itype)}")
                 lines += _rb
@@ -1305,7 +1306,10 @@ def render(it):
             _grouped = itype == "specification" and k == "rules" and all(isinstance(x, dict) for x in v) \
                 and any(x.get("pattern") for x in v)
             if _grouped:
-                lines += _grouped_rules(v)
+                groups = {}
+                for row in v:
+                    groups.setdefault(row.get("pattern") or "", []).append(row)
+                lines += _grouped_rules(groups, it.get("verification_method"))
             else:
                 t = _table_for(v, k, it.get("roles") if k == "matrix" else None)
                 if t is not None:

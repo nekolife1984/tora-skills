@@ -274,6 +274,21 @@
             "title": "規則",
             "type": "string",
             "minLength": 1
+          },
+          "verification_method": {
+            "title": "確認方法",
+            "type": "string",
+            "enum": [
+              "test",
+              "inspection",
+              "analysis",
+              "demonstration",
+              "unverifiable"
+            ]
+          },
+          "verification_note": {
+            "title": "確認の補足",
+            "type": "string"
           }
         },
         "required": [

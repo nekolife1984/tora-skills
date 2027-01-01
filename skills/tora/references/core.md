@@ -75,6 +75,8 @@
 | `rules[].id` | 規則ID | 文字列 | 必須 | 単記 |  |
 | `rules[].pattern` | 定型 | 選択 | 必須 | 単記 | 常時（ubiquitous）、契機（event-driven）、状態（state-driven）、任意（optional）、異常（unwanted）、その他（plain） |
 | `rules[].text` | 規則 | 文字列 | 必須 | 本文 |  |
+| `rules[].verification_method` | 確認方法 | 選択 | 任意 | 単記 | テスト（test）、点検（inspection）、分析（analysis）、実演（demonstration）、検証できない（unverifiable） |
+| `rules[].verification_note` | 確認の補足 | 文字列 | 任意 | 本文 |  |
 | `exceptions` | 例外 | 行の一覧 | 任意 | 表 |  |
 | `exceptions[].code` | コード | 文字列 | 必須 | 単記 |  |
 | `exceptions[].condition` | 条件 | 文字列 | 必須 | 単記 |  |

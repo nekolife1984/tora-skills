@@ -1,9 +1,7 @@
 format_version: 4
-definitions_version: 68f1d44e84c2e86deea302f28eda41dc653988cd47f7cc449f65ff394f30f80a
+definitions_version: 1009bcb8ed7503b08808a20719ab64576d2577335982c626c7bdcf26ee1abf20
 cli_version: 3.6.0
 review_policy: public
-purpose: 利用者が図書を予約し、来館前に受け取れるかどうかを確認できるようにする。
-title: 図書予約
 domains:
   BOOK: 図書
 packs:
@@ -12,3 +10,7 @@ packs:
 - data
 - design
 - operations
+purpose: 利用者が図書を予約し、来館前に受け取れるかどうかを確認できるようにする。
+title: 図書予約
+review_limit: 2
+intake_exclude: []

@@ -8,6 +8,9 @@ rules:
   - id: R1
     pattern: event-driven
     text: 送信時に入力のUnicodeコードポイント数を表示する。
+    verification_method: demonstration
+    verification_note: 絵文字を含む入力を送信し、画面の表示を確認する。
   - id: R2
     pattern: event-driven
     text: 空文字の送信時は0を表示する。
+verification_method: test

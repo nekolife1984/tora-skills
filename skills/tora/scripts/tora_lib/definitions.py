@@ -59,6 +59,7 @@ RELATION = object_schema({
     "targets": TARGETS,
 })
 OPTIONS = {
+    "string": {"allow_empty": {"const": True}},
     "choice": {"choices": mapping(TEXT, r"^[a-z][a-z0-9_-]*$")},
     "records": {"columns": mapping({"type": "object"}), "key": TEXT},
     "links": {"direction": {"const": "upstream"}, "relations": mapping(RELATION), "required_relation": TEXT},
@@ -78,7 +79,7 @@ FIELD_SCHEMAS = {
         "required_if": object_schema({"field": TEXT, "equals": TEXT}),
         **OPTIONS.get(kind, {}),
         **(MIN_ITEMS if kind in {"links", "records", "strings", "local_refs"} else {}),
-    }, optional=("required_if", "min_items", "key", "required_relation")))
+    }, optional=("required_if", "min_items", "key", "required_relation", "allow_empty")))
     for kind, displays in FIELD_TYPES.items()
 }
 FIELDS = mapping({"type": "object"})
@@ -137,6 +138,8 @@ def validate_fields(name, fields, items, registries, parent=None):
         kind = field.get("type")
         if not isinstance(kind, str) or kind not in FIELD_SCHEMAS or not FIELD_SCHEMAS[kind].is_valid(field):
             raise ValueError(f"{location} の欄定義が不正です（型 {kind}）")
+        if field.get("allow_empty") and field["required"]:
+            raise ValueError(f"{location} の必須欄に空文字は許可できません")
         condition = field.get("required_if")
         if condition:
             source = fields.get(condition["field"], {})

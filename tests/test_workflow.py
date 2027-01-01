@@ -1189,11 +1189,21 @@ class WorkflowTest(ProjectTest):
     def test_init_migrates_glossary_definition_and_rechecks_approval(self):
         old = self.root / "old"
         shutil.copytree(SKILL, old)
+        items = old / "definitions/items.yaml"
+        source = items.read_text()
+        start = source.index("          verification_method:", source.index("      rules:"))
+        items.write_text(source[:start] + source[source.index("      exceptions:", start):])
         definition = old / "definitions/registries.yaml"
         definition.write_text("".join(line for line in definition.read_text().splitlines(keepends=True)
                                       if "deprecated_synonyms:" not in line))
         subprocess.run([sys.executable, "-B", old / "scripts/generate.py"], check=True, capture_output=True)
         self.sample()
+        spec = self.sources / "items" / f"{SPEC}.yaml"
+        item = self.read(spec)
+        for rule in item["rules"]:
+            rule.pop("verification_method")
+            rule.pop("verification_note", None)
+        self.write(spec, item)
         config = self.specs / "tora.yaml"
         current = self.read(config)
         self.write(config, {**current, "definitions_version": "7c68a670276ed278cf69b69562ae6f1c063a16175cc48fbc5f352ac419c47daa"})
@@ -1217,6 +1227,68 @@ class WorkflowTest(ProjectTest):
         self.assertNotEqual(state["revision"], approved["revision"])
         self.assertIn("失効", state["stop_reasons"][0])
         self.assertEqual(self.approve(self.request()["record"])["phase"], "実装")
+
+    def test_init_migrates_both_prior_definitions_without_editing_rules(self):
+        self.sample()
+        config = self.specs / "tora.yaml"
+        current = self.read(config)
+        spec = self.sources / "items" / f"{SPEC}.yaml"
+        item = self.read(spec)
+        item["rules"] = [{k: rule[k] for k in ("id", "pattern", "text")} for rule in item["rules"]]
+        self.write(spec, item)
+        original = spec.read_bytes()
+        for previous in ("7c68a670276ed278cf69b69562ae6f1c063a16175cc48fbc5f352ac419c47daa",
+                         "68f1d44e84c2e86deea302f28eda41dc653988cd47f7cc449f65ff394f30f80a"):
+            with self.subTest(previous=previous):
+                self.write(config, {**current, "definitions_version": previous})
+                self.assertIn("init", self.run_cli("validate", expected=2)["message"])
+                self.run_cli("init")
+                self.assertEqual(self.read(config), current)
+                self.assertEqual(spec.read_bytes(), original)
+                self.assertEqual(self.run_cli("validate")["warnings"], [])
+                self.assertIn("verification_method", (self.sources / "_schemas/SPEC.schema.json").read_text())
+                self.assertIn("verification_note", (self.sources / "_templates/SPEC.yaml").read_text())
+
+    def test_unverifiable_without_note_warns(self):
+        self.sample()
+        spec = self.sources / "items" / f"{SPEC}.yaml"
+        item = self.read(spec)
+        rule = item["rules"][1]
+        rule["verification_method"] = "unverifiable"
+        for note in (None, "", "　 "):
+            with self.subTest(note=note):
+                if note is not None:
+                    rule["verification_note"] = note
+                self.write(spec, item)
+                result = self.run_cli("validate")
+                self.assertEqual(result["errors"], [])
+                self.assertEqual(result["warning_count"], 1)
+                warning = result["warnings"][0]
+                self.assertEqual((warning["category"], warning["target"]), ("judgment", SPEC))
+                self.assertIn("R2", warning["message"])
+                self.assertIn("理由と影響", warning["message"])
+        rule["verification_note"] = "現地の機器を使えないため表示を確認できない。"
+        self.write(spec, item)
+        self.assertEqual(self.run_cli("validate")["warnings"], [])
+
+    def test_semantic_verification_methods_and_unverifiable_exception(self):
+        self.sample()
+        spec = self.sources / "items" / f"{SPEC}.yaml"
+        item = self.read(spec)
+        item["verification_method"] = "analysis"
+        del item["rules"][0]["verification_method"]
+        item["rules"][1].update(verification_method="unverifiable", verification_note="実機がなく表示を確認できない。")
+        self.write(spec, item)
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        conditions = self.run_cli("semantic", "count")["material"]["conditions"]
+        self.assertEqual(conditions[R1]["verification_method"], "analysis")
+        self.assertEqual(conditions[R2], item["rules"][1])
+        self.assertEqual(self.read(spec), item)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2, "result": "unknown"})
+        self.assertIn(R2, self.run_cli("status")["stop_reasons"][0])
+        self.append({**self.exception(revision, R2), "implementation": semantic["implementation"]})
+        self.ready()
 
     def test_init_purpose(self):
         config = self.specs / "tora.yaml"

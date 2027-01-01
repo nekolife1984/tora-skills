@@ -152,6 +152,7 @@ __DARK__    }
   nav mark { background:var(--warn-bg); color:inherit; padding:0 1px; border-radius:2px; }
   .links a:hover { border-color:var(--accent); }
   .rule-id { color:var(--accent); font-weight:700; margin-right:8px; font-size:12.5px; }
+  .rule-check { display:block; font-size:0.9em; white-space:pre-wrap; overflow-wrap:anywhere; }
   .kv { display:grid; grid-template-columns:180px minmax(0,1fr); gap:6px 14px; font-size:16px; line-height:1.625; }
   .kv dt { color:var(--muted); }
   .kv dd { margin:0; white-space:pre-wrap; }
@@ -388,7 +389,7 @@ const FIELD_LABEL = {
 id:"ID",type:"型",title:"タイトル",domain:"ドメイン",component:"構成要素",status:"状態",
 version:"版",owner:"担当",created:"作成日",updated:"更新日",
 tags:"タグ",phase:"工程",states:"状態",change_units:"変更単位",changed_after_approval:"承認後に変更",basis:"決定の区分",delegation:"委任された範囲",uses_terms:"用語",uses_design:"デザイントークン",uses_calendars:"カレンダー",modules:"モジュール",relationships:"関係",final_states:"終了状態",artifact:"成果物",environment:"環境",cardinality:"多重度",key:"キー",nullable:"NULL可",destination:"遷移先",packs:"有効な機能パック",requirements:"要件",description:"概要",rationale:"理由",source:"発生源",priority:"優先度",
-category:"分類",verification_method:"確認方法",tech_stack:"技術スタック",design_rules:"デザインの決まり",screen_rules:"画面の決まり",display:"表示",appearance:"見た目",scope:"適用範囲",policy:"方針の本文",reference:"参照先",
+category:"分類",verification_method:"確認方法",verification_note:"確認の補足",tech_stack:"技術スタック",design_rules:"デザインの決まり",screen_rules:"画面の決まり",display:"表示",appearance:"見た目",scope:"適用範囲",policy:"方針の本文",reference:"参照先",
 directories:"フォルダ構成",layers:"層構成",classes:"クラス構成",responsibility:"責務",depends_on:"依存先",args:"引数",
 returns:"戻り値",constraints:"制約",acceptance:"受け入れ条件",acceptance_refs:"受け入れ条件の参照先",actors:"関係者",preconditions:"前提条件",
 postconditions:"事後条件",invariants:"不変条件",open_questions:"未決事項",pending_confirmations:"確認待ち",what:"確認内容",evidence:"必要な証拠",how:"検証方法",fallback:"失敗時の扱い",due:"期限",
@@ -451,7 +452,7 @@ const SCREEN_RULE_GROUP = {operation:"操作",display:"表示",appearance:"見�
 const VALUE_LABEL_JA = {
   types:{REQ:"要件（REQ）",SPEC:"仕様（SPEC）",FLOW:"フロー（FLOW）",SCR:"画面（SCR）",IF:"インターフェース（IF）",DATA:"論理データ（DATA）",PDATA:"物理データ（PDATA）",NFR:"非機能要件（NFR）",PERM:"権限（PERM）",STATE:"状態遷移（STATE）",JOB:"ジョブ（JOB）",DEP:"配備（DEP）",OPS:"運用（OPS）",DES:"設計（DES）",DDES:"詳細設計（DDES）",DEC:"決定記録（DEC）",TEST:"テスト（TEST）",POL:"方針（POL）"},
   priority:{must:"必須",should:"推奨",could:"任意"},
-  verification_method:{test:"テスト",inspection:"点検",analysis:"分析",demonstration:"実演"},
+  verification_method:{test:"テスト",inspection:"点検",analysis:"分析",demonstration:"実演",unverifiable:"検証できない"},
   kind:{api:"API",file:"ファイル",message:"メッセージ",other:"その他",acceptance:"受入",regression:"回帰",unit:"単体",integration:"結合"},
   pattern:{ubiquitous:"常時","event-driven":"契機","state-driven":"状態",optional:"任意",unwanted:"異常",plain:"その他"},
   effect:{allow:"許可",deny:"拒否"},
@@ -564,7 +565,7 @@ function tableCols(rows) {
 // Nested labels that depend on the parent field: a participant's
 // role is 役割, not the permission matrix's ロール.
 const NESTED_FIELD_LABEL = {participants:{role:"役割"},inputs:{rule:"制約"},relationships:{target:"相手"},attributes:{reference:"参照先"},transitions:{action:"動作"},measures:{method:"測定方法"},indexes:{columns:"対象列"},notifications:{event:"イベント名",trigger:"契機",channel:"通知手段",recipient:"宛先",message:"通知内容"},events:{event:"イベント名",trigger:"契機",fields:"記録項目"},systems:{purpose:"用途",contact:"連絡先"},metrics:{source:"計測元"},calendars:{exceptions:"例外日"}};
-const TYPE_FIELD_LABEL = {SCR:{transitions:"画面遷移"},POL:{reference:"外部文書"},TEST:{kind:"テストの種類"},PDATA:{columns:"列"}};
+const TYPE_FIELD_LABEL = {SPEC:{verification_method:"確認方法（既定）"},SCR:{transitions:"画面遷移"},POL:{reference:"外部文書"},TEST:{kind:"テストの種類"},PDATA:{columns:"列"}};
 const DIAGRAM_FIELD = {STATE:"transitions",SCR:"transitions",FLOW:"stages",DES:"components",DDES:"modules",IF:"participants",JOB:"job_dependencies",DATA:"attributes"};
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const itemTitle = item => String(item?.title ?? "").trim();
@@ -698,14 +699,25 @@ function valueHtml(v, parent, ctx) {
   return '<dl class="kv">' + rows.map(([k,x]) => `<dt>${esc(label(k, null, parent))}</dt><dd>${valueHtml(x, k)}</dd>`).join("") + "</dl>";
 }
 
-function rulesHtml(rules, groups = RULE_GROUP) {
+function ruleMethodLabel(rule, defaultMethod) {
+  if (rule.verification_method) return valueLabel("verification_method", rule.verification_method);
+  return defaultMethod ? valueLabel("verification_method", defaultMethod) + "（既定）" : "未指定";
+}
+
+function rulesHtml(rules, defaultMethod) {
   if (!rules || typeof rules !== "object") return valueHtml(rules);
+  const groups = RULE_GROUP;
   const groupRank = g => { const i = Object.keys(groups).indexOf(g); return i < 0 ? 99 : i; };
   return Object.entries(rules).sort(([a], [b]) => groupRank(a) - groupRank(b) || a.localeCompare(b)).map(([group, list]) => {
     if (!Array.isArray(list) || !list.length) return "";
-    const lis = list.map(r => typeof r === "object"
-      ? `<li><span class="rule-id">${esc(r.id || "")}</span>${esc(r.text || "")}</li>`
-      : `<li>${esc(r)}</li>`).join("");
+    const lis = list.map(r => {
+      if (!r || typeof r !== "object") return `<li>${esc(r)}</li>`;
+      const method = ruleMethodLabel(r, defaultMethod);
+      const note = r.verification_note?.trim()
+        ? `<span class="rule-check">${label("verification_note")}　${esc(r.verification_note)}</span>` : "";
+      return `<li><span class="rule-id">${esc(r.id || "")}</span>${esc(r.text || "")}`
+        + `<span class="rule-check">${label("verification_method")}　${esc(method)}</span>${note}</li>`;
+    }).join("");
     return `<h4>${esc(groups[group] || group)}</h4><ul>${lis}</ul>`;
   }).join("");
 }
@@ -1886,8 +1898,14 @@ function sectionText(item, k, v) {
   }
   if ((k === "rules" || k === "screen_rules") && v && typeof v === "object" && !Array.isArray(v)) {
     const groups = k === "screen_rules" ? SCREEN_RULE_GROUP : RULE_GROUP;
-    return cleanText(Object.entries(v).map(([group, list]) =>
-      `${groups[group] || group} ${flattenText(list)}`).join(" "));
+    return cleanText(Object.entries(v).map(([group, list]) => {
+      const text = k === "rules" && Array.isArray(list) ? list.map(rule => {
+        if (!rule || typeof rule !== "object") return flattenText(rule);
+        const {verification_method, ...fields} = rule;
+        return `${flattenText(fields)} ${verification_method || ""} ${ruleMethodLabel(rule, item.verification_method)}`;
+      }).join(" ") : flattenText(list);
+      return `${groups[group] || group} ${text}`;
+    }).join(" "));
   }
   return cleanText(flattenText(v, k));
 }
@@ -1971,7 +1989,7 @@ function itemSections(item) {
       diagramDone = true;
     }
     const body = k === "screen_image" ? imageHtml(v) + `<p class="body">${esc(v)}</p>`
-      : k === "rules" ? rulesHtml(v)
+      : k === "rules" ? rulesHtml(v, item.verification_method)
       : REG_REF[k] ? (regRefHtml(k, v) ?? valueHtml(v, k))
       : (typeof v === "string"
           ? `<p class="body">${k === "description" || k === "rationale" ? glossHtml(v, usedTerms) : esc(valueLabel(k, v))}</p>`

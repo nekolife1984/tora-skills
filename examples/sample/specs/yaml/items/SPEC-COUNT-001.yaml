@@ -8,6 +8,9 @@ rules:
   - id: R1
     pattern: event-driven
     text: 送信された文字列のUnicodeコードポイント数を十進数で表示する。
+    verification_method: demonstration
+    verification_note: 猫🐈を送信して2と表示されることを確認する。
   - id: R2
     pattern: event-driven
     text: 空文字の送信時は0を表示する。
+    verification_method: test

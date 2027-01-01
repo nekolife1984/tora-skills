@@ -40,6 +40,8 @@ class GeneratorTest(unittest.TestCase):
         self.generate("--check", expected=1)
         self.generate()
         self.generate("--check")
+        for path in (SCAFFOLD / "labels.json", Path("references/core.md")):
+            self.assertEqual((self.root / path).read_bytes(), (ROOT / path).read_bytes())
         for name in ITEMS + REGISTRIES:
             for path in (f"_templates/{name}.yaml", f"_schemas/{name}.schema.json"):
                 self.assertEqual((self.root / SCAFFOLD / path).read_bytes(),
@@ -181,6 +183,24 @@ class SchemaTest(unittest.TestCase):
         for name in ITEMS + REGISTRIES:
             with self.subTest(name=name):
                 self.validator(name).validate(self.sample(name))
+
+    def test_spec_rule_verification_columns(self):
+        validator = self.validator("SPEC")
+        item = self.sample("SPEC")
+        rule = item["rules"][0]
+        self.assertEqual(rule["verification_method"], "test")
+        self.assertIn("verification_note", rule)
+        template = (ROOT / SCAFFOLD / "_templates/SPEC.yaml").read_text()
+        self.assertIn("verification_method、verification_note は任意", template)
+        rule.pop("verification_method")
+        rule.pop("verification_note")
+        validator.validate(item)
+        for method in ("test", "inspection", "analysis", "demonstration", "unverifiable"):
+            validator.validate(dict(item, rules=[dict(rule, verification_method=method)]))
+        for invalid in ({"verification_method": "script"}, {"verification_note": 1}, {"text": ""}):
+            self.assertFalse(validator.is_valid(dict(item, rules=[{**rule, **invalid}])))
+        for kind in ("REQ", "SPEC", "NFR"):
+            self.assertFalse(self.validator(kind).is_valid(dict(self.sample(kind), verification_method="unverifiable")))
 
     def test_index_columns(self):
         validator = self.validator("PDATA")

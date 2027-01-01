@@ -1,9 +1,12 @@
 format_version: 4
-definitions_version: 68f1d44e84c2e86deea302f28eda41dc653988cd47f7cc449f65ff394f30f80a
+definitions_version: 1009bcb8ed7503b08808a20719ab64576d2577335982c626c7bdcf26ee1abf20
 cli_version: 3.6.0
 review_policy: public
-purpose: 利用者が送信時に、送信した内容の長さを文字数で確認できるようにする。
-title: 送信文字数表示
 domains:
   COUNT: 文字数
-packs: [core]
+packs:
+- core
+purpose: 利用者が送信時に、送信した内容の長さを文字数で確認できるようにする。
+title: 送信文字数表示
+review_limit: 2
+intake_exclude: []

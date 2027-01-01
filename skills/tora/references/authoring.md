@@ -41,6 +41,46 @@ REQの具体例（`examples`）は、正常系1件と、境界または例外1�
 DECの `basis` で決まったこととおまかせで決めたことを区別し、委任の範囲を `delegation` に残す。
 見送り案と理由は `alternatives` に残す。
 
+## SPECの規則ごとの確認方法
+
+新しく書く規則や変更する規則では、受入条件をどう確かめるかを `rules` の各行の `verification_method` に書く。
+確認する入力、機器、資料の箇所などは `verification_note` に補足し、テストの手順はTESTに書く。
+どちらの列も任意である。
+
+| 値 | 確認方法 | 使い分け |
+| --- | --- | --- |
+| `test` | テスト | 自動テストや合否を機械判定できるスクリプトで確かめる |
+| `inspection` | 点検 | 資料や画面イメージを目視で確かめる |
+| `analysis` | 分析 | 計算やログ、測定値の解析で確かめる |
+| `demonstration` | 実演 | 実機や実環境で操作して確かめる |
+| `unverifiable` | 検証できない | 条件全体について意味のある検証ができない理由と残る影響を補足に書く |
+
+SPECの項目単位の `verification_method` は規則に方法を書かなかった場合の既定であり、両方に書いた場合は規則側を優先する。
+全規則が同じ方法なら項目単位の欄だけでよい。
+REQとNFRでは項目単位の欄に書く。
+`unverifiable` はSPECの規則にだけ指定できる。
+どちらにも方法がなければ未指定として扱い、警告は出さない。
+
+```yaml
+verification_method: test
+rules:
+  - id: R1
+    pattern: event-driven
+    text: 空文字の送信時は0を表示する。
+  - id: R2
+    pattern: event-driven
+    text: 送信後も入力欄と送信ボタンが重ならずに表示される。
+    verification_method: demonstration
+    verification_note: 依頼者の実機で縦向きと横向きの表示を確認する。
+```
+
+この例ではR1に既定のテストを使い、R2は実演で確かめる。
+一部だけ確かめられる場合は、その部分の方法を選び、残る未確認範囲と影響を補足に書く。
+後で確認できることは担当、必要な証拠、停止工程を添えて確認待ち（`pending_confirmations`）に書く。
+仕様の内容が決まっていない場合は未決事項（`open_questions`）に書き、決まるまで承認と実装を止める。
+仕様レビューでは、新規・変更した規則の確認方法が条件に合うか、検証できない場合に理由と影響が明確かを確認する。
+受入確認の段取りは[確認方法と自律範囲](verification.md#確認方法と自律範囲)に沿って決める。
+
 ## 用語と項目の粒度
 
 `specs/yaml/glossary.yaml` の `terms` で、使ってよい別名は `aliases` に、正規の用語に置き換えたい表現は `deprecated_synonyms` に列挙する。

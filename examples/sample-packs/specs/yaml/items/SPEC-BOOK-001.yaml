@@ -6,6 +6,13 @@ upstream:
   - {relation: satisfies, id: REQ-BOOK-001}
   - {relation: based_on, id: DATA-BOOK-001}
 rules:
-  - {id: R1, pattern: event-driven, text: 予約を受け付けたら受付番号を表示する。}
-  - {id: R2, pattern: unwanted, text: 予約済みの図書は重複登録を拒否する。}
+  - id: R1
+    pattern: event-driven
+    text: 予約を受け付けたら受付番号を表示する。
+    verification_method: demonstration
+    verification_note: 予約画面で未予約の図書を選んで予約する。
+  - id: R2
+    pattern: unwanted
+    text: 予約済みの図書は重複登録を拒否する。
+    verification_method: test
 uses_errors: [DUPLICATE]

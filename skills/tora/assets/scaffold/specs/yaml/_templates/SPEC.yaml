@@ -46,10 +46,13 @@ upstream:
 # - name: <名前>
 #   type: <型>
 # 振る舞い（必須、1件以上）
+# 各行のverification_method、verification_note は任意です。
 rules:
 - id: <規則ID>
   pattern: ubiquitous
   text: <規則>
+  verification_method: test
+  verification_note: <確認の補足>
 # 例外（任意）
 # exceptions:
 # - code: <コード>

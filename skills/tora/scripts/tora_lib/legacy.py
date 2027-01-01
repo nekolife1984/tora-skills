@@ -334,7 +334,7 @@ class Converter:
                 put(name, source.get(name))
             rules = defaultdict(list)
             for rule in source["rules"]:
-                rules[rule["pattern"]].append({"id": rule["id"], "text": rule["text"]})
+                rules[rule["pattern"]].append({key: value for key, value in rule.items() if key != "pattern"})
             item["rules"] = dict(rules)
             put("error_codes", source.get("uses_errors"))
         elif kind == "TEST":

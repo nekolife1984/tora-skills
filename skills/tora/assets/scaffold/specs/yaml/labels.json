@@ -460,6 +460,26 @@
               "type": "string",
               "required": true,
               "display": "paragraph"
+            },
+            "verification_method": {
+              "label": "確認方法",
+              "type": "choice",
+              "required": false,
+              "display": "inline",
+              "choices": {
+                "test": "テスト",
+                "inspection": "点検",
+                "analysis": "分析",
+                "demonstration": "実演",
+                "unverifiable": "検証できない"
+              }
+            },
+            "verification_note": {
+              "label": "確認の補足",
+              "type": "string",
+              "required": false,
+              "display": "paragraph",
+              "allow_empty": true
             }
           }
         },
