@@ -784,6 +784,14 @@ class WorkflowTest(ProjectTest):
         self.assertIn("あなたの判断が必要です。", review)
         self.assertIn("修正を続けますか、止めますか？", review)
         self.assertIn("「止める」なら作業を保留します。", review)
+        for term in ("同じ領域で必須指摘が2回以上続けて出ること",
+                     "修正のたびに新しい組み合わせで必須指摘が出ること",
+                     "判定や集計が複数箇所に散っている疑いがあること",
+                     "根本原因と根本解決を聞く選択肢を、上位モデルがその時点で利用できるかどうかにかかわらず必ず提示する",
+                     "相談文をファイルに残して保存先を示し、回復後に再試行するか、個別修正へ戻るか",
+                     "代替のモデルや相談先へ勝手に切り替えない",
+                     "対策の範囲と優先順を依頼者に示して確認を取る"):
+            self.assertIn(term, review)
         self.assertIn("今回の作業を完了してよいですか？", verification)
         self.assertIn("「この状態で完了する」か「追加で確認する」", verification)
         self.assertIn("〈実際の結果〉のため、満たせていません。", verification)
