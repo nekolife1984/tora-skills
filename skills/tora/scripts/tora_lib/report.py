@@ -58,15 +58,35 @@ def history(project, units):
             state = "承認前"
         targets = change["targets"]
         keys = {key for group in targets.values() for key in group}
-        previous = load_snapshot(project, approval["revision"]) if approval and not withdrawn else {"content": {}}
+        snapshot_missing = False
+        try:
+            previous = load_snapshot(project, approval["revision"]) if approval and not withdrawn else {"content": {}}
+        except (OSError, ValueError, KeyError, TypeError):
+            # 承認時の正本を読めない場合は履歴を確認できないため、範囲全体を
+            # 承認後に変わったものとして表示し、生成は止めない。
+            previous = {"content": {}}
+            snapshot_missing = True
         changed = {key for key in previous["content"] if not matches(project, previous, key)}
-        if approval and not completed and not withdrawn:
+        if approval and not withdrawn and (not completed or snapshot_missing):
             changed.update(project.scope(change) - previous["content"].keys())
+        # 証拠状態を分け、欠損を「変更を確認」と混同しない。
+        # 後続承認との一致は下で独立に照合し、古い欠損が現在内容の承認を打ち消さない。
+        if not approval or withdrawn:
+            evidence_state = "比較不能" if snapshot_missing else "一致"
+            item_evidence = {}
+        elif snapshot_missing:
+            evidence_state = "比較不能"
+            item_evidence = {key: "比較不能" for key in changed}
+        else:
+            evidence_state = "変更を確認" if changed else "一致"
+            item_evidence = {key: ("変更を確認" if key in changed else "一致")
+                             for key in previous["content"]}
         questions = project.change_questions.get(unit["id"], [])
         reports.append(dict(unit=unit, change=change, records=records, state=state,
                             targets=set() if withdrawn else keys, withdrawn_targets=keys if withdrawn else set(),
                             previous=previous, changed=changed, questions=questions, shown=shown,
-                            approval=approval))
+                            approval=approval, snapshot_missing=snapshot_missing,
+                            evidence_state=evidence_state, item_evidence=item_evidence))
     # 後続の承認済み・完了の版と一致する内容は、その承認で確定している。
     # 一致しない編集（完了後の未承認編集など）は警告として残す。
     approved = [report for report in reports if report["state"] in ("承認済み", "完了") and report["approval"]]
@@ -197,13 +217,18 @@ def item_states(project, reports):
         if active:
             states = [value for r in active for value in (r["unit"]["phase"], r["state"])]
         elif owners[key]:
-            states = ["完了"] if any(not r["changed"] for r in owners[key]) else ["承認後に変更"]
+            states = ["完了"] if any(not r["changed"] for r in owners[key]) else []
         elif key in withdrawn:
             states = ["取り下げた変更の対象"]
         else:
             states = ["変更対象外"]
-        if any(key in r["changed"] for r in reports):
-            states.append("承認後に変更")
+        changed_reports = [r for r in reports if key in r["changed"]]
+        if changed_reports:
+            if all(r.get("item_evidence", {}).get(key) == "比較不能"
+                   for r in changed_reports):
+                states.append("承認履歴と比較不能")
+            else:
+                states.append("承認後に変更")
         if project.nodes[key].get("open_questions"):
             states.append("未決事項あり")
         result[key] = list(dict.fromkeys(states))
@@ -269,7 +294,8 @@ def coverage(project, scope, states, reports):
         if not states:
             label = "接続あり" if tests else "TEST未接続"
         elif any({"承認済み", "完了"} & set(states[test])
-                 and not {"承認後に変更", "未決事項あり"} & set(states[test]) for test in tests):
+                 and not {"承認後に変更", "承認履歴と比較不能", "未決事項あり"}
+                 & set(states[test]) for test in tests):
             label = "承認済みあり"
         elif any({"変更対象外", "取り下げた変更の対象"} & set(states[test]) for test in tests):
             label = "接続あり・承認未確認"

@@ -21,7 +21,7 @@
 
 ## まず読むページ
 
-- [確認ダイジェスト](markdown/_project/digest.md) — 承認待ちの変更、決まっていないこと、承認後に変わった項目、決まったこと、テストのつながり
+- [確認ダイジェスト](markdown/_project/digest.md) — 承認待ちの変更、決まっていないこと、承認後の再確認項目、決まったこと、テストのつながり
 - [プロジェクト概要](markdown/_project/project.md) — 目的・対象範囲・要件・有効な機能パック
 - [変更提案](markdown/_project/changes.md) — 変更のまとまり0件の一覧と詳細
 

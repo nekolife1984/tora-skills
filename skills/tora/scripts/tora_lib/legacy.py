@@ -69,8 +69,9 @@ PHASES = ("聞き取り", "作成", "レビュー", "承認", "実装", "検証"
 # 代表状態の優先順と、状態の語彙の表示順を兼ねる。追加の印
 # （承認後に変更・未決事項あり）は代表状態の後ろに並べる。
 STATES = ("承認待ち", "提示待ち", "提示中", "承認前",
-          "承認済み", "完了", "取り下げた変更の対象", "変更対象外", "承認後に変更", "未決事項あり")
-STATE_MARKS = ("承認後に変更", "未決事項あり")
+          "承認済み", "完了", "取り下げた変更の対象", "変更対象外", "承認後に変更",
+         "承認履歴と比較不能", "未決事項あり")
+STATE_MARKS = ("承認後に変更", "承認履歴と比較不能", "未決事項あり")
 SEVERITY = {"info": "情報", "warning": "警告", "error": "エラー", "critical": "重大"}
 APPROVAL_GUIDE = (
     "提示された内容に承認が記録され、実装へ進みます。",
@@ -130,6 +131,8 @@ def decision_notice(unit):
 def approval_notice(report):
     if not report["approval"]:
         return ""
+    warning = ("承認時の保存済み正本を読めないため、この変更の履歴は比較不能です。"
+               if report.get("snapshot_missing") else "")
     unit = report["unit"]
     plan = unit["guidance"]
     notice = decision_notice(unit)
@@ -139,19 +142,19 @@ def approval_notice(report):
         notice = f"{unit['phase']}工程で確認・判断を待っています。"
     if plan.get("approval_valid"):
         if notice:
-            return notice + "現在の仕様への承認は有効です。作業は保留中です。"
-        return ""
+            return notice + "現在の仕様への承認は有効です。作業は保留中です。" + warning
+        return warning
     if notice:
         if plan.get("approval_valid") is False:
-            return notice + "過去の承認は失効しています。判断後に必要な手続きを確認してください。"
-        return notice
+            return notice + "過去の承認は失効しています。判断後に必要な手続きを確認してください。" + warning
+        return notice + warning
     if report["state"] == "承認待ち":
-        return "過去の承認は失効しています。再承認が必要です。"
+        return "過去の承認は失効しています。再承認が必要です。" + warning
     if report["state"] == "提示待ち":
-        return "過去の承認は失効しています。再提示・再承認が必要です。"
+        return "過去の承認は失効しています。再提示・再承認が必要です。" + warning
     if report["state"] == "承認前":
-        return "過去の承認は失効しています。再レビュー・再提示・再承認が必要です。"
-    return ""
+        return "過去の承認は失効しています。再レビュー・再提示・再承認が必要です。" + warning
+    return warning
 
 
 def phase_action(report):
@@ -307,11 +310,18 @@ class Converter:
         owners = [report["unit"]["id"] for report in self.reports if key in report["targets"]]
         if owners:
             item["change_units"] = owners
-        changed_by = [report["unit"]["id"] for report in self.reports if key in report["changed"]]
-        if changed_by:
-            item["changed_after_approval"] = (
-                f"変更単位 {'、'.join(changed_by)} の承認後に変わりました。"
-                "再承認が必要か確認してください。")
+        changed_reports = [report for report in self.reports if key in report["changed"]]
+        if changed_reports:
+            changed_by = [report["unit"]["id"] for report in changed_reports]
+            if all(report.get("item_evidence", {}).get(key) == "比較不能"
+                   for report in changed_reports):
+                item["changed_after_approval"] = (
+                    f"変更単位 {'、'.join(changed_by)} の承認時の保存済み正本を読めないため、"
+                    "承認時の内容と比較できません。再確認が必要か確認してください。")
+            else:
+                item["changed_after_approval"] = (
+                    f"変更単位 {'、'.join(changed_by)} の承認後に変わりました。"
+                    "再承認が必要か確認してください。")
         self.body(item, kind, source)
         return item
 
@@ -754,7 +764,10 @@ class Converter:
                          "changes": [{"id": report["unit"]["id"],
                                       "stem": change_stem(report["unit"]["id"])}
                                      for report in self.reports if key in report["changed"]],
-                         "state": "変更" if key in self.nodes else "削除"}
+                         "state": ("比較不能" if all(
+                             report.get("item_evidence", {}).get(key) == "比較不能"
+                             for report in self.reports if key in report["changed"])
+                             else "変更" if key in self.nodes else "削除")}
                         for key in changed_keys],
             "decisions": self.decisions(),
             "targets": [{"id": report["unit"]["id"],
@@ -767,8 +780,9 @@ class Converter:
                                      for key in report["unit"]["impact_candidates"]],
                          "impact_keys": list(report["unit"]["impact_candidates"])}
                         for report in self.reports
-                        if report["state"] not in ("完了", "取り下げ")
-                        and (report["state"] != "承認済み" or approval_notice(report))],
+                        if approval_notice(report)
+                        or (report["state"] not in ("完了", "取り下げ")
+                            and report["state"] != "承認済み")],
             "approval_guide": list(APPROVAL_GUIDE),
             "coverage_counts": {label: counts[label] for label in COVERAGE_LABELS},
         }

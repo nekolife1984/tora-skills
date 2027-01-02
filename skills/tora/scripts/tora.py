@@ -121,9 +121,18 @@ intake は原典対応表ごとの配列です。取り込み以外では [] で
 review_prep はレビュー依頼の下ごしらえです。mechanical_check は構造と必須欄、参照とリンク、未決事項と確認待ち、記録の形式、受入条件の有無を機械で確認した結果で、passed が真のときだけレビューを依頼します。
 mode は full（全体）、diff（前回レビューからの差分と影響項目だけ）、current（現在の版はレビュー済み）のいずれかです。
 scope_items は全体レビューの対象範囲、context_items は上流・兄弟経路の文脈項目です。
-diff では changed_items（変わった項目）、affected_items（影響を受ける項目）、deleted_items（削除項目）、previous_findings（前回指摘）を示します。
+diff では changed_items（追加・変更・関係・削除・範囲の出入り・追加対象を合わせた起点）、modified_items（内容変更だけ）、affected_items（影響を受ける項目）、deleted_items（削除項目）、scope_exit_items（項目は残るが対象範囲から外れた項目）、previous_findings（前回指摘）を示します。
+added_items は追加された項目、relation_only_items は関係だけが変わった項目、targets_added は追加された変更対象です。
+relation_changes は関係の追加・削除で、両端を影響を受ける項目へ入れます。item_changes と reasons は項目ごとの差分と理由です。
+対象の追加だけでは全体レビューに戻さず、追加分と影響先の差分レビューにします。
+承認後に版が変わった変更単位には approval_expiry を示します。scope が limited の場合は再確認を recheck_items（追加・変更・関係だけの変更・削除と影響先）に限ります。
+unchanged_items は内容が変わっていない項目で、再確認の対象にしません。
+scope が full の場合は、設定や提案など判断の前提が変わったか、承認時の保存済み正本を読めないため、全体を再確認します。
+個人情報・認証情報・金銭・法規制に触れる項目は、範囲を狭めず確認します。
 変更・影響・文脈の順に各項目を一度だけ数えます。削除項目は変更項目の内訳です。
-previous_findings は必須指摘だけです。削除項目の削除前の内容は保存済み正本 specs/.tora/revisions/<previous_revision>.json の content で確認します。
+previous_findings は必須指摘だけです。削除項目の削除前の内容は deleted_evidence が示す保存済み正本 specs/.tora/revisions/<版>.json の content で確認します。
+前回の比較範囲外から追加した削除対象を基準版で補った場合は evidence_sources に補完元を示します。補完できない項目は unknown_items に示し、全体レビューに戻します。
+履歴の証拠は一致、変更を確認、比較不能に分けます。古い保存済み正本がなくても後続承認が現在の内容と一致すれば承認後に変わった扱いにしませんが、比較不能の警告は残します。
 前回レビューした版の保存済み正本がない場合や、設定・提案が変わった場合は full に戻し、reason に理由を示します。
 対象範囲が大きく変わったかどうかは機械では判定しません。大きく変わったと判断したら全体レビューに戻します。
 警告（judgment）は mechanical_check の合否に入れず、warning_count に件数を示します。
@@ -148,6 +157,7 @@ targets.add の項目が未作成なら正本の作成とIDの確認を案内し
 レビュー工程や作成工程での再レビュー待ちには next_actions に review_prep の下ごしらえ案内（機械チェックの合否、全体／差分レビューの別、読む項目の件数と status 参照、判断観点）を含めます。項目の一覧は status の review_prep で確認します。
 変更がない場合や全件が完了・取り下げ済みの場合も、全体の generated_state に生成物の状態、generated_outputs に案内を示します。
 完了・取り下げした変更単位の案内は、全体が完了・取り下げで閉じたときにだけ示します。他の単位が残る間、完了・取り下げ単位の next_actions と references は空です。
+承認後に版が変わった変更単位には approval_expiry を示し、scope が limited の場合は再確認の範囲を recheck_items に限る旨を next_actions に示します。
 review_prep がある変更単位にも generated_state を示します。current（一致）なら生成済み、stale（要再生成）や missing（要再生成、照合記録なし）なら再レビューの前にも build が必要です。
 工程が止まっていても検証に通れば成功します。
 {IMAGE_IMPACT}
@@ -181,6 +191,7 @@ presentation と approval に request_id、revision、digest、detail（パス�
 承認するとどうなるかを示し、対象と上流の項目別ページを単一ファイルにまとめます。
 対象と上流に限った概要図と画面イメージを Markdown と HTML に埋め込みます。
 対象と上流の画面イメージの内容が変わると提示と承認は失効します。差分の changes[].image_change に変更前後の SHA-256 を示します。
+過去の承認がある場合は、digest.json の since_approval に最新の承認後に変わった差分と再確認の範囲を示します。
 {IMAGE_REAPPROVAL}"""
 RESULT = """記録には --target、--actor、--result、--evidence、--revision、--implementation が必要です。
 仕様リビジョンと実装の版は status --json の revision と implementation_version で確認します。"""
@@ -214,7 +225,7 @@ SCR の screen_image は画面ページに表示します。Markdown 用の概�
 登録簿参照の内容展開、図と読み方を持ち、スマホ幅では説明中心の表を縦並びにします。
 テスト到達は承認済みあり、接続あり・承認未確認、未承認のみ、削除済みのみ、TEST未接続の5区分です。
 変更対象外の既存TESTへの接続は「接続あり・承認未確認」に数えます。""",
-    "impact": IMAGE_IMPACT + """\n候補を今回に含める場合は、承認前に対象（targets）へ候補IDを加えます。提示後の追加は全体の再レビューと再提示が必要です。
+    "impact": IMAGE_IMPACT + """\n候補を今回に含める場合は、承認前に対象（targets）へ候補IDを加えます。提示後の追加は、追加分と影響先の再レビューと再提示が必要です。
 候補を後続の変更単位へ回す場合は、提示の前後どちらでも impact の action を include にし、
 successor に引き継ぎ先の変更IDを記録します。引き継ぎ先の変更単位を先に作り、その targets に候補IDが必要です。
 後続へ回す意図は successor と reason に残し、見送りの defer には successor を付けません。
@@ -224,7 +235,7 @@ successor に引き継ぎ先の変更IDを記録します。引き継ぎ先の�
 提示記録の追記後に通常の Markdown と HTML を更新し、確認ダイジェストに承認待ちを反映します。
 人向け表示は依頼ID、仕様リビジョン、差分件数、差分と詳細の保存先を示し、--json には差分の全文を含めます。
 --reuse は追記前の生成物を画像も含めて照合します。
-承認記録が無い間は targets へ対象の追加だけができ、追加後は全体の再レビューと再提示が必要です。提示した対象を外す、区分を変える、差し替える場合と、承認後の追加は新しい変更単位で扱います。
+承認記録が無い間は targets へ対象の追加だけができ、追加後は追加分と影響先の再レビューと再提示が必要です。提示した対象を外す、区分を変える、差し替える場合と、承認後の追加は新しい変更単位で扱います。
 仕様レビューと影響判断の記録は help status を参照してください。""",
     "approve": f"""人が正式に承認した後、最新の提示と現在の仕様リビジョンを照合して承認を記録します。
 対象と上流の画面イメージの内容が変わると提示と承認は失効します。{IMAGE_REAPPROVAL}
@@ -726,7 +737,7 @@ def print_references(units, packs):
 NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisions", "references",
              "can_request", "can_approve", "can_implement", "can_withdraw", "confirmation_block", "converge",
              "partial_summary", "exception_candidates",
-             "route", "handover_confirmations", "predecessor_guidance")
+             "route", "handover_confirmations", "predecessor_guidance", "approval_expiry")
 
 
 def slim_state(result, *, human_output=False):

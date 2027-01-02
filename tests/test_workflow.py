@@ -1072,7 +1072,7 @@ class WorkflowTest(ProjectTest):
                      "> - 承認「差分と詳細を確認し、承認します」 → 〈承認後の流れ〉",
                      "> - 修正点「〈項目〉を〈修正内容〉に直してください」 → 今回の範囲内であれば、"
                      "仕様を直し、サブエージェントの再レビュー後に差分と詳細をお見せします。",
-                     ">   対象の追加だけなら、承認前は同じ変更単位で全体の再レビュー後に差分と詳細をお見せします。",
+                     ">   対象の追加だけなら、承認前は同じ変更単位で追加分と影響先の再レビュー後に差分と詳細をお見せします。",
                      ">   対象を外す、区分を変える、差し替える場合は、今の依頼を取り下げて範囲を変えるか、"
                      "当初の範囲で進めるかをお聞きします。",
                      ">   範囲を変える場合は、外す項目ごとに仕様の変更を残すか、元に戻すかをお聞きします。",
@@ -1597,7 +1597,7 @@ class WorkflowTest(ProjectTest):
         self.assertIn("| 項目 | 概要 |", index)
         digest = (self.specs / "markdown/_project/digest.md").read_text()
         order = [digest.index(title) for title in
-                 ("## 承認待ちの変更", "## 決まっていないこと", "## 承認後に変わった項目",
+                 ("## 承認待ちの変更", "## 決まっていないこと", "## 承認後の再確認項目",
                   "<summary>決まったこと", "<summary>おまかせで決めたこと",
                   "<summary>承認対象と影響範囲", "## 承認するとどうなるか")]
         self.assertEqual(order, sorted(order))
@@ -2779,7 +2779,7 @@ class WorkflowTest(ProjectTest):
         self.write(params, data)
         self.run_cli("build")
         digest = (self.specs / "markdown/_project/digest.md").read_text()
-        self.assertIn("承認後に変わった項目（1件）", digest)
+        self.assertIn("承認後の再確認項目（1件：変更を確認1件）", digest)
         self.assertIn("空文字の結果", digest)
 
     def test_param_type_change_in_review_prep_and_presentation(self):
@@ -4016,14 +4016,14 @@ class WorkflowTest(ProjectTest):
         def assert_current_approved():
             self.run_cli("build")
             digest = (self.specs / "markdown/_project/digest.md").read_text()
-            self.assertIn("承認後に変わった項目（0件）", digest)
+            self.assertIn("承認後の再確認項目（0件）", digest)
             matrix = (self.specs / "markdown/_project/matrix.md").read_text()
             self.assertIn("| 承認済みあり |", matrix)
             self.assertNotIn("| 未承認のみ |", matrix)
             item = (self.specs / f"markdown/items/{TEST}.md").read_text()
             self.assertNotIn("承認後に変更", item)
 
-        # 完了→後続承認、完了→後続完了のどちらでも「承認後に変わった項目」に残らない。
+        # 完了→後続承認、完了→後続完了のどちらでも「承認後の再確認項目」に残らない。
         assert_current_approved()
         self.append({**semantic, "target": R1}, {**semantic, "target": R2})
         self.complete()
@@ -4032,7 +4032,7 @@ class WorkflowTest(ProjectTest):
         self.write(test, {**self.read(test), "title": "未承認の編集"})
         self.run_cli("build")
         digest = (self.specs / "markdown/_project/digest.md").read_text()
-        self.assertIn("承認後に変わった項目（1件）", digest)
+        self.assertIn("承認後の再確認項目（1件：変更を確認1件）", digest)
         self.assertIn(TEST, digest)
         matrix = (self.specs / "markdown/_project/matrix.md").read_text()
         self.assertIn("未承認のみ", matrix)
@@ -4435,6 +4435,371 @@ class WorkflowTest(ProjectTest):
             self.assertEqual(guidance["order"], ["countの再提示・再承認", "countの実装・検証・完了記録",
                                                  "childの提示・承認"])
             self.assertNotIn("再レビュー", guidance["message"])
+
+    def test_approval_expiry_limits_recheck_to_changed_and_affected(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        self.write(self.req, {**self.read(self.req), "title": "文字数の再確認"})
+        for command in ("status", "next"):
+            unit = self.run_cli(command)["changes"][0]
+            expiry = unit["approval_expiry"]
+            self.assertEqual(expiry["scope"], "limited")
+            self.assertEqual(expiry["changed_items"], [REQ])
+            self.assertEqual(expiry["added_items"], [])
+            self.assertIn(SPEC, expiry["affected_items"])
+            self.assertIn("POL-COUNT-001", expiry["unchanged_items"])
+            self.assertNotIn("POL-COUNT-001", expiry["recheck_items"])
+            self.assertTrue(set(expiry["unchanged_items"]).isdisjoint(expiry["recheck_items"]))
+            self.assertTrue(any("再確認は" in action and "に限ります" in action
+                                and "個人情報・認証情報・金銭・法規制" in action
+                                for action in unit["next_actions"]))
+        unit = self.run_cli("status")["changes"][0]
+        self.assertEqual(unit["review_prep"]["mode"], "diff")
+        self.defer_impacts(unit)
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        delta = self.run_cli("request", "count")["delta"]
+        self.assertEqual([entry["id"] for entry in delta["since_approval"]["changes"]], [REQ])
+        self.assertEqual(delta["since_approval"]["expiry"]["scope"], "limited")
+        self.assertNotIn("POL-COUNT-001",
+                         delta["since_approval"]["expiry"]["recheck_items"])
+
+    def test_target_addition_after_presentation_keeps_diff_review(self):
+        # 承認後の対象追加は既存規則で禁止されるため、提示後・承認前の追加で確認する。
+        revision = self.sample()["revision"]
+        shown, _ = self.approval(revision)
+        self.append(self.review(revision), shown)
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test.with_name("TEST-COUNT-002.yaml"),
+                   {**self.read(test), "id": "TEST-COUNT-002"})
+        change = self.read(self.change)
+        change["targets"]["add"].append("TEST-COUNT-002")
+        self.write(self.change, change)
+        unit = self.run_cli("status")["changes"][0]
+        self.assertNotIn("approval_expiry", unit)
+        self.assertEqual(unit["review_prep"]["mode"], "diff")
+        self.assertEqual(unit["review_prep"]["settings_changed"], [])
+        self.assertEqual(unit["review_prep"]["added_items"], ["TEST-COUNT-002"])
+        self.assertEqual(unit["review_prep"]["targets_added"], ["TEST-COUNT-002"])
+        self.assertEqual(unit["review_prep"]["changed_items"], ["TEST-COUNT-002"])
+
+    def test_added_upstream_and_relation_only_change_limit_expiry(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        dec = self.req.with_name("DEC-COUNT-001.yaml")
+        self.write(dec.with_name("DEC-COUNT-002.yaml"),
+                   {**self.read(dec), "id": "DEC-COUNT-002"})
+        req = self.read(self.req)
+        req["upstream"].append({"relation": "based_on", "id": "DEC-COUNT-002"})
+        self.write(self.req, req)
+        expiry = self.run_cli("status")["changes"][0]["approval_expiry"]
+        self.assertEqual(expiry["scope"], "limited")
+        self.assertEqual(expiry["added_items"], ["DEC-COUNT-002"])
+        self.assertEqual(expiry["relation_only_items"], [REQ])
+        self.assertEqual(expiry["modified_items"], [])
+        self.assertEqual(expiry["changed_items"], ["DEC-COUNT-002", REQ])
+        self.assertIn("DEC-COUNT-001", expiry["unchanged_items"])
+        self.assertNotIn("DEC-COUNT-001", expiry["recheck_items"])
+        config_path = self.specs / "tora.yaml"
+        config = self.read(config_path)
+        config["purpose"] = "目的を変更する。"
+        self.write(config_path, config)
+        unit = self.run_cli("status")["changes"][0]
+        self.assertEqual(unit["approval_expiry"]["scope"], "full")
+        self.assertIn("目的", unit["approval_expiry"]["settings_changed"])
+        self.assertTrue(set(unit["review_prep"]["scope_items"])
+                        <= set(unit["approval_expiry"]["recheck_items"]))
+        self.assertTrue(set(unit["approval_expiry"]["recheck_items"]).isdisjoint(
+            unit["approval_expiry"]["outside_items"]))
+        self.assertEqual(unit["review_prep"]["mode"], "full")
+        self.assertTrue(any("全体を行います" in action
+                            for action in unit["next_actions"]))
+
+    def test_relation_to_existing_item_rechecks_relation_target(self):
+        self.sample()
+        req = self.read(self.req)
+        req["upstream"] = [link for link in req["upstream"]
+                           if link["id"] != "DEC-COUNT-001"]
+        self.write(self.req, req)
+        revision = self.run_cli("status")["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        req["upstream"].append({"relation": "based_on", "id": "DEC-COUNT-001"})
+        self.write(self.req, req)
+        expiry = self.run_cli("status")["changes"][0]["approval_expiry"]
+        self.assertEqual(expiry["scope"], "limited")
+        self.assertEqual(expiry["relation_only_items"], [REQ])
+        self.assertIn("DEC-COUNT-001", expiry["recheck_items"])
+        self.assertNotIn("DEC-COUNT-001", expiry["unchanged_items"])
+
+    def test_removing_last_dependency_of_kind_stays_limited(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"]["add"].remove("DEC-COUNT-001")
+        self.write(self.change, change)
+        revision = self.run_cli("status")["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        req = self.read(self.req)
+        req["upstream"] = [link for link in req["upstream"]
+                           if link["id"] != "DEC-COUNT-001"]
+        self.write(self.req, req)
+        unit = self.run_cli("status")["changes"][0]
+        expiry = unit["approval_expiry"]
+        self.assertEqual(expiry["scope"], "limited")
+        self.assertEqual(expiry["settings_changed"], [])
+        self.assertEqual(expiry["deleted_items"], [])
+        self.assertEqual(expiry["scope_exit_items"], ["DEC-COUNT-001"])
+        self.assertEqual(unit["review_prep"]["mode"], "diff")
+
+    def test_adding_existing_upstream_target_reviews_target_and_affected(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"] = {"add": [SPEC], "update": [], "delete": []}
+        self.write(self.change, change)
+        revision = self.run_cli("status")["revision"]
+        shown, _ = self.approval(revision)
+        self.append(self.review(revision), shown)
+        change = self.read(self.change)
+        change["targets"]["add"].append(REQ)
+        self.write(self.change, change)
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertEqual(prep["mode"], "diff")
+        self.assertEqual(prep["targets_added"], [REQ])
+        self.assertIn(REQ, prep["changed_items"])
+        self.assertIn(SPEC, prep["affected_items"])
+        self.assertNotIn(REQ, prep["context_items"])
+
+    def test_missing_approved_snapshot_forces_full_review_and_builds(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        self.write(self.req, {**self.read(self.req), "title": "文字数の再確認"})
+        (self.specs / ".tora/revisions" / f"{revision}.json").unlink()
+        unit = self.run_cli("status")["changes"][0]
+        self.assertEqual(unit["approval_expiry"]["scope"], "full")
+        self.assertEqual(unit["review_prep"]["mode"], "full")
+        self.assertTrue(any("全体を行います" in action
+                            for action in unit["next_actions"]))
+        self.run_cli("build")
+        self.defer_impacts(unit)
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        delta = self.run_cli("request", "count")["delta"]
+        expiry = delta["since_approval"]["expiry"]
+        self.assertEqual(expiry["scope"], "full")
+        self.assertEqual(expiry["evidence_state"], "比較不能")
+        self.assertEqual(set(expiry), set(unit["approval_expiry"]) - {"approved_revision"})
+        self.assertEqual(expiry["recheck_items"], unit["approval_expiry"]["recheck_items"])
+        self.assertEqual(expiry["unknown_items"], expiry["recheck_items"])
+        self.assertEqual(expiry["outside_items"], [])
+
+    def test_same_relation_target_with_new_relation_kind_rechecks_target(self):
+        self.sample()
+        dec = self.req.with_name("DEC-COUNT-001.yaml")
+        self.write(dec.with_name("DEC-COUNT-002.yaml"),
+                   {**self.read(dec), "id": "DEC-COUNT-002"})
+        change = self.read(self.change)
+        change["targets"]["add"].append("DEC-COUNT-002")
+        self.write(self.change, change)
+        self.write(dec, {**self.read(dec),
+                         "upstream": [{"relation": "based_on", "id": "DEC-COUNT-002"}]})
+        revision = self.run_cli("status")["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        data = self.read(dec)
+        data["upstream"].append({"relation": "supersedes", "id": "DEC-COUNT-002"})
+        self.write(dec, data)
+        expiry = self.run_cli("status")["changes"][0]["approval_expiry"]
+        self.assertEqual(expiry["scope"], "limited")
+        self.assertIn("DEC-COUNT-002", expiry["recheck_items"])
+        self.assertNotIn("DEC-COUNT-002", expiry["unchanged_items"])
+
+    def test_missing_approved_snapshot_keeps_previous_findings(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        self.write(self.req, {**self.read(self.req), "title": "文字数の再確認"})
+        unit = self.run_cli("status")["changes"][0]
+        self.defer_impacts(unit)
+        review = self.review(unit["revision"], unit["impact_basis"])
+        review["findings"] = ["空文字の扱いを明記する。"]
+        self.append(review)
+        (self.specs / ".tora/revisions" / f"{revision}.json").unlink()
+        self.write(self.req, {**self.read(self.req), "title": "文字数の再々確認"})
+        unit = self.run_cli("status")["changes"][0]
+        self.assertEqual(unit["review_prep"]["mode"], "full")
+        self.assertEqual(unit["review_prep"]["previous_findings"],
+                         ["空文字の扱いを明記する。"])
+        self.defer_impacts(unit)
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        unit = self.run_cli("status")["changes"][0]
+        self.assertEqual(unit["review_prep"]["mode"], "current")
+        self.assertTrue(unit["can_request"])
+
+    def test_missing_completed_snapshot_does_not_show_approved(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        (self.specs / ".tora/revisions" / f"{revision}.json").unlink()
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "title": "未承認の編集"})
+        self.run_cli("build")
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        self.assertIn(TEST, digest)
+        self.assertIn("承認後の再確認項目", digest)
+        self.assertIn("比較不能", digest)
+        self.assertNotIn("承認後の再確認項目（0件）", digest)
+        html = (self.specs / "spec.html").read_text()
+        self.assertIn("承認後再確認", html)
+        self.assertIn("changedBreakdown", html)
+        self.assertNotIn("承認後に変わった項目", html)
+        matrix = (self.specs / "markdown/_project/matrix.md").read_text()
+        self.assertNotIn("| 承認済みあり |", matrix)
+        item = (self.specs / f"markdown/items/{TEST}.md").read_text()
+        self.assertIn("承認履歴と比較不能", item)
+        self.assertNotIn("承認後に変更", item)
+        self.assertNotIn("承認時の内容から変わったため", item)
+
+    def test_adding_delete_target_after_presentation_keeps_diff_review(self):
+        self.sample()
+        base = self.run_cli("build")["project_revision"]
+        change = self.read(self.change)
+        change.update(base_revision=base,
+                      targets={"add": [], "update": [SPEC], "delete": []})
+        self.write(self.change, change)
+        revision = self.run_cli("status")["revision"]
+        shown, _ = self.approval(revision)
+        self.append(self.review(revision), shown)
+        change = self.read(self.change)
+        change["targets"]["delete"].append(TEST)
+        self.write(self.change, change)
+        (self.req.with_name(f"{TEST}.yaml")).unlink()
+        unit = self.run_cli("status")["changes"][0]
+        prep = unit["review_prep"]
+        self.assertEqual(prep["mode"], "diff")
+        self.assertEqual(prep["targets_added"], [TEST])
+        self.assertIn(TEST, prep["changed_items"])
+        self.assertEqual(prep["deleted_items"], [TEST])
+        self.assertIn(SPEC, prep["affected_items"])
+        self.assertEqual(prep["deleted_evidence"], {TEST: base})
+        self.assertEqual(prep["evidence_sources"], {TEST: base})
+        self.assertTrue(any(base in action and "削除前の内容" in action
+                            for action in unit["next_actions"]))
+
+    def test_new_decision_superseding_existing_rechecks_old_decision(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        dec = self.req.with_name("DEC-COUNT-001.yaml")
+        self.write(dec.with_name("DEC-COUNT-002.yaml"),
+                   {**self.read(dec), "id": "DEC-COUNT-002",
+                    "upstream": [{"relation": "supersedes", "id": "DEC-COUNT-001"}]})
+        req = self.read(self.req)
+        req["upstream"].append({"relation": "based_on", "id": "DEC-COUNT-002"})
+        self.write(self.req, req)
+        self.write(self.req.with_name("REQ-COUNT-002.yaml"),
+                   {**req, "id": "REQ-COUNT-002",
+                    "upstream": [{"relation": "based_on", "id": "DEC-COUNT-001"}]})
+        unit = self.run_cli("status")["changes"][0]
+        expiry = unit["approval_expiry"]
+        self.assertEqual(expiry["scope"], "limited")
+        self.assertIn("DEC-COUNT-001", expiry["affected_items"])
+        self.assertIn("DEC-COUNT-001", expiry["recheck_items"])
+        self.assertIn("REQ-COUNT-002", expiry["affected_items"])
+        self.assertNotIn("DEC-COUNT-001", expiry["unchanged_items"])
+        self.assertTrue(any(row["relation"] == "supersedes"
+                            and row["source"] == "DEC-COUNT-002"
+                            and row["target"] == "DEC-COUNT-001"
+                            for row in expiry["relation_changes"]))
+        self.assertTrue(set(expiry["recheck_items"]).isdisjoint(expiry["outside_items"]))
+        self.assertEqual(unit["review_prep"]["changed_items"], expiry["changed_items"])
+        self.assertEqual(unit["review_prep"]["affected_items"], expiry["affected_items"])
+
+    def test_representation_uses_same_impact_candidates_as_status(self):
+        self.sample()
+        change = self.read(self.change)
+        change["targets"] = {"add": [REQ, "DEC-COUNT-001"], "update": [], "delete": []}
+        self.write(self.change, change)
+        revision = self.run_cli("status")["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        req = self.read(self.req)
+        self.write(self.req.with_name("REQ-COUNT-002.yaml"),
+                   {**req, "id": "REQ-COUNT-002",
+                    "upstream": [{"relation": "based_on", "id": "DEC-COUNT-001"}]})
+        self.write(self.req, {**req, "title": "文字数の再確認"})
+        unit = self.run_cli("status")["changes"][0]
+        self.assertIn("REQ-COUNT-002", unit["approval_expiry"]["recheck_items"])
+        self.defer_impacts(unit)
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        delta = self.run_cli("request", "count")["delta"]
+        expiry = delta["since_approval"]["expiry"]
+        self.assertEqual(expiry["recheck_items"], unit["approval_expiry"]["recheck_items"])
+        self.assertEqual(expiry["affected_items"], unit["approval_expiry"]["affected_items"])
+
+    def test_scope_exit_does_not_report_existing_relations_as_removed(self):
+        self.sample()
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        self.write(spec.with_name("SPEC-COUNT-002.yaml"),
+                   {**self.read(spec), "id": "SPEC-COUNT-002"})
+        change = self.read(self.change)
+        change["targets"] = {"add": [SPEC], "update": [], "delete": []}
+        self.write(self.change, change)
+        data = self.read(spec)
+        data["upstream"].append({"relation": "based_on", "id": "DEC-COUNT-001"})
+        self.write(spec, data)
+        revision = self.run_cli("status")["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        data = self.read(spec)
+        data["upstream"] = [link for link in data["upstream"] if link["id"] != REQ]
+        self.write(spec, data)
+        expiry = self.run_cli("status")["changes"][0]["approval_expiry"]
+        removed = [(row["source"], row["relation"], row["target"])
+                   for row in expiry["relation_changes"] if row["change"] == "removed"]
+        self.assertEqual(removed, [(SPEC, "satisfies", REQ)])
+        self.assertIn(REQ, expiry["scope_exit_items"])
+        self.assertNotIn("SPEC-COUNT-002", expiry["recheck_items"])
+
+    def test_delete_target_without_evidence_forces_full_review(self):
+        self.sample()
+        base = self.run_cli("build")["project_revision"]
+        change = self.read(self.change)
+        change.update(base_revision=base,
+                      targets={"add": [], "update": [SPEC], "delete": []})
+        self.write(self.change, change)
+        revision = self.run_cli("status")["revision"]
+        shown, _ = self.approval(revision)
+        self.append(self.review(revision), shown)
+        (self.specs / ".tora/revisions" / f"{base}.json").unlink()
+        change = self.read(self.change)
+        change["targets"]["delete"].append(TEST)
+        self.write(self.change, change)
+        (self.req.with_name(f"{TEST}.yaml")).unlink()
+        prep = self.run_cli("status")["changes"][0]["review_prep"]
+        self.assertEqual(prep["mode"], "full")
+        self.assertEqual(prep["unknown_items"], [TEST])
+        self.assertEqual(prep["deleted_items"], [TEST])
+        self.assertEqual(prep["deleted_evidence"], {TEST: None})
+        self.assertIn("削除前の内容を確認できる保存済み正本がない", prep["reason"])
+
+    def test_missing_old_snapshot_does_not_cancel_successor_approval(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2})
+        self.complete()
+        base = self.run_cli("build")["project_revision"]
+        (self.specs / ".tora/revisions" / f"{revision}.json").unlink()
+        change = self.read(self.change)
+        self.change = self.change.with_name("update.yaml")
+        self.write(self.change, {**change, "id": "update", "kind": "change",
+                                 "base_revision": base,
+                                 "targets": {"add": [], "update": [TEST], "delete": []},
+                                 "records": change["records"][:1]})
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "title": "後続で承認するテスト"})
+        unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == "update")
+        self.start_verification(unit["revision"], at="2026-01-02T00:00:00Z")
+        self.run_cli("build")
+        digest = (self.specs / "markdown/_project/digest.md").read_text()
+        self.assertIn("承認後の再確認項目（0件）", digest)
+        self.assertIn("比較不能", digest)
+        matrix = (self.specs / "markdown/_project/matrix.md").read_text()
+        self.assertIn("| 承認済みあり |", matrix)
+        item = (self.specs / f"markdown/items/{TEST}.md").read_text()
+        self.assertNotIn("承認後に変更", item)
 
     def test_predecessor_guidance_respects_confirmation_and_review_limit(self):
         revision = self.sample()["revision"]
@@ -6037,12 +6402,13 @@ class WorkflowTest(ProjectTest):
             result = self.run_cli("validate", expected=1)
             self.assertIn("外す、区分を変える、差し替えることはできません", result["errors"][0]["message"])
         self.write(self.change, original)
-        # 承認前は対象の追加だけができる。旧提示では承認できず、全体の再レビューになる。
+        # 承認前は対象の追加だけができる。旧提示では承認できず、追加分と影響先の再レビューになる。
         grown = {**original, "targets": {"add": [], "update": [SPEC, TEST], "delete": []}}
         self.write(self.change, grown)
         unit = self.run_cli("status")["changes"][0]
         self.assertEqual(unit["phase"], "作成")
-        self.assertEqual(unit["review_prep"]["mode"], "full")
+        self.assertEqual(unit["review_prep"]["mode"], "diff")
+        self.assertEqual(unit["review_prep"]["targets_added"], [TEST])
         self.approve(shown, expected=1)
         shown2 = self.request()["record"]
         self.assertNotEqual(shown2["request_id"], shown["request_id"])
@@ -7426,6 +7792,7 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(prep["previous_findings"], ["空文字の扱いを明記する。"])
         guidance = next(action for action in unit["next_actions"] if "status の review_prep" in action)
         self.assertIn("差分レビュー", guidance)
+        self.assertIn("個人情報・認証情報・金銭・法規制に触れる項目は、差分範囲外でも確認範囲を狭めず確認する", guidance)
         self.assertNotIn(REQ, guidance)
         self.assertIn("前回指摘（必須指摘1件、推奨は含まない）の解消確認も行う", guidance)
         self.assertIn("文脈項目（上流・兄弟経路）4件", guidance)

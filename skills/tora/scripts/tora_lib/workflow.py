@@ -7,14 +7,15 @@ from typing import NamedTuple
 from jsonschema import Draft202012Validator
 import yaml
 
-from .approval import differences, load_snapshot, setting_changes
+from .approval import (comparison_plan, differences, full_expiry_plan, load_snapshot,
+                       public_plan, setting_changes)
 from .bindings import binding_changes, binding_problems
 from .generate import supplemental_guides
 from .intake import load_maps, question_topics, summarize
 from .project import CHANGES, read_yaml
 from .testing import latest_test_results, plan_problem, test_requirements
 from .records import CHANGE, PHASES, recorded_at, validate_change, validate_record
-from .revision import (APPROVED_OVERVIEW, digest, generated_state, implementation_files, implementation_version,
+from .revision import (digest, generated_state, implementation_files, implementation_version,
                        snapshot, specification)
 
 
@@ -189,11 +190,6 @@ REVIEW_VIEWPOINTS = [
     "初見で何をすべきか分かるか",
 ]
 MECHANICAL_CHECKS = ["構造と必須欄", "参照とリンク", "未決事項と確認待ち", "記録の形式", "受入条件の有無"]
-SETTING_LABELS = {**APPROVED_OVERVIEW, "title": "題名", "domains": "ドメイン名", "proposal": "提案",
-                  "kind": "変更の種類", "symptom": "症状", "reproduction": "再現",
-                  "preserved_behaviors": "変えない振る舞い", "review_policy": "レビュー方針", "route": "工程の重さ",
-                  "definitions": "項目定義", "references": "参照資料", "source_maps": "原典対応表",
-                  "targets": "変更対象", "base_revision": "基準版", "format": "形式の版", "id": "ID規則"}
 
 
 class PendingSource(NamedTuple):
@@ -329,7 +325,7 @@ def confirmation_rows(sources_by_unit):
     return rows, approval
 
 
-def review_prep(project, change, records, unit, on_date):
+def review_prep(project, change, records, unit, on_date, expiry=None):
     """レビュー依頼の下ごしらえ。機械チェックの結果と、読む範囲を機械で出す。"""
     scope = project.scope(change)
     prep = {
@@ -338,6 +334,9 @@ def review_prep(project, change, records, unit, on_date):
         "mode": "full", "reason": "前回のレビューがないため、対象範囲全体をレビューします。",
         "previous_revision": None, "scope_items": sorted(scope),
         "changed_items": [], "affected_items": [], "context_items": [], "deleted_items": [],
+        "added_items": [], "modified_items": [], "relation_only_items": [], "scope_exit_items": [],
+        "targets_added": [], "target_changes": [], "relation_changes": [], "item_changes": [],
+        "reasons": {}, "evidence_sources": {}, "deleted_evidence": {}, "unknown_items": [],
         "settings_changed": [], "previous_findings": [],
         "previous_findings_scope": "previous_findings は前回レビューの必須指摘だけです。推奨指摘は含みません。",
         "viewpoints": list(REVIEW_VIEWPOINTS),
@@ -349,12 +348,15 @@ def review_prep(project, change, records, unit, on_date):
         # レビューで読む項目（対象範囲・影響候補・変更項目・影響項目）の
         # エラー・未決を機械チェックに数える。
         # 差分レビューでは対象範囲内の上流も文脈に含める。
-        context = {row["id"] for key in (set(prep["changed_items"]) | set(prep["affected_items"])
-                                         | set(unit.get("impact_candidates", [])))
-                   for row in project.paths(key, "upstream")}
-        context -= set(prep["changed_items"]) | set(prep["affected_items"])
-        if prep["mode"] != "diff":
-            context -= scope
+        if prep.get("_plan_context") is not None:
+            context = set(prep.pop("_plan_context"))
+        else:
+            context = {row["id"] for key in (set(prep["changed_items"]) | set(prep["affected_items"])
+                                             | set(unit.get("impact_candidates", [])))
+                       for row in project.paths(key, "upstream")}
+            context -= set(prep["changed_items"]) | set(prep["affected_items"])
+            if prep["mode"] != "diff":
+                context -= scope
         prep["context_items"] = sorted(context)
         checked = (scope | set(unit.get("impact_candidates", []))
                    | set(prep["changed_items"]) | set(prep["affected_items"]))
@@ -393,12 +395,18 @@ def review_prep(project, change, records, unit, on_date):
         return prep, sources
 
     review = latest(records, "review")
-    if not review:
+    if review:
+        prep["previous_revision"] = review["revision"]
+        prep["previous_findings"] = required_findings(review, project.config["review_policy"])
+        if review["revision"] == unit.get("revision"):
+            prep.update(mode="current", reason="現在の版はレビュー済みです。")
+            return finish()
+    if expiry and "承認時の保存済み正本を読めない" in (expiry.get("reason") or ""):
+        # 承認時の正本を読めない場合は、差分ではなく全体を再確認する。
+        # 直近の必須指摘は解消確認のため保持する。
+        prep["reason"] = expiry["reason"] + "対象範囲全体をレビューします。"
         return finish()
-    prep["previous_revision"] = review["revision"]
-    prep["previous_findings"] = required_findings(review, project.config["review_policy"])
-    if review["revision"] == unit.get("revision"):
-        prep.update(mode="current", reason="現在の版はレビュー済みです。")
+    if not review:
         return finish()
     try:
         before = load_snapshot(project, review["revision"])
@@ -406,28 +414,17 @@ def review_prep(project, change, records, unit, on_date):
         prep["reason"] = "前回レビューした版の保存済み正本がないため、対象範囲全体をレビューします。"
         return finish()
     current = snapshot(project, change)
-    before_content, current_content = before.get("content", {}), current.get("content", {})
-    changed = {key for key in set(before_content) | set(current_content)
-               if digest(before_content.get(key)) != digest(current_content.get(key))
-               or before.get("image_hashes", {}).get(key) != current.get("image_hashes", {}).get(key)}
-    prep["changed_items"] = sorted(changed)
-    prep["deleted_items"] = sorted(key for key in changed
-                                   if before_content.get(key) is not None
-                                   and current_content.get(key) is None)
-    targets = {key for ids in change["targets"].values() for key in ids}
-    # 変更項目に依存する下流項目は、対象でなくても影響項目に入れる。
-    # 複数経路の中間項目や、非対象の上流項目を変更した場合のその他の下流も含む。
-    dependent = {row["id"] for key in changed for row in project.paths(key, "downstream")}
-    for key in targets | set(unit.get("impact_candidates", [])):
-        for row in project.paths(key, "upstream"):
-            if row["id"] in changed:
-                dependent.update(row["path"])
-    prep["affected_items"] = sorted((dependent | set(unit.get("impact_candidates", []))) - changed)
-    prep["settings_changed"] = [label for key, label in SETTING_LABELS.items()
-                                if before.get(key) != current.get(key)]
-    if prep["settings_changed"]:
-        prep["reason"] = ("設定や提案が変わったため、対象範囲全体をレビューします（"
-                          + "、".join(prep["settings_changed"]) + "）。")
+    plan = public_plan(comparison_plan(
+        project, change, "review", review["revision"], before, current,
+        unit.get("impact_candidates", [])))
+    for key in ("changed_items", "affected_items", "deleted_items", "added_items",
+                "modified_items", "relation_only_items", "scope_exit_items", "targets_added",
+                "target_changes", "relation_changes", "item_changes", "reasons",
+                "evidence_sources", "deleted_evidence", "unknown_items", "settings_changed"):
+        prep[key] = plan[key]
+    prep["_plan_context"] = plan["context_items"]
+    if plan["scope"] == "full":
+        prep["reason"] = (plan["reason"] or "設定や提案が変わったため。") + "対象範囲全体をレビューします。"
         return finish()
     prep.update(mode="diff",
                 reason="前回レビューからの差分と影響を受ける項目、前回指摘の解消確認だけをレビューします。")
@@ -456,12 +453,22 @@ def review_prep_guidance(prep):
                     "解消確認も行う。")
     deleted = ""
     if prep["deleted_items"]:
-        deleted = (f"削除項目{len(prep['deleted_items'])}件の削除前の内容は、保存済み正本 "
-                   f"specs/.tora/revisions/{prep['previous_revision']}.json の content で確認する。")
+        sources = prep.get("deleted_evidence") or {}
+        known = sorted({revision for revision in sources.values() if revision})
+        unknown = [key for key, revision in sources.items() if not revision]
+        parts = []
+        if known:
+            locations = "、".join(f"specs/.tora/revisions/{revision}.json" for revision in known)
+            parts.append(f"削除項目{len(prep['deleted_items'])}件の削除前の内容は、保存済み正本 "
+                         f"{locations} の content で確認する。")
+        if unknown:
+            parts.append(f"削除項目{'、'.join(unknown)}の削除前の内容は確認できないため、全体を確認する。")
+        deleted = "".join(parts)
     if prep["mode"] == "diff":
         return (head + f"差分レビューとし、status の review_prep にある変更項目{len(prep['changed_items'])}件と"
                 f"影響項目{len(prep['affected_items'])}件と文脈項目（上流・兄弟経路）{len(prep['context_items'])}件だけを読む。"
                 f"{previous}{deleted}{viewpoints}で判断し、全体を読み直さない。"
+                "ただし個人情報・認証情報・金銭・法規制に触れる項目は、差分範囲外でも確認範囲を狭めず確認する。"
                 "対象範囲が大きく変わったと判断したら全体レビューに戻す（機械では判定しない）")
     return (head + f"全体レビューとし、status の review_prep にある対象範囲{len(prep['scope_items'])}件と"
             f"文脈項目{len(prep['context_items'])}件を読む。{previous}{deleted}{viewpoints}だけを渡し、"
@@ -1267,6 +1274,41 @@ def pending_additions(project):
     return grouped
 
 
+def approval_expiry(project, change, records, unit):
+    """承認後に版が変わった場合に、直近承認との比較計画を返す。"""
+    approval = latest(records, "approval")
+    if not approval or not unit.get("revision") or approval["revision"] == unit["revision"]:
+        return None
+    try:
+        before = load_snapshot(project, approval["revision"])
+    except (OSError, ValueError, KeyError, TypeError):
+        result = full_expiry_plan(
+            project, change, approval["revision"],
+            "承認時の保存済み正本を読めないため全体を再確認します。")
+        result["approved_revision"] = approval["revision"]
+        return result
+    result = public_plan(comparison_plan(
+        project, change, "approval", approval["revision"], before,
+        snapshot(project, change), unit.get("impact_candidates", [])))
+    result["approved_revision"] = approval["revision"]
+    return result
+
+
+def expiry_guidance(expiry):
+    if expiry["scope"] == "full":
+        reason = expiry.get("reason") or (
+            "設定や提案など判断の前提が変わったため（"
+            + "、".join(expiry["settings_changed"]) + "）")
+        if expiry.get("reason"):
+            return f"承認失効の再確認は、{reason}対象範囲全体を行います。"
+        return f"承認失効の再確認は、{reason}、対象範囲全体を行います。"
+    recheck = "、".join(expiry["recheck_items"]) or "なし"
+    return (f"承認失効の再確認は、追加・変更・関係だけの変更・削除と影響先の"
+            f"{len(expiry['recheck_items'])}件（{recheck}）に限ります。"
+            f"内容が変わっていない{len(expiry['unchanged_items'])}件は再確認の対象にしません。"
+            "ただし個人情報・認証情報・金銭・法規制に触れる項目は、範囲を狭めず確認します。")
+
+
 def select_guidance(unit, records, config, errors, additions):
     """工程、確認事項、レビュー準備、検証結果がそろった後に行動を決める。"""
     plan = unit["guidance"]
@@ -1327,6 +1369,8 @@ def select_guidance(unit, records, config, errors, additions):
             prep["reason"] = "レビューの範囲は進行条件を満たした後に確認します。"
     if review and "references/review.md" not in unit["references"]:
         unit["references"].append("references/review.md")
+    if unit.get("approval_expiry") and plan["kind"] in ("rereview", "presentation", "approval"):
+        actions.append(expiry_guidance(unit["approval_expiry"]))
     if not errors and shown:
         unit["can_withdraw"] = True
         withdrawal = (f"{WITHDRAWAL_GUIDANCE} tora withdraw {unit['id']} --request-id {shown['request_id']} "
@@ -1360,8 +1404,11 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
     for unit in units:
         if unit["phase"] not in ("完了", "取り下げ"):
             ident = unit["id"]
+            expiry = approval_expiry(project, project.changes[ident], records[ident], unit)
+            if expiry:
+                unit["approval_expiry"] = expiry
             unit["review_prep"], sources_by_unit[ident] = review_prep(
-                project, project.changes[ident], records[ident], unit, now.date())
+                project, project.changes[ident], records[ident], unit, now.date(), expiry)
     project.confirmation_rows, project.approval_confirmations = confirmation_rows(sources_by_unit)
     additions = pending_additions(project) if project.errors else {}
     for unit in units:
@@ -1700,6 +1747,8 @@ def predecessor_guidance(origin, successor, records, successor_records, own, suc
         order.insert(0, "循環する引き継ぎ判断の見直し")
         names = "と".join(f"（{'、'.join(cycle['changes'])}）" for cycle in involved)
         message += f"ただし引き継ぎの循環{names}の解消も必要です。"
+    if approval == "expired" and origin.get("approval_expiry"):
+        message += expiry_guidance(origin["approval_expiry"])
     message += f"順序は「{' → '.join(order)}」です。"
     return {"change": ident, "phase": own["phase"], "approval": approval,
             "completion": "missing", "order": order, "message": message}

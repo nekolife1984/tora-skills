@@ -374,7 +374,7 @@ const TYPE_ORDER = Object.keys(TYPE_LABEL);
 const FIELD_LABEL = {
 id:"ID",type:"型",title:"タイトル",domain:"ドメイン",component:"構成要素",status:"状態",
 version:"版",owner:"担当",created:"作成日",updated:"更新日",
-tags:"タグ",phase:"工程",states:"状態",change_units:"変更単位",changed_after_approval:"承認後に変更",basis:"決定の区分",delegation:"委任された範囲",uses_terms:"用語",uses_design:"デザイントークン",uses_calendars:"カレンダー",modules:"モジュール",relationships:"関係",final_states:"終了状態",artifact:"成果物",environment:"環境",cardinality:"多重度",key:"キー",nullable:"NULL可",destination:"遷移先",packs:"有効な機能パック",requirements:"要件",description:"概要",rationale:"理由",source:"発生源",priority:"優先度",
+tags:"タグ",phase:"工程",states:"状態",change_units:"変更単位",changed_after_approval:"承認後の確認",basis:"決定の区分",delegation:"委任された範囲",uses_terms:"用語",uses_design:"デザイントークン",uses_calendars:"カレンダー",modules:"モジュール",relationships:"関係",final_states:"終了状態",artifact:"成果物",environment:"環境",cardinality:"多重度",key:"キー",nullable:"NULL可",destination:"遷移先",packs:"有効な機能パック",requirements:"要件",description:"概要",rationale:"理由",source:"発生源",priority:"優先度",
 category:"分類",verification_method:"確認方法",verification_note:"確認の補足",tech_stack:"技術スタック",design_rules:"デザインの決まり",screen_rules:"画面の決まり",display:"表示",appearance:"見た目",scope:"適用範囲",policy:"方針の本文",reference:"参照先",
 directories:"フォルダ構成",layers:"層構成",classes:"クラス構成",responsibility:"責務",depends_on:"依存先",args:"引数",
 returns:"戻り値",constraints:"制約",acceptance:"受け入れ条件",acceptance_refs:"受け入れ条件の参照先",actors:"関係者",preconditions:"前提条件",
@@ -561,7 +561,7 @@ const itemName = (item, id = item?.id) => {
 };
 const itemLink = item => `<a href="#${esc(item.id)}">${esc(itemName(item))}</a>`;
 const statusClass = s => ["承認済み","完了"].includes(s) ? "approved"
-  : ["承認待ち","提示待ち","提示中","承認後に変更","未決事項あり"].includes(s) ? "draft"
+  : ["承認待ち","提示待ち","提示中","承認後に変更","承認履歴と比較不能","未決事項あり"].includes(s) ? "draft"
   : ["取り下げ","取り下げた変更の対象"].includes(s) ? "deprecated" : "";
 
 function icon(path, size = 16) {
@@ -572,7 +572,7 @@ function stateBadge(state) {
   const kind = statusClass(state);
   const path = kind === "approved" ? "M4 12l5 5L20 6"
     : kind === "deprecated" ? "M6 6l12 12M18 6L6 18"
-    : state === "承認後に変更" || state === "未決事項あり" ? "M12 3L2 21h20zM12 9v5M12 17v.1"
+    : state === "承認後に変更" || state === "承認履歴と比較不能" || state === "未決事項あり" ? "M12 3L2 21h20zM12 9v5M12 17v.1"
     : kind === "draft" ? "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2"
     : "M3 12h18";
   return `<span class="badge ${kind}">${icon(path)}${esc(state)}</span>`;
@@ -2218,6 +2218,15 @@ function digestData() {
   };
 }
 
+function changedBreakdown(changed) {
+  const unknown = changed.filter(row => row.state === "比較不能").length;
+  const confirmed = changed.length - unknown;
+  const parts = [];
+  if (confirmed) parts.push(`変更を確認${confirmed}件`);
+  if (unknown) parts.push(`比較不能${unknown}件`);
+  return parts.join("・");
+}
+
 function projectHits(pat) {
   if (!pat) return "";
   const project = DATA.project.project || {};
@@ -2249,7 +2258,7 @@ function commonMenu(q, pat) {
     `<a href="#_digest" data-id="_digest">確認ダイジェスト（` +
     (DATA.digest.delta ? "" : `承認待ちの変更${d.waiting.length}件・`) + `決まっていないこと${d.questions.length}件` +
     (d.confirmations.length ? `・確認待ちの論点${d.confirmations.length}件（レビュー以前）` : "") +
-    (d.changed.length ? `・承認後変更${d.changed.length}` : "") + "）</a>" +
+    (d.changed.length ? `・承認後再確認${d.changed.length}件（${changedBreakdown(d.changed)}）` : "") + "）</a>" +
     (changes.length
       ? `<a href="#_changes" data-id="_changes">変更提案（${changes.length}件）</a>` : "") +
     `<a href="#_matrix" data-id="_matrix">トレーサビリティ対応表</a>` +
@@ -2403,7 +2412,7 @@ function digestPage() {
   const d = DATA.digest || {};
   const {waiting, questions, confirmations, changed} = digestData();
   const summary = `承認待ちの変更 ${waiting.length}件　決まっていないこと ${questions.length}件　`
-    + `承認後に変わった項目 ${changed.length}件`;
+    + `承認後の再確認項目 ${changed.length}件${changed.length ? `（${changedBreakdown(changed)}）` : ""}`;
   let h = `<div class="card"><span class="badge">プロジェクト共通</span>`
     + `<h2 class="title">確認ダイジェスト</h2><section><h3>確認の要点</h3>`;
   if (!d.delta) {
@@ -2413,7 +2422,7 @@ function digestPage() {
       + stat("承認待ちの変更", waiting.length, "承認の判断が必要なもの", waiting.length > 0)
       + stat("決まっていないこと", questions.length, "回答・判断が必要なもの")
       + (confirmations.length ? stat("確認待ちの論点", confirmations.length, "レビュー以前に確認・回答が必要なもの") : "")
-      + stat("承認後に変わった項目", changed.length, "再確認が必要なもの")
+      + stat("承認後の再確認項目", changed.length, changedBreakdown(changed) || "再確認が必要なもの")
       + `</div><p class="summary-lead">${summary}${confirmationLead}</p>`;
   }
   const actions = [];
@@ -2437,7 +2446,7 @@ function digestPage() {
       actions.push(`${label}は、${targets.join("、")}の「確認待ち」欄で確認してください。`);
     }
     if (changed.length)
-      actions.push("承認後に変わった項目の現在の状態を再確認してください。");
+      actions.push(`承認後の再確認項目${changed.length}件（${changedBreakdown(changed)}）の現在の状態を再確認してください。`);
   }
   h += nextAction(actions.join("") || '現在、確認や回答が必要な事項はありません。<a href="#">項目一覧</a>から仕様を確認してください。') + "</section>";
   const questionTitle = `決まっていないこと（${questions.length}件）`;
@@ -2512,7 +2521,7 @@ function digestPage() {
                   routeRows.join("")) + `</section>`;
   h += topicSection(questionTitle, questions);
   if (confirmations.length) h += topicSection(confirmationTitle, confirmations);
-  h += `<section><h3>承認後に変わった項目</h3>` + tableHtml("table-compare",
+  h += `<section><h3>承認後の再確認項目（${changed.length}件${changed.length ? `：${changedBreakdown(changed)}` : ""}）</h3>` + tableHtml("table-compare",
     "<th>対象</th><th>承認時の変更ID</th><th>現在の状態</th>",
     changed.map(c => `<tr><td data-label="対象">${nodeCell(c.key, c.label)}</td>`
       + `<td data-label="承認時の変更ID">${c.changes.map(x =>
@@ -3156,7 +3165,7 @@ function route() {
 }
 
 document.getElementById("subtitle").textContent = `${items.length}項目`;
-const STATE_ORDER = ["承認待ち","提示待ち","提示中","承認前","承認済み","完了","取り下げた変更の対象","変更対象外","承認後に変更","未決事項あり"];
+const STATE_ORDER = ["承認待ち","提示待ち","提示中","承認前","承認済み","完了","取り下げた変更の対象","変更対象外","承認後に変更","承認履歴と比較不能","未決事項あり"];
 const statuses = STATE_ORDER.filter(s => items.some(i =>
   (i.state_labels || [i.status]).includes(s)));
 document.getElementById("status").innerHTML += statuses.map(s => `<option value="${esc(s)}">${esc(statusJa(s))}</option>`).join("");

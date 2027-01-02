@@ -197,7 +197,7 @@ FIELD_LABELS = {
     "id": "ID", "type": "種類", "title": "タイトル", "domain": "ドメイン",
     "component": "構成要素", "status": "状態", "phase": "工程", "version": "版", "owner": "担当",
     "created": "作成日", "updated": "更新日", "tags": "タグ", "description": "概要",
-    "change_units": "変更単位", "changed_after_approval": "承認後に変更", "basis": "決定の区分", "delegation": "委任された範囲",
+    "change_units": "変更単位", "changed_after_approval": "承認後の確認", "basis": "決定の区分", "delegation": "委任された範囲",
     "elements": "画面要素", "modules": "モジュール", "processing": "処理の詳細", "relationships": "関係", "final_states": "終了状態",
     "uses_terms": "用語", "uses_design": "デザイントークン", "uses_calendars": "カレンダー", "artifact": "成果物",
     "environment": "環境", "cardinality": "多重度", "key": "キー", "nullable": "NULL可", "destination": "遷移先", "confirm": "確認すること",
@@ -1209,6 +1209,7 @@ _STATE_GUIDES = {
     "完了": "変更の実装と確認が完了した項目",
     "取り下げた変更の対象": "対象の変更提案が取り下げられた項目",
     "承認後に変更": "承認時の内容から変わったため、再確認が必要です。",
+    "承認履歴と比較不能": "承認時の保存済み正本を読めないため、承認時の内容と比較できません。",
     "未決事項あり": "回答や判断が必要な事項があります。",
 }
 
@@ -2324,6 +2325,17 @@ _COVERAGE_LABELS = {
 }
 
 
+def _changed_breakdown(changed):
+    unknown = sum(row.get("state") == "比較不能" for row in changed)
+    confirmed = len(changed) - unknown
+    parts = []
+    if confirmed:
+        parts.append(f"変更を確認{confirmed}件")
+    if unknown:
+        parts.append(f"比較不能{unknown}件")
+    return "・".join(parts)
+
+
 def _project_actions(digest, items_dir, proj_dir, digest_link=""):
     """目次からは確認ダイジェストへ、ダイジェストからは変更の詳細へ案内する。"""
     actions = []
@@ -2350,7 +2362,7 @@ def _project_actions(digest, items_dir, proj_dir, digest_link=""):
     if pending:
         actions.append(prefix + "と".join(pending) + "に回答してください。")
     if changed := digest.get("changed"):
-        actions.append(f"{prefix}承認後に変わった項目{len(changed)}件を再確認してください。")
+        actions.append(f"{prefix}承認後の再確認項目{len(changed)}件（{_changed_breakdown(changed)}）を再確認してください。")
     return actions
 
 
@@ -2408,7 +2420,7 @@ def _digest_sections(items_dir, proj_dir):
         ["承認待ちの変更（承認の判断が必要なもの）", f"{len(waiting)}件"],
         ["決まっていないこと（回答・判断が必要なもの）", f"{len(questions)}件"],
         ["確認待ちの論点（レビュー以前のもの）", f"{len(confirmations)}件"],
-        ["承認後に変わった項目（再確認が必要なもの）", f"{len(changed)}件"],
+        ["承認後の再確認項目（変更を確認・比較不能）", f"{len(changed)}件" + (f"（{_changed_breakdown(changed)}）" if changed else "")],
     ])
     if registrations := _registration_summary(digest):
         summary += ["", f"項目の確認待ち　{registrations}"]
@@ -2441,7 +2453,7 @@ def _digest_sections(items_dir, proj_dir):
         sections.append(("工程の重さ", _md_table(
             ["変更ID", "ルート", "理由"], route_rows)))
     sections.extend(topics)
-    sections.append((f"承認後に変わった項目（{len(changed)}件）", _md_table(
+    sections.append((f"承認後の再確認項目（{len(changed)}件" + (f"：{_changed_breakdown(changed)}" if changed else "") + "）", _md_table(
         ["対象", "承認時の変更ID", "現在の状態"],
         [[_node_cell(c["key"], c["label"], items_dir, proj_dir),
           "、".join(_md_link(x["id"], _change_rel(x["stem"], items_dir, proj_dir))
@@ -2885,7 +2897,7 @@ def _write_generated_index(items_dir):
         ["変更のまとまり（承認・実装を進める単位）", f"{changes}件"],
     ]) + [""]
     digest_description = ("この変更の承認対象、影響範囲、差分、確認事項" if digest.get("delta")
-                          else "承認待ちの変更、決まっていないこと、承認後に変わった項目、決まったこと、テストのつながり")
+                          else "承認待ちの変更、決まっていないこと、承認後の再確認項目、決まったこと、テストのつながり")
     out += [
         "## まず読むページ", "",
         f"- {digest_link} — {digest_description}",

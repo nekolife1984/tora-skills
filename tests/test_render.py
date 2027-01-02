@@ -257,7 +257,7 @@ class RenderTest(ProjectTest):
             self.assertIn(f'<div class="stat-label">{label}</div><div class="stat-value">{count}'
                           f'<span class="stat-unit">件</span></div><div class="stat-desc">{description}', project)
         digest = pages["_digest"]["main"]
-        for label in ("承認待ちの変更", "決まっていないこと", "承認後に変わった項目"):
+        for label in ("承認待ちの変更", "決まっていないこと", "承認後の再確認項目"):
             self.assertIn(f'<div class="stat-label">{label}</div>', digest)
         self.assertNotIn('class="stat emphasis"', digest)
         self.assertIn('class="coverage-pills"', digest)
@@ -1170,7 +1170,7 @@ class RenderTest(ProjectTest):
                                 ["_digest", "_matrix", "_changes", "_open-questions"])
         self.assert_no_empty_tables(markdown, pages)
         digest = markdown["digest.md"]
-        for title in ("承認待ちの変更", "決まっていないこと", "承認後に変わった項目"):
+        for title in ("承認待ちの変更", "決まっていないこと", "承認後の再確認項目"):
             self.assertIn(f"## {title}（0件）\n\nありません。", digest)
         for title in ("決まったこと（0件）", "おまかせで決めたこと（0件）", "承認対象と影響範囲"):
             self.assertIn(f"<summary>{title}</summary>\n\nありません。\n\n</details>", digest)
@@ -1179,7 +1179,7 @@ class RenderTest(ProjectTest):
         for title in ("テストのつながり", "直接の参照"):
             self.assertIn(f"## {title}\n\nありません。", markdown["matrix.md"])
         for name, titles in (
-            ("digest", ("承認待ちの変更（0件）", "決まっていないこと（0件）", "承認後に変わった項目",
+            ("digest", ("承認待ちの変更（0件）", "決まっていないこと（0件）", "承認後の再確認項目（0件）",
                         "決まったこと", "おまかせで決めたこと", "承認対象と影響範囲")),
             ("matrix", ("テストのつながり", "直接の参照")),
         ):
@@ -1248,7 +1248,7 @@ class RenderTest(ProjectTest):
         html = render_html.render_html({"digest": digest})
         page = self.run_routes(html, ["_digest"])["_digest"]["main"]
         action = page.split("<strong>次にすること</strong>")[1].split("</aside>")[0]
-        for label in ("承認待ちの変更", "決まっていないこと", "確認待ちの論点", "承認後に変わった項目"):
+        for label in ("承認待ちの変更", "決まっていないこと", "確認待ちの論点", "承認後の再確認項目"):
             self.assertIn(label, action)
         self.assertNotIn("ありません", action)
 
