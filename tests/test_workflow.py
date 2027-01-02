@@ -3343,6 +3343,100 @@ class WorkflowTest(ProjectTest):
         with self.assertRaises(ValueError):
             validate_record({**base, "partial_reason": "unknown_reason"}, {})
 
+    def test_exception_candidates_listed_and_accepted_together(self):
+        self.sample()
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1, "result": "partial",
+                     "partial_reason": "evidence_gap", "evidence": "境界値が未確認"},
+                    {**semantic, "target": R2, "result": "unknown", "evidence": "実機で未確認"})
+        result = self.run_cli("status")
+        candidates = result["changes"][0]["exception_candidates"]
+        self.assertEqual(
+            [(c["target"], c["result"], c["partial_reason"], c["label"], c["evidence"],
+              c["impact"], c["expires_proposal"]) for c in candidates],
+            [(R1, "partial", "evidence_gap", "証拠不足", "境界値が未確認", "要記入", None),
+             (R2, "unknown", None, "不明", "実機で未確認", "要記入", "2099-01-01")])
+        self.assertIn("依頼者または承認者と決める", candidates[0]["expires_note"])
+        self.assertEqual(self.run_cli("next")["changes"][0]["exception_candidates"], candidates)
+        self.assertTrue(any("例外候補2件" in action and "受け入れを見送って修正・追加確認に戻す" in action
+                            and "判断がない間はexception記録を作らない" in action
+                            for action in result["next_actions"]))
+        self.assertTrue(all("handover_note" not in c for c in candidates))
+        human = self.run_cli("status", human=True)
+        self.assertIn(f"例外候補　{R1}　証拠不足　未確認内容 境界値が未確認　影響 要記入"
+                      "　期限の案 依頼者または承認者と決める", human)
+        self.assertIn(f"例外候補　{R2}　不明　未確認内容 実機で未確認　影響 要記入"
+                      "　期限の案 2099-01-01", human)
+        # 判断がない間は受け入れを捏造せず、記録を作らない。
+        self.assertFalse(any(r["type"] == "exception" for r in self.read(self.change)["records"]))
+        # まとめて受け入れる場合は、同じ受入者・理由・影響・期限で topic ごとに記録する。
+        shared = {"actor": "依頼者", "reason": "未確認範囲を受け入れる", "impact": "境界値と実機の未確認",
+                  "revision": revision, "implementation": semantic["implementation"],
+                  "expires": "2099-01-01"}
+        self.append({"type": "exception", "topic": R1, **shared},
+                    {"type": "exception", "topic": R2, **shared})
+        result = self.run_cli("status")
+        self.assertNotIn("exception_candidates", result["changes"][0])
+        completion = self.ready()
+        self.assertCountEqual([e["topic"] for e in completion["exceptions"]], [R1, R2])
+        recorded = [r for r in self.read(self.change)["records"] if r["type"] == "exception"]
+        self.assertTrue(all(r["actor"] == "依頼者" and r["reason"] == "未確認範囲を受け入れる"
+                            and r["impact"] == "境界値と実機の未確認"
+                            and r["expires"] == "2099-01-01" for r in recorded))
+        self.complete()
+
+    def test_exception_candidates_accepted_individually(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1, "result": "partial",
+                     "partial_reason": "evidence_gap", "evidence": "境界値が未確認"},
+                    {**semantic, "target": R2, "result": "fail", "evidence": "上限を拒否する"})
+        candidates = self.run_cli("status")["changes"][0]["exception_candidates"]
+        self.assertEqual([(c["target"], c["label"]) for c in candidates],
+                         [(R1, "証拠不足"), (R2, "未充足")])
+        # 個別に分ける場合は、topic ごとに理由・影響・期限を分けて記録する。
+        self.append({**self.exception(revision, R1), "implementation": semantic["implementation"],
+                     "reason": "証拠不足を受け入れる", "impact": "境界値の未確認", "expires": "2099-01-01"},
+                    {**self.exception(revision, R2), "implementation": semantic["implementation"],
+                     "reason": "未達を受け入れる", "impact": "上限の拒否", "expires": "2099-06-01"})
+        completion = self.ready()
+        self.assertCountEqual([e["topic"] for e in completion["exceptions"]], [R1, R2])
+        by_topic = {r["topic"]: r for r in self.read(self.change)["records"]
+                    if r["type"] == "exception"}
+        self.assertEqual(by_topic[R1]["impact"], "境界値の未確認")
+        self.assertEqual(by_topic[R2]["impact"], "上限の拒否")
+        self.assertEqual(by_topic[R1]["expires"], "2099-01-01")
+        self.assertEqual(by_topic[R2]["expires"], "2099-06-01")
+        self.complete()
+
+    def test_exception_candidate_handover_note_for_implementation_gap(self):
+        self.sample()
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1},
+                    {**semantic, "target": R2, "result": "partial",
+                     "partial_reason": "implementation_gap", "evidence": "上限を拒否する"})
+        result = self.run_cli("status")
+        candidates = result["changes"][0]["exception_candidates"]
+        self.assertEqual([c["target"] for c in candidates], [R2])
+        self.assertIn("実機確認待ちとして引き継げない", candidates[0]["handover_note"])
+        self.assertIn("期限の案をそのまま使って受け入れを記録しても完了できない",
+                      candidates[0]["handover_note"])
+        self.assertEqual(self.run_cli("next")["changes"][0]["exception_candidates"], candidates)
+        self.assertTrue(any("実機確認待ちとして引き継げない" in action
+                            and "受け入れを見送って" in action
+                            for action in result["next_actions"]))
+        human = self.run_cli("status", human=True)
+        self.assertIn("受け入れを見送って修正・追加確認に戻す選択肢もある", human)
+        self.assertIn("実機確認待ちとして引き継げない", human)
+
     def test_ready_with_stale_outputs_only_needs_completion_record(self):
         revision = self.sample()["revision"]
         self.run_cli("build")

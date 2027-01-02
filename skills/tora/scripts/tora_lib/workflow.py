@@ -530,6 +530,57 @@ def partial_summary(records, version, targets, waived, author, converged=False):
     return summary
 
 
+def exception_candidates(records, version, targets, waived, author, confirmations):
+    """例外受け入れの判断材料を、未充足の意味的チェックごとに一覧にする。
+
+    対象、結果、未確認内容（判定の証拠）、影響、期限の案を示す。
+    影響は機械が捏造せず要記入とし、期限の案は対応する確認待ちの due が
+    あればそれ、無ければ依頼者または承認者と決める旨を示す。
+    例外で受け入れ済みの対象、実行エラー、判定が無い対象は含めない。
+    判断がない間は exception 記録を作らない。記録は既存の exception のままで、
+    まとめて受け入れる場合は同じ受入者・理由・影響・期限で複数の topic を、
+    個別に分ける場合は topic ごとに分けて記録する。
+    受け入れを見送って修正・追加確認に戻す選択肢もある。
+    確認待ちの対象で条件を満たさないことが分かっている場合は、
+    実機確認待ちとして引き継げない旨を handover_note に示す。
+    """
+    current = [r for r in records if r.get("implementation") == version]
+    review = latest(current, "implementation_review")
+    semantic = {r["target"]: r for r in current if r["type"] == "semantic"}
+    dues = {item["target"]: item["due"] for item in confirmations
+            if item.get("target") and item.get("due")}
+    confirmation_targets = {item["target"] for item in confirmations if item.get("target")}
+    labels = {"fail": "未充足", "unknown": "不明"}
+    candidates = []
+    for key in targets:
+        record = semantic.get(key)
+        if not record or record["result"] not in ("partial", "fail", "unknown"):
+            continue
+        if record["actor"].strip() == author.strip() or (
+                review and record["actor"].strip() == review["author"].strip()):
+            continue
+        if (waived.get(key) or {}).get("implementation") == version:
+            continue
+        reason = record.get("partial_reason") if record["result"] == "partial" else None
+        label = PARTIAL_REASONS[reason][0] if record["result"] == "partial" else labels[record["result"]]
+        due = dues.get(key)
+        candidate = {
+            "target": key, "result": record["result"], "partial_reason": reason,
+            "label": label, "evidence": record["evidence"], "impact": "要記入",
+            "expires_proposal": due,
+            "expires_note": (f"対応する確認待ちの期限 {due} を案とする" if due else
+                             "期限は依頼者または承認者と決める"),
+        }
+        if key in confirmation_targets and known_unmet(record):
+            candidate["handover_note"] = (
+                "確認待ちの対象だが、条件を満たさないことが分かっているため、"
+                "実機確認待ちとして引き継げない。期限の案をそのまま使って"
+                "受け入れを記録しても完了できないため、修正して再判定するか、"
+                "確認待ちの扱いを見直す")
+        candidates.append(candidate)
+    return candidates
+
+
 def verification_problems(records, version, required, targets, waived, inputs, author, policy):
     current = [r for r in records if r.get("implementation") == version]
     reasons = []
@@ -1132,6 +1183,23 @@ def evaluate(project, change, records, deleted, at, active_changes):
                     counts = "、".join(f"{entry['label']}{entry['count']}件" for entry in summary)
                     state["next_actions"].append(
                         f"例外として残すpartial（{counts}）の影響と期限を確認してから完了記録を残す")
+            candidates = exception_candidates(
+                [r for r in records if r.get("revision") == result["revision"]],
+                result["implementation_version"], result["semantic_targets"], waived,
+                boundary["author"], confirmations)
+            if candidates:
+                state["exception_candidates"] = candidates
+                action = (
+                    f"例外候補{len(candidates)}件を一覧（exception_candidates）で示し、"
+                    "各候補を受け入れる（まとめて／個別に）か、受け入れを見送って"
+                    "修正・追加確認に戻すか、影響と期限を含めて"
+                    "依頼者または承認者に確認する。判断がない間はexception記録を作らない")
+                blocked = [c for c in candidates if c.get("handover_note")]
+                if blocked:
+                    action += (f"。うち{len(blocked)}件は確認待ちの対象だが、"
+                               "条件を満たさないことが分かっているため、"
+                               "実機確認待ちとして引き継げない（handover_note）")
+                state["next_actions"].append(action)
     return {**result, **state}
 
 
@@ -1751,7 +1819,8 @@ def apply_waits(unit, waits, *, append=False, cycles=None):
         unit["stop_reasons"].extend(reasons)
         unit["next_actions"].extend(actions)
         return
-    for key in ("can_request", "can_approve", "can_implement", "completion_template", "partial_summary"):
+    for key in ("can_request", "can_approve", "can_implement", "completion_template", "partial_summary",
+                      "exception_candidates"):
         unit.pop(key, None)
     decisions = []
     if unit["phase"] == "検証" and unit["human_decisions"]:

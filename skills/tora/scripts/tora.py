@@ -111,6 +111,7 @@ test_inputs は個別の TEST の入力版、semantic_targets は意味的チェ
 人向け表示は受入条件の件数を示し、検証工程で対象IDを表示します。全工程の一覧は --json で確認できます。
 intake は原典対応表ごとの配列です。取り込み以外では [] です。詳細は help import を参照してください。
 検証工程の変更単位には収束チェック converge が出ます。ready は機械判定できるズレが残っていないこと、blockers は残ったズレの停止理由、exceptions は ready のときに完了記録へ固定される例外の topic です。
+例外受け入れの候補がある検証工程の変更単位には exception_candidates が出ます。対象 target、結果 result、partial の理由の種類 partial_reason と表示名 label、未確認内容 evidence、影響 impact（要記入。機械は捏造しません）、期限の案 expires_proposal（対応する確認待ちの due があればその日、無ければ null）と期限の案内 expires_note を示します。確認待ちの対象で条件を満たさないことが分かっている候補には、実機確認待ちとして引き継げない旨を handover_note に示します。各候補を受け入れるか、受け入れを見送って修正・追加確認に戻すかを依頼者または承認者に確認し、判断がない間は exception 記録を作りません。
 意味的チェックの partial がある検証工程の変更単位には partial_summary が出ます。理由の種類 reason（evidence_gap は証拠不足、implementation_gap は実装未達、rejudgeable は再判定可能、種類が無い既存記録は null で種類未記録）ごとに、件数 count、対象 targets、例外で受け入れ済みの accepted_targets、まだ残っている pending_targets、次の一手 next_action を示します。
 検証がそろうと completion_template に完了記録の雛形が出ます。完了には converge の ready を確認して complete を使います。
 提示済みで未完了の変更は can_withdraw が true なら withdraw で取り下げられます。
@@ -135,6 +136,7 @@ stop_reasons（停止理由）、human_decisions（人の判断）、references�
 操作できる場合の can_request、can_approve、can_implement、can_withdraw と、確認待ちで止まっている場合の confirmation_block を示します。
 検証工程の変更単位には収束チェック converge（ready、blockers、exceptions）も示します。complete の前に ready を確認してください。
 意味的チェックの partial がある場合は partial_summary に理由の種類ごとの件数、対象、受け入れ済みと残っている対象、次の一手を示します。種類が無い既存記録は種類未記録として数えます。
+例外受け入れの候補がある場合は exception_candidates に対象、結果、未確認内容、影響（要記入）、期限の案を示します。確認待ちの対象で条件を満たさないことが分かっている候補には、実機確認待ちとして引き継げない旨を handover_note に示します。各候補を受け入れる（まとめて／個別に）か、受け入れを見送って修正・追加確認に戻すかを依頼者または承認者に確認し、判断がない間は exception 記録を作りません。
 {PREDECESSOR_HELP}
 route は工程の重さの選択（mode、選んだ人 actor、理由 reason）です。route が無い変更単位は mode が standard の通常ルートです。
 changes の各要素も同じ項目だけです。仕様リビジョン、実装の版、レビュー方針、受入条件、
@@ -688,6 +690,15 @@ def print_guidance(unit):
             parts.append(f"例外で受け入れ済み{len(entry['accepted_targets'])}件 "
                          f"{'、'.join(entry['accepted_targets'])}")
         print(f"partial内訳　{entry['label']}{entry['count']}件（{'、'.join(parts)}）")
+    candidates = unit.get("exception_candidates", [])
+    if candidates:
+        print(f"例外候補　{len(candidates)}件（受け入れを見送って修正・追加確認に戻す"
+              "選択肢もある。判断がない間は記録を作らない）")
+        for entry in candidates:
+            expires = entry["expires_proposal"] or "依頼者または承認者と決める"
+            note = f"　{entry['handover_note']}" if entry.get("handover_note") else ""
+            print(f"例外候補　{entry['target']}　{entry['label']}　未確認内容 {entry['evidence']}"
+                  f"　影響 {entry['impact']}　期限の案 {expires}{note}")
 
 
 def print_references(units, packs):
@@ -712,7 +723,7 @@ def print_references(units, packs):
 
 NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisions", "references",
              "can_request", "can_approve", "can_implement", "can_withdraw", "confirmation_block", "converge",
-             "partial_summary",
+             "partial_summary", "exception_candidates",
              "route", "handover_confirmations", "predecessor_guidance")
 
 
