@@ -13,7 +13,7 @@ from .definitions import (INITIAL_STATE, NAMES, DefinitionLoader, available_kind
                           load_definitions, versioned_definitions)
 from .generate import SCAFFOLD, SCHEMAS, TEMPLATES, fields_schema, guidance_fields, template
 from .images import read_image
-from .revision import digest
+from .revision import OVERVIEW_LABELS, digest
 
 
 SKILL = Path(__file__).resolve().parents[2]
@@ -255,7 +255,8 @@ class Project:
         return (self.definitions["items"].get(kind)
                 or self.definitions["registries"][kind])["fields"]
 
-    def configure(self, init=False, review_policy=None, enable=(), purpose=None, title=None, domains=None):
+    def configure(self, init=False, review_policy=None, enable=(), purpose=None, title=None, domains=None,
+                  *, background=None, audience=None, goal=None, out_of_scope=None):
         path = self.root / CONFIG
         migrate = False
         if not path.exists():
@@ -285,20 +286,17 @@ class Project:
                     raise migration(f"{key} が一致しません（記録値 {self.config.get(key)}、対応値 {value}）")
         if review_policy:
             self.config["review_policy"] = review_policy
-        if not isinstance(self.config.get("purpose", ""), str):
-            raise ValueError("specs/tora.yaml の purpose は文字列で指定してください。")
-        if purpose is not None:
-            check_text(purpose, "specs/tora.yaml の purpose")
-            self.config["purpose"] = purpose
-        if value := self.config.pop("purpose", "").strip():
-            self.config["purpose"] = value
-        if not isinstance(self.config.get("title", ""), str):
-            raise ValueError("specs/tora.yaml の title は文字列で指定してください。")
-        if title is not None:
-            check_text(title, "specs/tora.yaml の title")
-            self.config["title"] = title
-        if value := self.config.pop("title", "").strip():
-            self.config["title"] = value
+        text_settings = {"background": background, "purpose": purpose, "audience": audience,
+                         "goal": goal, "out_of_scope": out_of_scope, "title": title}
+        for key, supplied in text_settings.items():
+            location = f"specs/tora.yaml の {key}"
+            if not isinstance(self.config.get(key, ""), str) or (supplied is not None and not isinstance(supplied, str)):
+                raise ValueError(f"{location} は文字列で指定してください。")
+            if supplied is not None:
+                check_text(supplied, location)
+                self.config[key] = supplied
+            if value := self.config.pop(key, "").strip():
+                self.config[key] = value
         names = self.config.get("domains", {})
         if not isinstance(names, dict) or not all(
                 isinstance(code, str) and re.fullmatch(r"[A-Z]+", code)
@@ -319,7 +317,7 @@ class Project:
             self.config.pop("domains", None)
         selected = self.config.get("packs")
         validate_operation_settings(self.config, self.definitions["items"])
-        optional = {"purpose", "title", "domains", "forbidden_terms"}
+        optional = {*OVERVIEW_LABELS, "title", "domains", "forbidden_terms"}
         required = self.versions.keys() | {"review_policy", "packs", "review_limit", "intake_exclude"}
         if (self.config.keys() - optional != required
                 or self.config.get("review_policy") not in ("personal", "limited", "public")
@@ -332,7 +330,8 @@ class Project:
             for folder in (SOURCE / "items", CHANGES):
                 (self.root / folder).mkdir(parents=True, exist_ok=True)
             self.install(init, set(self.enabled) - set(selected), migrate)
-            if (migrate or not path.exists() or review_policy or purpose is not None or title is not None or domains
+            if (migrate or not path.exists() or review_policy or domains
+                    or any(value is not None for value in text_settings.values())
                     or set(selected) != set(self.enabled) or self.config.get("cli_version") != CLI_VERSION):
                 self.config.update(self.versions)
                 path.write_text(yaml.safe_dump(self.config, sort_keys=False, allow_unicode=True), encoding="utf-8")

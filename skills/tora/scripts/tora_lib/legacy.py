@@ -18,7 +18,7 @@ from .definitions import REGISTRIES as REGISTRY_SCHEMA, read_definition
 from .overview import overview
 from .project import SKILL
 from .report import COVERAGE_LABELS, coverage, display_rows, history, item_states
-from .revision import digest
+from .revision import OVERVIEW_LABELS, digest
 from .workflow import REVIEW_LABELS
 
 
@@ -511,6 +511,7 @@ class Converter:
         return {
             "project": {
                 "title": self.project.config.get("title", "仕様書"),
+                **{key: self.project.config[key] for key in OVERVIEW_LABELS if key in self.project.config},
                 "purpose": self.project.config.get("purpose", "（未設定）"),
                 "scope": scope_text,
             },

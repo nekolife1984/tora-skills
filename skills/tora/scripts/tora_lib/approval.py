@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .project import check_text, references
-from .revision import digest, snapshot
+from .revision import APPROVED_OVERVIEW, digest, snapshot
 
 
 ARCHIVE = Path("specs/.tora")
@@ -79,7 +79,7 @@ def differences(base, current):
 def setting_changes(base, current):
     """承認資料と承認待ちの例外判定で、同じ設定差分を使う。"""
     changes = []
-    for key, label in (("purpose", "目的"), ("title", "題名"), ("domains", "ドメイン名"),
+    for key, label in (*APPROVED_OVERVIEW.items(), ("title", "題名"), ("domains", "ドメイン名"),
                        ("review_policy", "レビュー方針"), ("format", "形式の版"), ("id", "ID規則")):
         before, after = base.get(key), current.get(key)
         if digest(before) == digest(after):

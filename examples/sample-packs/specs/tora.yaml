@@ -10,7 +10,11 @@ packs:
 - data
 - design
 - operations
+background: 予約した図書が届いたかどうかを、利用者が図書館に問い合わせている。
 purpose: 利用者が図書を予約し、来館前に受け取れるかどうかを確認できるようにする。
+audience: 図書館で予約した図書を受け取る利用者。
+goal: 利用者が受取可能の通知を確認してから来館できる。
+out_of_scope: 予約した図書の自宅への配送。
 title: 図書予約
 review_limit: 2
 intake_exclude: []

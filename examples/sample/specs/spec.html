@@ -2097,8 +2097,7 @@ function itemPage(item, targetKey) {
 // instead of opening the page and searching again. Section
 // names are searched too, so 「例外」 finds the 例外処理 section
 // even when its text does not repeat the word.
-function searchMatches(item, q) {
-  const pat = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+function searchMatches(item, pat) {
   const candidates = [
     {key: "", label: "タイトル",
      text: cleanText(`${item.id} ${item.title || ""} ${TYPE_LABEL[prefix(item.id)] || item.type || ""} ${item.status || ""} ${statusJa(item.status)}`),
@@ -2111,6 +2110,19 @@ function searchMatches(item, q) {
       : []),
     ...itemSections(item),
   ];
+  const matches = matchSections(candidates, pat);
+  // Anything the previous whole-item search found that belongs
+  // to no rendered section (a hidden field such as link_types)
+  // still lists the item, as an item-level result.
+  if (!matches.length && pat.test(JSON.stringify(item))) {
+    const text = cleanText(item.summary || item.description || item.title || "");
+    matches.push({key: "", label: "項目全体", labelHtml: "項目全体",
+      excerpt: esc(text.slice(0, 60)) + (text.length > 60 ? "…" : "")});
+  }
+  return matches;
+}
+
+function matchSections(candidates, pat) {
   const matches = [];
   for (const sec of candidates) {
     const m = pat.exec(sec.text);
@@ -2137,16 +2149,13 @@ function searchMatches(item, q) {
       : esc(sec.label);
     matches.push({key: sec.key, label: sec.label, labelHtml, excerpt});
   }
-  // Anything the previous whole-item search found that belongs
-  // to no rendered section (a hidden field such as link_types)
-  // still lists the item, as an item-level result.
-  if (!matches.length && pat.test(JSON.stringify(item))) {
-    const text = cleanText(item.summary || item.description || item.title || "");
-    matches.push({key: "", label: "項目全体", labelHtml: "項目全体",
-      excerpt: esc(text.slice(0, 60)) + (text.length > 60 ? "…" : "")});
-  }
   return matches;
 }
+
+const projectLabels = {
+  title:"題名", background:"背景", purpose:"目的", audience:"対象利用者",
+  goal:"ゴール", out_of_scope:"やらないこと", scope:"対象範囲"
+};
 
 function homePage() {
   const p = DATA.project.project || {};
@@ -2154,8 +2163,8 @@ function homePage() {
   if (DATA.digest.confirmation_summary)
     h += `<p class="body"><a href="#_digest">${confirmationSummary()}</a></p>`;
   h += `<section>${imageHtml("overview.svg")}</section>`;
-  for (const k of ["description","background","purpose","scope","out_of_scope"]) {
-    if (p[k]) h += `<section><h3>${esc({description:"説明",background:"背景",purpose:"目的",scope:"対象範囲",out_of_scope:"対象外"}[k])}</h3><p class="body">${esc(p[k])}</p></section>`;
+  for (const [k, title] of Object.entries(projectLabels)) {
+    if (k !== "title" && p[k]) h += `<section><h3>${title}</h3><p class="body">${esc(p[k])}</p></section>`;
   }
   if (DATA.project.notice)
     h += `<section><h3>注意書き</h3><p class="body">${esc(DATA.project.notice)}</p></section>`;
@@ -2209,12 +2218,34 @@ function digestData() {
   };
 }
 
-function commonMenu() {
+function projectHits(pat) {
+  if (!pat) return "";
+  const project = DATA.project.project || {};
+  const sections = Object.entries(projectLabels)
+    .map(([key, label]) => ({key, label, text: cleanText(project[key])}))
+    .filter(sec => sec.text && !(sec.key === "purpose" && sec.text === "（未設定）"));
+  return matchSections(sections, pat).map(m =>
+    `<a class="search-hit" href="#_project" data-id="_project">`
+    + `<span class="hit-section">${m.labelHtml}</span>`
+    + `<span class="hit-excerpt">${m.excerpt}</span></a>`).join("");
+}
+
+function idRulesHit(q) {
+  const rules = DATA.project.id_rules;
+  if (q.length < 2 || !rules) return "";
+  const term = q.toLowerCase();
+  const matches = ["ID形式", "ID規則", rules.format || ""].some(s => s.toLowerCase().includes(term))
+    || (rules.types || []).some(code => code.toLowerCase() === term);
+  return matches
+    ? '<a class="search-hit" href="#_project/id_rules" data-id="_project">ID形式</a>' : "";
+}
+
+function commonMenu(q, pat) {
   const regs = Object.keys(REGISTRY_LABEL).filter(n => DATA.registries[n]);
   const d = digestData();
   return `<a href="#" data-id="" style="font-weight:700">トップ（項目一覧）</a>` +
     `<h3>プロジェクト共通</h3>` +
-    `<a href="#_project" data-id="_project">プロジェクト概要</a>` +
+    `<a href="#_project" data-id="_project">プロジェクト概要</a>` + projectHits(pat) + idRulesHit(q) +
     `<a href="#_digest" data-id="_digest">確認ダイジェスト（` +
     (DATA.digest.delta ? "" : `承認待ちの変更${d.waiting.length}件・`) + `決まっていないこと${d.questions.length}件` +
     (d.confirmations.length ? `・確認待ちの論点${d.confirmations.length}件（レビュー以前）` : "") +
@@ -2635,11 +2666,15 @@ function projectPage() {
   const pageRank = k => { const i = pageOrder.indexOf(k); return i < 0 ? 99 : i; };
   for (const [k, v] of Object.entries(p).sort(([a], [b]) => pageRank(a) - pageRank(b) || a.localeCompare(b))) {
     if (k === "counts" || v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
-    const title = {project:"プロジェクト",notice:"注意書き",packs:"有効な機能パック",requirements:"要件",domains:"ドメイン",id_rules:"ID規則",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針",review_policy:"レビュー方針"}[k] || label(k);
+    const title = {project:"プロジェクト",notice:"注意書き",packs:"有効な機能パック",requirements:"要件",domains:"ドメイン",id_rules:"ID形式",components:"コンポーネント",profile:"プロファイル",statuses:"状態の語彙",applicability:"適用方針",review_policy:"レビュー方針"}[k] || label(k);
     // Components show their resolved display name (#600), the
     // same one item pages use, whichever form project.yaml
     // declares them in.
-    const body = k === "requirements" && Array.isArray(v)
+    const body = k === "project"
+      ? '<dl class="kv">' + Object.entries(projectLabels)
+          .filter(([key]) => v[key])
+          .map(([key, name]) => `<dt>${name}</dt><dd>${esc(v[key])}</dd>`).join("") + "</dl>"
+      : k === "requirements" && Array.isArray(v)
       ? tableHtml("table-compare", "<th>要件</th><th>状態</th><th>概要</th>",
           v.filter(id => byId[id]).map(id => `<tr><td data-label="要件">${itemLink(byId[id])}</td>`
             + `<td data-label="状態">${esc((byId[id].state_labels || [byId[id].status]).join("、"))}</td>`
@@ -2664,6 +2699,10 @@ function projectPage() {
           return `<li>${esc(valueLabel("components", id))}</li>`;
         }).join("") + "</ul>"
       : typeof v === "string" ? `<p class="body">${esc(valueLabel(k, v))}</p>` : valueHtml(v, k);
+    if (k === "id_rules") {
+      h += `<section data-section="id_rules"><details><summary>ID形式</summary>${body}</details></section>`;
+      continue;
+    }
     h += `<section><h3>${esc(title)}</h3>${body}`;
     if (k === "statuses" && v.includes("変更対象外")) h += `<p class="body">${outsideChangeGuide}</p>`;
     h += "</section>";
@@ -2752,6 +2791,7 @@ function registryPage(name, entry, ordinal) {
 
 function renderMenu() {
   const q = document.getElementById("q").value.trim();
+  const pat = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
   const st = document.getElementById("status").value;
   // With a query, each hit also lists the sections that matched
   // (at most three, with the rest counted), each linking
@@ -2759,7 +2799,7 @@ function renderMenu() {
   const hit = [];
   for (const i of items) {
     if (st && !(i.state_labels || [i.status]).includes(st)) continue;
-    const matches = q ? searchMatches(i, q) : [];
+    const matches = pat ? searchMatches(i, pat) : [];
     if (q && !matches.length) continue;
     hit.push({item: i, matches});
   }
@@ -2789,7 +2829,7 @@ function renderMenu() {
           : "");
   // Group filtered hits by ID domain only when a type has
   // multiple domains (#687). Domainless IDs retain plain links.
-  document.getElementById("menu").innerHTML = commonMenu() + (TYPE_ORDER.filter(t => groups[t]).map(t => {
+  document.getElementById("menu").innerHTML = commonMenu(q, pat) + (TYPE_ORDER.filter(t => groups[t]).map(t => {
     const domains = new Map();
     for (const h of groups[t]) {
       const parts = h.item.id.split("-");
@@ -3053,7 +3093,7 @@ function route() {
     : id === "_data" ? dataPage()
     : id === "_jobs" ? jobsPage()
     : id === "_open-questions" ? openQuestionsPage()
-    : id === "_project" ? projectPage()
+    : itemId === "_project" ? projectPage()
     : changeParts !== null ? (changeStem === undefined ? changesPage() : changePage(changeStem))
     : regParts !== null ? registryPage(regName, regEntry, regOrdinal)
     : byId[itemId] ? itemPage(byId[itemId], sectionKey) : homePage());
@@ -3204,7 +3244,7 @@ addEventListener("click", e => {
   let parts;
   try { parts = location.hash.slice(1).split("/").map(decodeURIComponent); }
   catch { return; }
-  if (!byId[parts[0]]) return;
+  if (!byId[parts[0]] && parts[0] !== "_project") return;
   if (parts.length < 2) { window.scrollTo(0, 0); return; }
   const el = [...document.querySelectorAll("section[data-section]")]
     .find(x => x.dataset.section === parts[1]);

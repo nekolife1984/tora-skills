@@ -14,20 +14,21 @@ from .intake import load_maps, question_topics, summarize
 from .project import CHANGES, read_yaml
 from .testing import latest_test_results, plan_problem, test_requirements
 from .records import CHANGE, PHASES, recorded_at, validate_change, validate_record
-from .revision import digest, generated_state, implementation_files, implementation_version, snapshot, specification
+from .revision import (APPROVED_OVERVIEW, digest, generated_state, implementation_files, implementation_version,
+                       snapshot, specification)
 
 
 def interview_action(proposal):
     return (
         "既存設定を確認し、未決事項だけを聞く\n"
         "1. 利用者範囲を聞く。init の既定値 public だけでは確認済みと扱わず、依頼者に確認してから設定する\n"
-        "2. プロジェクトの目的を聞く。目的が未定なら未設定のまま進められる\n"
+        "2. 背景、目的、対象利用者、ゴール、やらないことを聞く。未定の項目は省略できる\n"
         "3. 材料を確認して必要なパックを提案し、合意してから有効化する\n"
         "4. プロジェクト題名、ドメイン名、変更対象の範囲を確認する\n"
         "   範囲が明確で1つの成果に収まり、削除や広い更新を含まない場合は、対象範囲を提案文に残し、承認依頼の提示時に確認する\n"
         "   それ以外は項目作成前に変更単位の分け方と対象範囲を確認する\n"
         "5. specs/tora.yaml の review_policy に利用者範囲を、specs/tora.yaml の purpose に目的を、"
-        "title と domains に題名を設定する\n"
+        "background、audience、goal、out_of_scope に概要の残りの項目を、title と domains に題名を設定する\n"
         f"6. {proposal}、聞き取りで決まったことと未決事項を追記する"
     )
 
@@ -181,7 +182,7 @@ REVIEW_VIEWPOINTS = [
     "初見で何をすべきか分かるか",
 ]
 MECHANICAL_CHECKS = ["構造と必須欄", "参照とリンク", "未決事項と確認待ち", "記録の形式", "受入条件の有無"]
-SETTING_LABELS = {"purpose": "目的", "title": "題名", "domains": "ドメイン名", "proposal": "提案",
+SETTING_LABELS = {**APPROVED_OVERVIEW, "title": "題名", "domains": "ドメイン名", "proposal": "提案",
                   "kind": "変更の種類", "symptom": "症状", "reproduction": "再現",
                   "preserved_behaviors": "変えない振る舞い", "review_policy": "レビュー方針", "route": "工程の重さ",
                   "definitions": "項目定義", "references": "参照資料", "source_maps": "原典対応表",

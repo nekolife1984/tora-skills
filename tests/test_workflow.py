@@ -425,7 +425,9 @@ class WorkflowTest(ProjectTest):
         for term in ("Python 3.10", "PyYAML", "jsonschema"):
             self.assertIn(term, root)
         topics = {
-            "init": ("--packs", "--purpose", "失効", "review_policy", "review_limit", "intake_exclude", "核のみ"),
+            "init": ("--packs", "--purpose", "失効", "review_policy", "核のみ",
+                     "review_limit は help status または help next", "intake_exclude は help import",
+                     "forbidden_terms は help validate"),
             "pack": ("screen", "核のみ", "後から追加", "合意してから有効化"),
             "next": ("review_limit", "review_continue", "implementation_review", "generated_state", "generated_outputs"),
             "import": ("intake_exclude", "粒度確認", "specs/markdown/", "--present は候補の提示者、--confirm は粒度を確認した人"),
@@ -435,6 +437,7 @@ class WorkflowTest(ProjectTest):
                        "generated_state", "generated_outputs", "計画が無効または未計画の間は再計画後に確定する暫定集合",
                        "スキルルート（SKILL.md のあるディレクトリ）からの相対パス", "対象IDが未定"),
             "validate": ("error_count", "warning_count", "旧形式の記録は現行形式で書き直してください",
+                         "forbidden_terms には項目種別ごとに語の一覧", "forbidden_terms: {REQ: [SQL]}",
                          "IHDR、IDAT、IEND、PLTE、tRNS、gAMA、pHYs、sRGB",
                          "許可されていないチャンクを除去したPNGを再登録"),
             "check": ("対象と上流のすべてのSPECに Implements: の束縛が必要です", "Verifies:", "対象外",
@@ -587,7 +590,7 @@ class WorkflowTest(ProjectTest):
         self.run_cli("init", "--packs", "design,operations")
         interview = (SKILL / "references/interview.md").read_text()
         self.assertIn("既存設定を確認し、未決事項だけを聞く", interview)
-        self.assertIn("利用者範囲や目的、題名、ドメイン名が決まっていれば", interview)
+        self.assertIn("利用者範囲や概要の各項目、題名、ドメイン名が決まっていれば", interview)
         for command in ("status", "next"):
             output = self.run_cli(command, human=True)
             guidance = output.split("次の行動\n")[1].split("停止理由")[0].splitlines()
@@ -595,13 +598,13 @@ class WorkflowTest(ProjectTest):
             steps = [line for line in guidance if line[0].isdigit()]
             self.assertEqual(len(steps), 6)
             for number, (line, subject) in enumerate(zip(steps, (
-                "利用者範囲を聞く", "目的を聞く", "パックを提案", "ドメイン名",
+                "利用者範囲を聞く", "背景、目的、対象利用者、ゴール、やらないことを聞く", "パックを提案", "ドメイン名",
                 "review_policy", "変更提案を specs/changes/ に記録",
             )), 1):
                 self.assertTrue(line.startswith(f"{number}. "))
                 self.assertIn(subject, line)
             self.assertIn("init の既定値 public だけでは確認済みと扱わず、依頼者に確認してから設定する", steps[0])
-            self.assertIn("目的が未定なら未設定のまま進められる", steps[1])
+            self.assertIn("未定の項目は省略できる", steps[1])
             self.assertIn("1つの成果に収まり、削除や広い更新を含まない場合", guidance[5])
             self.assertIn("承認依頼の提示時に確認する", guidance[5])
             self.assertIn("それ以外は項目作成前に変更単位の分け方と対象範囲を確認する", guidance[6])
@@ -793,7 +796,7 @@ class WorkflowTest(ProjectTest):
 
     def test_poc_first_guidance(self):
         interview = (SKILL / "references/interview.md").read_text()
-        poc = interview.split("## PoC先行の認識合わせ")[1].split("## プロジェクトの目的")[0]
+        poc = interview.split("## PoC先行の認識合わせ")[1].split("## プロジェクトの概要")[0]
         for term in ("聞き取りの早い段階で", "先に小さな試作（PoC）で認識合わせしてから仕様化するか、文章で仕様を固めてから作るかを選択肢として依頼者に提案",
                      "触ってみないと好みや使いにくさが分からない", "選択肢を言葉で並べても選べない",
                      "技術的にできるかどうか自体が未確認", "完成形のイメージが依頼者とAIで共有できていない",
@@ -928,7 +931,7 @@ class WorkflowTest(ProjectTest):
         self.assertIn("質問・選択肢提示ツールがあればそれを使い", entry)
         self.assertIn("各案で何が変わるかと推奨を示して自由記述も受け付ける", entry)
         self.assertIn("番号付き選択肢", entry)
-        interview = (SKILL / "references/interview.md").read_text().split("## プロジェクトの目的")[0]
+        interview = (SKILL / "references/interview.md").read_text().split("## プロジェクトの概要")[0]
         self.assertIn(flow.replace("実装レビュー・意味的チェック", "実装レビューと、仕様どおりにできているかの確認")
                       .replace("収束チェック", "仕様と実装のズレが残っていないかの最終確認"),
                       interview)
@@ -1330,6 +1333,71 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(self.read(config)["purpose"], "図書を予約する。")
         self.run_cli("init", "--purpose", "")
         self.assertNotIn("purpose", self.read(config))
+
+    def test_init_overview_settings(self):
+        config = self.specs / "tora.yaml"
+        for key in ("background", "audience", "goal", "out_of_scope"):
+            with self.subTest(key=key):
+                option = "--" + key.replace("_", "-")
+                self.run_cli("init", option, "  図書予約　")
+                self.run_cli("init", "--purpose", "予約する。")
+                self.assertEqual(self.read(config)[key], "図書予約")
+                for empty in ("", "　 "):
+                    self.run_cli("init", option, "変更")
+                    self.assertEqual(self.read(config)[key], "変更")
+                    self.run_cli("init", option, empty)
+                    self.assertNotIn(key, self.read(config))
+                original = self.read(config)
+                for value in (None, 42, False, [], {}):
+                    self.write(config, {**original, key: value})
+                    error = self.run_cli("validate", expected=2)
+                    self.assertIn(f"specs/tora.yaml の {key} は文字列", error["message"])
+                self.write(config, original)
+
+    def test_overview_revision_and_approval(self):
+        original = self.sample()
+        shown = self.request()["record"]
+        self.approve(shown)
+        config = self.specs / "tora.yaml"
+        settings = self.read(config)
+        keys = ("background", "audience", "goal", "out_of_scope")
+        revisions = ("revision", "project_revision")
+        for empty in ("", "　"):
+            self.write(config, {**settings, **dict.fromkeys(keys, empty)})
+            state = self.run_cli("status")
+            for key in revisions:
+                self.assertEqual(state[key], original[key])
+            self.assertEqual(state["phase"], "実装")
+        for key in keys:
+            with self.subTest(key=key):
+                self.write(config, {**settings, key: "初稿"})
+                first = self.run_cli("status")
+                self.write(config, {**settings, key: "改稿"})
+                second = self.run_cli("status")
+                for revision in revisions:
+                    if key == "background":
+                        self.assertEqual(first[revision], original[revision])
+                        self.assertEqual(second[revision], original[revision])
+                    else:
+                        self.assertNotEqual(first[revision], original[revision])
+                        self.assertNotEqual(second[revision], first[revision])
+                self.assertEqual(second["phase"], "実装" if key == "background" else "作成")
+        self.write(config, settings)
+        self.assertEqual(self.run_cli("status")["phase"], "実装")
+
+    def test_overview_setting_changes(self):
+        self.sample()
+        self.run_cli("init", "--purpose", "", "--title", "")
+        config = self.specs / "tora.yaml"
+        self.write(config, {**self.read(config), "domains": {}})
+        self.run_cli("init", "--background", "経緯", "--audience", "利用者",
+                     "--goal", "達成条件", "--out-of-scope", "対象外の機能")
+        delta = self.request()["delta"]
+        self.assertEqual(delta["setting_changes"], [
+            {"label": "対象利用者", "before": None, "after": "利用者"},
+            {"label": "ゴール", "before": None, "after": "達成条件"},
+            {"label": "やらないこと", "before": None, "after": "対象外の機能"},
+        ])
 
     def test_purpose_requires_string(self):
         self.run_cli("init")

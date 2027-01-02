@@ -18,6 +18,7 @@ from .diagrams import DATA_DIAGRAM_NOTE, clean_label, merge_edges, wrap_labels
 from .images import asset_name, data_uri, image_mime
 from .legacy import COVERAGE_GUIDE, OUTSIDE_CHANGE_GUIDE, SCOPE_COVERAGE_GUIDE, glossary_columns
 from .project import BARE_URL_PATTERN, term_pattern
+from .revision import OVERVIEW_LABELS
 
 
 HEADER = "<!-- TORA build -->"
@@ -2671,7 +2672,8 @@ def _write_project_common(items_dir):
         sections.append((None, [f"![プロジェクト概要図]({src})"]))
     info_rows = [
         ["題名", project.get("title", "")],
-        ["目的", _md_project_purpose(project.get("purpose"))],
+        *[[label, _md_project_purpose(project.get(key))]
+          for key, label in OVERVIEW_LABELS.items() if key == "purpose" or project.get(key)],
         ["対象範囲", project.get("scope", "")],
         ["対象領域", "、".join(d["title"] for d in _proj.get("domains") or []) or "なし"],
         ["有効な機能パック", "、".join(_proj.get("packs") or [])],
@@ -2705,7 +2707,7 @@ def _write_project_common(items_dir):
         lines += _md_table(["コード", "種別"],
                            [[code, TYPE_CODE_LABELS.get(code, code)]
                             for code in id_rules.get("types") or []])
-        sections.append(("ID形式", lines))
+        sections.append((None, ["<details>", "<summary>ID形式</summary>", "", *lines, "", "</details>"]))
     audience = (_proj.get("review_policy") or {}).get("audience")
     if audience:
         sections.append(("レビュー方針", [f"利用者範囲: {vlabel('audience', audience)}（{audience}）"]))

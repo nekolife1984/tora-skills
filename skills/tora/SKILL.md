@@ -22,10 +22,11 @@ description: YAML正本からの仕様書作成、既存文書・コードから
 
 CLIの実行には Python 3.10 以降と PyYAML、jsonschema が必要である。
 CLIはこのスキルフォルダ内の `scripts/tora.py` にあり、使い方は `help` で確認する。
-新規プロジェクトは `init` から始め、`references/interview.md` に沿って利用者範囲（公開／限定／個人の別）とプロジェクトの目的を聞く。
+新規プロジェクトは `init` から始め、`references/interview.md` に沿って利用者範囲（公開／限定／個人の別）とプロジェクトの概要を聞く。
 `pack list` は初期化前でも使える。パックの有効化は `init` 後に `pack enable <名前>` で行う。
 材料（画面、データベースや外部連携、設計の記録、ジョブや運用）を確認し、必要なパック（材料の種類ごとに使える仕様項目の種類とガイドのまとまり）を提案し、合意してから有効化する。
-`specs/tora.yaml` の `review_policy` に利用者範囲を、`purpose` に目的を、`title` と `domains` に確認した題名を設定する。
+`specs/tora.yaml` の `review_policy` に利用者範囲を、`title` と `domains` に確認した題名を設定する。
+概要は背景（`background`）、目的（`purpose`）、対象利用者（`audience`）、ゴール（`goal`）、やらないこと（`out_of_scope`）のうち、決まった項目だけを設定する。
 変更単位の対象範囲は、[変更単位の切り方と対象範囲](references/interview.md#変更単位の切り方と対象範囲) に従い、項目作成前か承認依頼の提示時に確認する。
 聞き取りと設定を終えたら、変更提案を `specs/changes/` に記録し、聞き取りの結果を追記する。
 既存プロジェクトは `next` で次の行動を確認し、全体像や仕様リビジョン・実装の版の確認は `status` で行う。

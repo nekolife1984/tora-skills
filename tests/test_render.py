@@ -798,6 +798,61 @@ class RenderTest(ProjectTest):
                 for page in (home, project):
                     self.assertIn(f'<h3>注意書き</h3><p class="body">{notice}</p>', page)
 
+    def test_project_overview_fields_and_id_rules(self):
+        self.run_cli("init")
+        config = self.specs / "tora.yaml"
+        fields = {"background": "経緯", "purpose": "予約", "audience": "public",
+                  "goal": "確認", "out_of_scope": "配送"}
+        labels = ("背景", "目的", "対象利用者", "ゴール", "やらないこと")
+        for values in (dict.fromkeys(fields, "　"), fields, {"goal": "確認"}):
+            with self.subTest(values=values):
+                self.write(config, {**self.read(config), **dict.fromkeys(fields, ""), **values})
+                self.run_cli("build")
+                md = (self.specs / "markdown/_project/project.md").read_text()
+                html = (self.specs / "spec.html").read_text()
+                pages = self.run_routes(html, ["_project", {"hash": "_project/id_rules", "query": "ID形式"}])
+                project = pages["_project"]["main"]
+                expected = []
+                for key, label in zip(fields, labels):
+                    value = values.get(key, "").strip()
+                    if not value and key != "purpose":
+                        self.assertNotIn(f"| {label} |", md)
+                        self.assertNotIn(f"<dt>{label}</dt>", project)
+                        continue
+                    expected.append((label, value or "（未設定）"))
+                self.assertEqual(re.findall(r"^\| (.*?) \| (.*?) \|$", md, re.M)[2:2 + len(expected)], expected)
+                self.assertEqual(re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", project)[1:1 + len(expected)], expected)
+                self.assertIn("利用者範囲: 公開（public）", project)
+                table = md.split("<summary>ID形式</summary>")[1].split("</details>")[0]
+                self.assertIn("| REQ | 要件 |", table)
+                table = project.split("<details><summary>ID形式</summary>")[1].split("</details>")[0]
+                self.assertIn('data-label="コード">REQ</td>', table)
+                hit = pages["_project/id_rules"]
+                self.assertIn('href="#_project/id_rules"', hit["menu"])
+                self.assertIn('data-section="id_rules"', hit["main"])
+
+    def test_project_search(self):
+        self.run_cli("init", "--background", "<b>棚卸し&確認</b>", "--goal", "棚卸しを完了")
+        self.run_cli("build")
+        html = (self.specs / "spec.html").read_text()
+        for query in ("R", "要", "要件", "RE", "REQ", "req", "ID形式", "id規則", "ドメイン"):
+            with self.subTest(query=query):
+                menu = self.run_routes(html, [{"hash": "_project", "query": query}])["_project"]["menu"]
+                self.assertEqual('href="#_project/id_rules"' in menu,
+                                 query in ("REQ", "req", "ID形式", "id規則", "ドメイン"))
+
+        hit = '<a class="search-hit" href="#_project" data-id="_project">'
+        menu = self.run_routes(html, [{"hash": "_project", "query": "棚卸し"}])["_project"]["menu"]
+        self.assertEqual(menu.count(hit), 2)
+        self.assertIn(hit + '<span class="hit-section">背景</span>'
+                      '<span class="hit-excerpt">&lt;b&gt;<mark>棚卸し</mark>&amp;確認&lt;/b&gt;</span></a>', menu)
+        self.assertIn(hit + '<span class="hit-section">ゴール</span>'
+                      '<span class="hit-excerpt"><mark>棚卸し</mark>を完了</span></a>', menu)
+        menu = self.run_routes(html, [{"hash": "_project", "query": "背景"}])["_project"]["menu"]
+        self.assertIn(hit + '<span class="hit-section"><mark>背景</mark></span>', menu)
+        menu = self.run_routes(html, [{"hash": "_project", "query": "目的"}])["_project"]["menu"]
+        self.assertNotIn(hit, menu)
+
     def test_project_review_policy_labels(self):
         for policy, label in (("personal", "個人"), ("limited", "限定"), ("public", "公開")):
             with self.subTest(policy=policy):

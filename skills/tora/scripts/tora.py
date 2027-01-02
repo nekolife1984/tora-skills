@@ -15,7 +15,7 @@ from tora_lib.bindings import SPLIT_GUIDANCE
 from tora_lib.build import build, check_build_record_path
 from tora_lib.definitions import enabled_packs
 from tora_lib.intake import pending_message
-from tora_lib.project import CLI_VERSION, CONFIG, Project
+from tora_lib.project import CLI_VERSION, CONFIG, OVERVIEW_LABELS, Project
 from tora_lib.revision import specification
 from tora_lib.workflow import (MISSING_COMPLETION, POLICY_CHECK, WITHDRAWAL_GUIDANCE,
                                completion_problem, load_changes, make_completion, mechanical_check_failure,
@@ -25,7 +25,7 @@ from tora_lib.records import COMPLETION_GUIDANCE, append_record, recorded_at, va
 
 RECORD_COMMANDS = ("import", "complete", "withdraw", "request", "approve", "check", "record-test", "semantic")
 COMMANDS = {
-    "init": "specs/tora.yaml に版と有効パックを記録し、プロジェクトの目的を設定できます。specs/yaml にスキーマ、雛形、空の登録簿を配置します。既定は核のみです。",
+    "init": "specs/tora.yaml に版と有効パックを記録し、プロジェクトの概要を設定できます。specs/yaml にスキーマ、雛形、空の登録簿を配置します。既定は核のみです。",
     "pack": "pack list は初期化前でも一覧を表示します。init 後に pack enable <名前> で依存先も含めて追加します。パックは追加のみで外せません。追加後は validate で再検証してください。",
     "import": "import <変更ID> で原典対応表とREQ候補を表示します。変更IDが必要です。\n"
               "取り込みはパックではなく常時有効です。kind: import の source_maps に specs/intake/*.source-map.yaml を指定します。\n"
@@ -64,6 +64,7 @@ VALIDATION = f"""errors は構造・参照・パック・承認記録のエラ�
 人向け表示では停止理由の総数と先頭{VALIDATE_REASON_LIMIT}件までを示します。全件は next、status または validate --json で確認できます。
 error_count はエラー件数、warning_count は警告件数です。
 changes には変更単位ごとの id、phase（工程）、stop_reasons（停止理由）を示します。
+specs/tora.yaml の forbidden_terms には項目種別ごとに語の一覧を指定します（例 forbidden_terms: {{REQ: [SQL]}}）。
 用語集の deprecated_synonyms と specs/tora.yaml の forbidden_terms に該当する本文の表現は警告です。
 参照先が無ければ reference、未有効の項目・登録簿の作成や参照は pack です。
 検証エラーがある間は request と approve が停止します。
@@ -171,13 +172,11 @@ presentation と approval に request_id、revision、digest、detail（パス�
 RESULT = """記録には --target、--actor、--result、--evidence、--revision、--implementation が必要です。
 仕様リビジョンと実装の版は status --json の revision と implementation_version で確認します。"""
 HELP = {
-    "init": PACKS + """
-review_policy は personal（個人）、limited（限定）、public（公開、既定）です。
---purpose で目的、--title で題名、--domain コード=題名 でドメイン名を設定します（依頼者に確認後、--domain は複数指定可）。目的は省略時に維持し、--purpose "" で解除します。
-目的・題名・ドメイン名が提示・承認時と異なる間は提示と承認が失効します。元の値に戻すと同じ版です。未設定の目的は仕様リビジョンに含めません。
-3.1.0 時点の旧定義を使っている場合は、ルートで init を再実行し、3.2.0 から用語集に追加された任意欄 deprecated_synonyms に対応する定義の版、スキーマ、雛形を更新して validate で確認します。
-承認記録は残ります。用語集を含む進行中の変更は任意欄が空でも仕様リビジョンが変わり、承認は失効します。再レビュー後に request で再提示し、人の承認を得てください。
-specs/tora.yaml の review_limit は連続レビューの上限（既定 2、詳細は help status）、intake_exclude は原典の除外パス（詳細は help import）、forbidden_terms は項目種別ごとの禁止語です。後二者は既定で指定なしです。これらの運用設定は仕様リビジョンに含めません。""",
+    "init": """核のみで始められます。必要なパックは合意後に追加します（詳細は help pack）。
+概要は省略時に維持し、空文字で解除します。背景と未設定の項目は仕様リビジョンに含めません。
+目的・対象利用者・ゴール・やらないこと・題名・ドメイン名が提示・承認時と異なる間は提示と承認が失効します。元の値に戻すと同じ版です。
+3.1.0 の旧定義は init で更新し、validate で確認します。用語集を含む進行中の変更は再レビュー、再提示、再承認が必要です。
+運用設定の詳細は、review_limit は help status または help next、intake_exclude は help import、forbidden_terms は help validate で確認できます。""",
     "pack": PACKS + "\npack list の initialized は初期化済みなら true です。未初期化なら packs は空です。\navailable は各パックの説明、構成（項目・登録簿の日本語名を含む）と依存先を示します。",
     "validate": VALIDATION,
     "status": STATE + "\n" + REVIEW + "\n" + REVIEW_LIMIT,
@@ -309,9 +308,13 @@ def parsers():
             parser.add_argument("operation", nargs="?", choices=["list", "enable", "disable"], help="一覧、追加、無効化の拒否")
             parser.add_argument("name", nargs="?", metavar="名前", help="追加するパック名")
         if name == "init":
+            parser.usage = "%(prog)s [オプション]"
             parser.add_argument("--packs", metavar="名前,名前", help="追加するパックをカンマ区切りで指定（例 --packs screen,design）")
-            parser.add_argument("--review-policy", choices=["personal", "limited", "public"], help="利用者範囲を設定")
-            parser.add_argument("--purpose", metavar="目的", help="プロジェクトの目的を設定（空文字で解除）")
+            parser.add_argument("--review-policy", choices=["personal", "limited", "public"],
+                                help="利用者範囲（review_policy）を設定。既定は公開")
+            for key, label in OVERVIEW_LABELS.items():
+                parser.add_argument("--" + key.replace("_", "-"), metavar=label,
+                                    help=f"プロジェクトの{label}を設定（空文字で解除）")
             parser.add_argument("--title", metavar="題名", help="プロジェクト題名を設定（空文字で解除）")
             parser.add_argument("--domain", action="append", metavar="コード=題名", help="ドメイン名を設定（複数指定可）")
         if name in RECORD_COMMANDS:
@@ -519,7 +522,8 @@ def execute(args, result, *, human_output=False):
         check_build_record_path(project.root)
     packs = getattr(args, "packs", None)
     project.configure(init=args.command == "init", review_policy=getattr(args, "review_policy", None),
-                      purpose=getattr(args, "purpose", None), title=getattr(args, "title", None),
+                      **{key: getattr(args, key, None) for key in OVERVIEW_LABELS},
+                      title=getattr(args, "title", None),
                       domains=getattr(args, "domain", None),
                       enable=[name.strip() for name in packs.split(",")] if packs is not None else [])
     result["packs"] = project.enabled

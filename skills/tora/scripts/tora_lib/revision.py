@@ -5,6 +5,13 @@ import json
 from pathlib import Path
 
 
+# 背景は参考情報として表示し、承認の判断に使う項目だけを版に含める。
+OVERVIEW_LABELS = {
+    "background": "背景", "purpose": "目的", "audience": "対象利用者",
+    "goal": "ゴール", "out_of_scope": "やらないこと",
+}
+APPROVED_OVERVIEW = {key: label for key, label in OVERVIEW_LABELS.items() if key != "background"}
+
 BUILD_RECORD = Path("specs/.tora/build.json")
 
 
@@ -67,10 +74,8 @@ def snapshot(project, change=None):
     images = {key: project.image_hashes[key] for key in scope if key in project.image_hashes}
     if images:
         data["image_hashes"] = images
-    # 目的が未設定の既存プロジェクトでは承認済みのリビジョンを保つ。
-    if "purpose" in project.config:
-        data["purpose"] = project.config["purpose"]
-    for key in ("title", "domains"):
+    # 未設定の欄を省き、既存プロジェクトの承認済みリビジョンを保つ。
+    for key in (*APPROVED_OVERVIEW, "title", "domains"):
         if key in project.config:
             data[key] = project.config[key]
     if change:
