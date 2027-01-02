@@ -80,6 +80,11 @@
             "title": "期限",
             "type": "string",
             "minLength": 1
+          },
+          "target": {
+            "title": "対象ID",
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [

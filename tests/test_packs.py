@@ -261,7 +261,12 @@ class PackTest(ProjectTest):
         self.assertNotIn("初期状態がありません", guide)
         proposal = guide.split("## 画面サンプルの提案")[1].split("##")[0]
         self.assertNotIn("DEC", proposal)
-        self.assertIn("判断の理由をDECに残す", (skill / "references/authoring.md").read_text())
+        self.assertIn("DECに残すのは", (skill / "references/authoring.md").read_text())
+        self.assertIn("サンプルだけに残った決定がないか", proposal)
+        self.assertIn("サンプルには実データを使わず", proposal)
+        self.assertIn("依頼者に見せる前と保存する前に伏せます", proposal)
+        self.assertIn('source: "画面サンプル poc/<日付>-<名前>/"', proposal)
+        self.assertIn("材料として残し、正本にはしない", proposal)
         cli = skill / "scripts/tora.py"
         self.run_cli("init", "--packs", "screen", cli=cli)
         self.copy_sample("DATA-BOOK-001", "DATA-BOOK-002", "STATE-BOOK-001", "REQ-BOOK-001",

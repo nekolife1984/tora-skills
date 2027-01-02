@@ -119,6 +119,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -311,6 +317,12 @@
             },
             "due": {
               "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
               "type": "string",
               "required": false,
               "display": "inline"
@@ -617,6 +629,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -813,6 +831,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -1000,6 +1024,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -1143,6 +1173,12 @@
             },
             "due": {
               "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
               "type": "string",
               "required": false,
               "display": "inline"
@@ -1367,6 +1403,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -1583,6 +1625,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -1778,6 +1826,12 @@
             },
             "due": {
               "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
               "type": "string",
               "required": false,
               "display": "inline"
@@ -2027,6 +2081,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -2241,6 +2301,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -2443,6 +2509,12 @@
             },
             "due": {
               "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
               "type": "string",
               "required": false,
               "display": "inline"
@@ -2654,6 +2726,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -2821,6 +2899,12 @@
             },
             "due": {
               "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
               "type": "string",
               "required": false,
               "display": "inline"
@@ -2993,6 +3077,12 @@
             },
             "due": {
               "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
               "type": "string",
               "required": false,
               "display": "inline"
@@ -3189,6 +3279,12 @@
             },
             "due": {
               "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
               "type": "string",
               "required": false,
               "display": "inline"
@@ -3397,6 +3493,12 @@
               "type": "string",
               "required": false,
               "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
+              "type": "string",
+              "required": false,
+              "display": "inline"
             }
           }
         },
@@ -3566,6 +3668,12 @@
             },
             "due": {
               "label": "期限",
+              "type": "string",
+              "required": false,
+              "display": "inline"
+            },
+            "target": {
+              "label": "対象ID",
               "type": "string",
               "required": false,
               "display": "inline"

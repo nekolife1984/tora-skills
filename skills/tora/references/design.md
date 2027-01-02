@@ -30,6 +30,7 @@ TEST の `upstream` で `verifies` を使い、DES・DDES・NFR を参照でき�
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 必須、1件以上 | 表 | 実現する仕様（realizes → SPEC）、満たす要件（satisfies → REQ）、根拠（based_on → DEC・DES・NFR） |
@@ -56,6 +57,7 @@ TEST の `upstream` で `verifies` を使い、DES・DDES・NFR を参照でき�
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 必須、1件以上 | 表 | 詳細化する設計（details → DES）、根拠（based_on → DEC・SPEC・NFR）、`details` が必須 |
@@ -83,6 +85,7 @@ TEST の `upstream` で `verifies` を使い、DES・DDES・NFR を参照でき�
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 必須、1件以上 | 表 | 満たす要件（satisfies → REQ）、適用方針（governed_by → POL）、根拠（based_on → DEC・SPEC） |

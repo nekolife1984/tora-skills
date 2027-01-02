@@ -1,5 +1,5 @@
 format_version: 4
-definitions_version: 1009bcb8ed7503b08808a20719ab64576d2577335982c626c7bdcf26ee1abf20
+definitions_version: 42c86c41cb65ea7e095db2b4f18572919c353b5e7d8c97ac2468cdd61ad31f9a
 cli_version: 3.6.0
 review_policy: public
 domains:

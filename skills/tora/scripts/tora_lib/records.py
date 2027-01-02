@@ -45,6 +45,7 @@ PLAN = {"revision": REVISION, "actor": TEXT, "evidence": TEXT, "targets": STRING
         "inputs": {"type": "object", "additionalProperties": REVISION}, "version": REVISION}
 IMPACT_SNAPSHOT = {"impact_candidates": STRINGS, "impact_basis": {"type": "object", "additionalProperties": REVISION}}
 RESULT = {"actor": TEXT, "evidence": TEXT, "result": {"enum": ["pass", "fail", "error"]}}
+TARGETS = object_schema({"add": STRINGS, "update": STRINGS, "delete": STRINGS})
 RECORDS = {
     "intake_presentation": INTAKE,
     "intake_confirmation": {**INTAKE, "at": TEXT},
@@ -64,7 +65,7 @@ RECORDS = {
     "presentation": PRESENTATION,
     "approval": {**PRESENTATION, "actor": TEXT, "at": TEXT},
     "withdrawal": {"request_id": PRESENTATION["request_id"], "revision": REVISION,
-                   "actor": TEXT, "reason": TEXT, "at": TEXT, "withdrawal_digest": REVISION},
+                   "actor": TEXT, "reason": TEXT, "at": TEXT, "targets": TARGETS, "withdrawal_digest": REVISION},
     "boundary": {"revision": REVISION, "author": TEXT, "files": array(TEXT, 1), "bindings": array(BINDING)},
     "test_plan": PLAN,
     "implementation": {"revision": REVISION, "files": array(TEXT, 1), "bindings": array(BINDING),
@@ -88,14 +89,14 @@ RECORDS["completion"] = {
     }, optional=("implementation",))),
     "pending_confirmations": array(object_schema({
         "what": TEXT, "owner": TEXT, "evidence": TEXT, "blocks": {"enum": list(PHASES)}, "due": TEXT,
-    }, optional=("due",))),
+        "target": TEXT,
+    }, optional=("due", "target"))),
     "unresolved": STRINGS,
     **IMPACT_SNAPSHOT,
     "impact_decisions": {"type": "object", "additionalProperties": object_schema({
         "type": {"const": "impact"}, **RECORDS["impact"],
     }, optional=("successor",))},
 }
-TARGETS = object_schema({"add": STRINGS, "update": STRINGS, "delete": STRINGS})
 ROUTE = object_schema({
     "mode": {"enum": ["standard", "light"]},
     "actor": {"type": "string", "pattern": r"\S"},
@@ -147,7 +148,7 @@ def validate_record(record, presentations):
     if not isinstance(kind, str) or kind not in RECORDS:
         raise ValueError("記録の種別が不明です。")
     optional = {"exception": ("implementation",), "impact": ("successor",), "decision": ("judgment",),
-                "implementation": ("moves",)}.get(kind, ())
+                "implementation": ("moves",), "withdrawal": ("targets",)}.get(kind, ())
     schema = object_schema({"type": TEXT, **RECORDS[kind]}, optional=optional)
     error = next(Draft202012Validator(schema).iter_errors(record), None)
     if error:
@@ -216,6 +217,11 @@ def target_groups(targets):
     return {operation: sorted(ids) for operation, ids in targets.items()}
 
 
+def targets_include(new, old):
+    return all(set(old.get(operation, [])) <= set(new.get(operation, []))
+               for operation in ("add", "update", "delete"))
+
+
 def validate_change(project, change):
     """履歴の照合には、最初の不正な記録より前の検証済みの範囲を使う。"""
     ident = change["id"]
@@ -226,11 +232,23 @@ def validate_change(project, change):
     presentations = {}
     intake_presentations = {}
     reviewed = set()
-    first_targets = None
+    latest_targets = None
+    approval_seen = False
     changed_targets = False
-    target_error = "初回の提示から変更対象の区分またはIDが変わっています。新しい変更単位で扱ってください。"
+    target_error = ("提示した変更対象を外す、区分を変える、差し替えることはできません。"
+                    "新しい変更単位で扱ってください。")
+    approved_target_error = ("承認後に変更対象を追加することはできません。"
+                             "対象を提示時の内容に戻してから取り下げ、新しい変更単位で扱ってください。")
+
+    def target_change_error(current, shown):
+        if not targets_include(current, shown):
+            return target_error
+        if approval_seen and current != shown:
+            return approved_target_error
+        return None
     valid_count = len(change["records"])
     withdrawn = False
+    withdrawn_targets = None
     for index, record in enumerate(change["records"], 1):
         try:
             validate_record(record, presentations)
@@ -242,6 +260,7 @@ def validate_change(project, change):
                     continue
                 check_withdrawal(ident, change["records"][:index - 1], record)
                 withdrawn = True
+                withdrawn_targets = target_groups(record["targets"]) if "targets" in record else latest_targets
             if record["type"] in ("review", "implementation_review"):
                 reviewed.add(record["type"])
             if record["type"] == "review_continue" and record["review"] not in reviewed:
@@ -254,15 +273,21 @@ def validate_change(project, change):
                     intake_presentations[path] = record["digest"]
                 elif intake_presentations.get(path) != record["digest"]:
                     raise ValueError(f"{path} の最新の候補提示と粒度確認が一致しません。")
+            if record["type"] == "approval":
+                approval_seen = True
+                if latest_targets is not None:
+                    changed_targets = target_groups(targets) != latest_targets
             if record["type"] == "presentation":
                 shown = check_presentation(project, ident, record)
                 if not Draft202012Validator(TARGETS).is_valid(shown):
                     raise ValueError("差分の targets が不正です。")
-                if first_targets is None:
-                    first_targets = target_groups(shown)
-                    changed_targets = target_groups(targets) != first_targets
-                elif target_groups(shown) != first_targets:
-                    raise ValueError(target_error)
+                shown_groups = target_groups(shown)
+                if latest_targets is not None:
+                    error = target_change_error(shown_groups, latest_targets)
+                    if error:
+                        raise ValueError(error)
+                latest_targets = shown_groups
+                changed_targets = target_change_error(target_groups(targets), latest_targets) is not None
             if record["type"] == "test_plan" and record["version"] != plan_version(ident, record):
                 raise ValueError("test_plan の版が一致しません。網羅性と除外理由を再確認してください。")
             if record["type"] == "implementation" and index <= valid_count:
@@ -287,8 +312,12 @@ def validate_change(project, change):
             if isinstance(record, dict) and record.get("type") == "completion":
                 message = f"{message} {COMPLETION_GUIDANCE}"
             project.issue(category, ident, f"記録 {index} {message}")
-    if changed_targets:
-        project.issue("structure", ident, target_error)
+    if withdrawn_targets is not None and target_groups(targets) != withdrawn_targets:
+        project.issue("structure", ident,
+                      "取り下げた変更の対象は変えられません。新しい変更単位で扱ってください。")
+    elif changed_targets and latest_targets is not None:
+        project.issue("structure", ident,
+                      target_change_error(target_groups(targets), latest_targets) or target_error)
     return change["records"][:valid_count]
 
 

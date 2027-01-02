@@ -202,7 +202,7 @@ SCR の screen_image は画面ページに表示します。Markdown 用の概�
 登録簿参照の内容展開、図と読み方を持ち、スマホ幅では説明中心の表を縦並びにします。
 テスト到達は承認済みあり、接続あり・承認未確認、未承認のみ、削除済みのみ、TEST未接続の5区分です。
 変更対象外の既存TESTへの接続は「接続あり・承認未確認」に数えます。""",
-    "impact": IMAGE_IMPACT + """\n候補を今回に含める場合は、初回提示前に対象（targets）へ候補IDを加えます。
+    "impact": IMAGE_IMPACT + """\n候補を今回に含める場合は、承認前に対象（targets）へ候補IDを加えます。提示後の追加は全体の再レビューと再提示が必要です。
 候補を後続の変更単位へ回す場合は、提示の前後どちらでも impact の action を include にし、
 successor に引き継ぎ先の変更IDを記録します。引き継ぎ先の変更単位を先に作り、その targets に候補IDが必要です。
 後続へ回す意図は successor と reason に残し、見送りの defer には successor を付けません。
@@ -212,7 +212,7 @@ successor に引き継ぎ先の変更IDを記録します。引き継ぎ先の�
 提示記録の追記後に通常の Markdown と HTML を更新し、確認ダイジェストに承認待ちを反映します。
 人向け表示は依頼ID、仕様リビジョン、差分件数、差分と詳細の保存先を示し、--json には差分の全文を含めます。
 --reuse は追記前の生成物を画像も含めて照合します。
-初回の提示で targets の区分とIDが固定されます。対象を変える場合は新しい変更単位で扱います。
+承認記録が無い間は targets へ対象の追加だけができ、追加後は全体の再レビューと再提示が必要です。提示した対象を外す、区分を変える、差し替える場合と、承認後の追加は新しい変更単位で扱います。
 仕様レビューと影響判断の記録は help status を参照してください。""",
     "approve": f"""人が正式に承認した後、最新の提示と現在の仕様リビジョンを照合して承認を記録します。
 対象と上流の画面イメージの内容が変わると提示と承認は失効します。{IMAGE_REAPPROVAL}
@@ -681,7 +681,7 @@ def print_references(units, packs):
 
 NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisions", "references",
              "can_request", "can_approve", "can_implement", "can_withdraw", "confirmation_block", "converge",
-             "route")
+             "route", "handover_confirmations")
 
 
 def slim_state(result, *, human_output=False):
@@ -771,6 +771,10 @@ def human(result, target_id=None):
                 continue
             origin = f"　項目ID {issue['item_id']}" if "item_id" in issue else ""
             print(f"{label}　{issue['target']}　{issue['message']}{origin}")
+    for item in result.get("handover_confirmations", []):
+        overdue = "　期限切れ" if item.get("overdue") else ""
+        print(f"例外を受け入れて完了（実機確認待ち）　{item['change']}　{item.get('target') or ''}"
+              f"　{item['what']}　担当 {item['owner']}　期限 {item.get('due') or 'なし'}{overdue}")
     if result.get("project_revision") and result["command"] != "build":
         print("正本全体の仕様リビジョン", version_text(result["project_revision"]))
     if version_shortened:

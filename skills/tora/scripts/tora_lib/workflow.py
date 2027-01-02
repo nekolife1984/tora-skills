@@ -129,6 +129,10 @@ def recorded_after(records, first, second):
     return next((r is second for r in reversed(records) if r is first or r is second), False)
 
 
+def confirmation_exception(item, waived):
+    return waived.get(item.get("target")) or waived.get(item["what"])
+
+
 def pending(records, revision, on_date):
     questions = set()
     topics = {}
@@ -213,10 +217,10 @@ def collect_pending_sources(nodes, change, unit, records, on_date, scope, checke
     questions, topics, waived = pending(records, unit.get("revision"), on_date)
     sources = []
 
-    def add(kind, source_id, relation, text, blocks, *, question=False):
+    def add(kind, source_id, relation, text, blocks, *, question=False, waived_key=None):
         sources.append(PendingSource(
             ident, aliases.get(text, text), kind, source_id, relation, text, blocks,
-            not question and bool(waived.get(text)), question))
+            not question and bool(waived.get(waived_key) or waived.get(text)), question))
 
     for text in questions:
         add("record", ident, "record", text, "聞き取り", question=True)
@@ -239,7 +243,7 @@ def collect_pending_sources(nodes, change, unit, records, on_date, scope, checke
         for text in item.get("open_questions", []):
             add("item", key, relation, text, "聞き取り", question=True)
         for row in item.get("pending_confirmations", []):
-            add("item", key, relation, row["what"], row["blocks"])
+            add("item", key, relation, row["what"], row["blocks"], waived_key=row.get("target"))
     return tuple(sources)
 
 
@@ -510,7 +514,8 @@ def verification_problems(records, version, required, targets, waived, inputs, a
 
 
 def used_exceptions(records, version, targets, topics, confirmations, waived):
-    used = set(topics) | {item["what"] for item in confirmations}
+    used = set(topics) | {(item.get("target") if waived.get(item.get("target")) else item["what"])
+                          for item in confirmations}
     semantic = {r["target"]: r for r in records
                 if r["type"] == "semantic" and r["implementation"] == version}
     used.update(key for key in targets if semantic[key]["result"] != "pass")
@@ -568,8 +573,20 @@ def completion_problem(records, completion, change):
         return "聞き取り記録と未決事項を確認してください。"
     if any(item not in confirmations for item in recorded_confirmations(topics)):
         return "確認待ちの記録が不足しています。"
-    if any(not waived.get(topic) for topic in topics) or any(not waived.get(item["what"]) for item in confirmations):
+    if any(not waived.get(topic) for topic in topics) or any(
+            not confirmation_exception(item, waived) for item in confirmations):
         return "完了日時点の確認待ちと例外の期限を確認してください。"
+    if any(item.get("target") and not item.get("due") for item in confirmations):
+        return "対象ID付き確認待ちには期限 due が必要です。"
+    if any(item.get("target") and item.get("due")
+           and confirmation_exception(item, waived)["expires"] != item["due"]
+           for item in confirmations):
+        return "確認待ちの期限と例外の期限をそろえてください。"
+    semantic = {r["target"]: r for r in current
+                if r["type"] == "semantic" and r["implementation"] == version}
+    if any(item.get("target") in semantic and semantic[item["target"]]["result"] == "fail"
+           for item in confirmations):
+        return "条件を満たさないことが分かっている対象は、確認待ちとして引き継げません。"
     plan = latest(current, "test_plan")
     boundary = latest(current, "boundary")
     if (not plan or plan_problem(change["id"], plan, impl["tests"])
@@ -798,6 +815,21 @@ def completion_guidance(change, result, topics, waived, confirmations):
     current = [r for r in records if r.get("revision") == result["revision"]]
     if waiting := impact_waiting(result, latest(current, "review"), change, completing=True):
         return stage("検証", waiting, waiting, action="影響候補の対応範囲を判断し、変更記録に追記する")
+    handover_problem = None
+    if any(item.get("target") and not item.get("due") for item in confirmations):
+        handover_problem = "対象ID付き確認待ちには期限 due が必要です。"
+    elif any(item.get("target") and item.get("due") and confirmation_exception(item, waived)
+             and confirmation_exception(item, waived)["expires"] != item["due"]
+             for item in confirmations):
+        handover_problem = "確認待ちの期限と例外の期限をそろえてください。"
+    else:
+        semantic = {r["target"]: r for r in current
+                    if r["type"] == "semantic" and r["implementation"] == result["implementation_version"]}
+        if any(item.get("target") in semantic and semantic[item["target"]]["result"] == "fail"
+               for item in confirmations):
+            handover_problem = "条件を満たさないことが分かっている対象は、確認待ちとして引き継げません。"
+    if handover_problem:
+        return stage("検証", [handover_problem], [handover_problem], kind="confirmation")
     version = result["implementation_version"]
     targets = result["semantic_targets"]
     reason = MISSING_COMPLETION
@@ -814,7 +846,8 @@ def completion_guidance(change, result, topics, waived, confirmations):
         "actor": "<完了者>", "at": "<タイムゾーン付き完了日時>", "evidence": "<完了の証拠>",
         "tests": result["tests"], "semantic_targets": targets,
         "exceptions": used_exceptions(current, version, targets, topics, confirmations, waived),
-        "pending_confirmations": [item for index, item in enumerate(pending_items) if item not in pending_items[:index]],
+        "pending_confirmations": list({(item.get("target") or item["what"]): item
+                                       for item in pending_items}.values()),
         "unresolved": [],
         "impact_candidates": result["impact_candidates"], "impact_basis": result["impact_basis"],
         "impact_decisions": result["impact_decisions"],
@@ -838,10 +871,10 @@ def apply_confirmations(items, state, waived, on_date):
     # 到達済みの工程のうち、最初に止まる工程の確認事項をまとめる。
     confirmations = {}
     for item in items:
-        if not waived.get(item["what"]):
+        if not confirmation_exception(item, waived):
             reason = f"確認待ち（{item['what']}） 担当者 {item['owner']} 必要な証拠 {item['evidence']}"
             phase = item["blocks"]
-            if (item.get("due") and date.fromisoformat(item["due"]) < on_date) or item["what"] in waived:
+            if (item.get("due") and date.fromisoformat(item["due"]) < on_date) or item["what"] in waived or item.get("target") in waived:
                 reason += " 期限切れまたは例外の失効"
                 if phase in ("実装", "検証", "完了"):
                     phase = "承認"
@@ -985,7 +1018,10 @@ def evaluate(project, change, records, deleted, at, active_changes):
     for key in sorted(scope):
         for item in project.nodes.get(key, {}).get("pending_confirmations", []):
             confirmations.append(item)
-            if not waived.get(item["what"]):
+            if item["blocks"] == "完了" and not item.get("due"):
+                project.issue("judgment", ident,
+                              f"確認待ち（{item['what']}）は完了を止めるため期限 due が必要です。", item_id=key)
+            if not confirmation_exception(item, waived):
                 project.issue("judgment", ident, f"確認待ち（{item['what']}）", item_id=key)
     state = derive(project, change, result, questions, topics, waived, at, active_changes)
     state = apply_confirmations(confirmations, state, waived, at.date())
@@ -1192,7 +1228,31 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
         summary["references"].append("references/intake.md")
     if project.errors or not units:
         summary["references"].extend(guides)
-    return {"intake": [], **summary, **outputs, "changes": units}
+    handover = []
+    seen = set()
+    current_rows = [row for node in project.nodes.values()
+                    for row in node.get("pending_confirmations", [])]
+    for unit in units:
+        if unit["phase"] != "完了":
+            continue
+        completion = latest(records[unit["id"]], "completion") or {}
+        for item in completion.get("pending_confirmations", []):
+            # 解消の途中で確認内容の文言が変わっても、対象IDで追えるようにする。
+            # 表示は完了時点の写しではなく、現在の確認待ちの担当・証拠・期限を使う。
+            row = next((row for row in current_rows
+                        if (row.get("target") == item["target"] if item.get("target")
+                            else row["what"] == item["what"] and not row.get("target"))), None)
+            key = item.get("target") or item["what"]
+            if row is None or key in seen:
+                continue
+            seen.add(key)
+            handover.append({"change": unit["id"], "target": row.get("target"),
+                             "what": row["what"], "owner": row["owner"],
+                             "evidence": row["evidence"], "due": row.get("due"),
+                             "overdue": bool(row.get("due")
+                                             and date.fromisoformat(row["due"]) < now.date())})
+    return {"intake": [], **summary, **outputs, "changes": units,
+            "handover_confirmations": handover}
 
 
 def unchanged_bugfix(project, change):

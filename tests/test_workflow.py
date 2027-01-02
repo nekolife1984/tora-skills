@@ -489,7 +489,8 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(nxt["packs"], status["packs"])
         self.assertEqual(set(nxt), {"output_version", "command", "ok", "errors", "warnings", "packs",
                                     "phase", "return_to", "next_actions", "stop_reasons", "human_decisions",
-                                    "references", "route", "changes", "generated_state", "generated_outputs"})
+                                    "references", "route", "changes", "generated_state", "generated_outputs",
+                                    "handover_confirmations"})
         for key in ("phase", "next_actions", "stop_reasons", "human_decisions", "references"):
             self.assertEqual(nxt[key], status[key])
         for key in ("project_revision", "revision", "implementation_version", "review_policy",
@@ -719,7 +720,6 @@ class WorkflowTest(ProjectTest):
             "`records` の `review` や `implementation_review` に書かず、依頼者へのレビュー結果の報告文に「推奨」",
             "利用者範囲の分類で判定する指摘は `assessment` に判断根拠とともに記録する",
             "その利用者範囲で必須にならない指摘は推奨として扱い、報告文でも「推奨」として示す",
-            "依頼者に採用するか確認してから行う。採用・見送りの判断は報告文に残す",
             "`previous_findings` は前回レビューの必須指摘だけであり、推奨指摘は含まない。"
             "推奨指摘は再レビューで解消確認の対象にしない",
         ):
@@ -728,6 +728,31 @@ class WorkflowTest(ProjectTest):
         self.assertIn("必須指摘、利用者範囲による判定のための `assessment`、確認の証拠 `evidence` を書き、推奨指摘は書かない", record)
         self.assertIn("ただし、利用者範囲による判定は、推奨となる場合も `assessment` に残す。", record.splitlines())
         self.assertIn("推奨指摘は仕様レビューと同じく依頼者へのレビュー結果の報告文に「推奨」", verification)
+        cycle = review.split("## 推奨指摘の実施と巡回")[1].split("## ")[0]
+        for text in (
+            "必須指摘が0件になったら",
+            "依頼者に採用するか確認してから修正する",
+            "採用・見送りの判断は報告文に残す",
+            "採用した推奨だけをまとめて修正し、再レビューするまでを1巡",
+            "仕様レビューと実装レビューで別々に数え、既定ではそれぞれ1巡まで",
+            "必須指摘は推奨の上限の対象外",
+            "必須指摘を解消しても推奨の巡回数は戻さない",
+            "当該変更単位で実施せず",
+            "識別子を報告文と完了報告に残す",
+            "見送る場合は理由を報告文に残す",
+            "指定された回数を超えて続ける前に、改めて依頼者に確認する",
+            "追加する巡回数、対象の推奨の件数と内容、差分の規模、再レビューの範囲、後続に送る場合との違いを示して依頼者に確認する",
+            "追加の巡回ごとに確認するか、まとめて上限回数を指定してもらう",
+            "自律モードでも上限は同じ",
+            "採否の判断と理由は [変更記録の `decision`](interview.md#変更提案と判断の記録) に残す",
+            "回数の明示がない場合や指定回数を超える場合は、止めて依頼者に確認する",
+            "推奨の巡回中も [停止条件](../SKILL.md#停止条件) に従う",
+            "委任範囲に推奨の採否が明示されている場合に限り",
+            "委任範囲に巡回数が明示されている場合に限り",
+            "全体レビューに戻す条件に当たる場合は対象範囲全体を確認する",
+        ):
+            self.assertIn(text, cycle)
+        self.assertIn("review.md#推奨指摘の実施と巡回", verification)
 
     def test_user_confirmation_guidance(self):
         root = Path(__file__).resolve().parents[1] / "skills/tora"
@@ -1042,7 +1067,8 @@ class WorkflowTest(ProjectTest):
                      "> - 承認「差分と詳細を確認し、承認します」 → 〈承認後の流れ〉",
                      "> - 修正点「〈項目〉を〈修正内容〉に直してください」 → 今回の範囲内であれば、"
                      "仕様を直し、サブエージェントの再レビュー後に差分と詳細をお見せします。",
-                     ">   変更する項目や追加・更新・削除の区分を変える場合は、今の依頼を取り下げて範囲を変えるか、"
+                     ">   対象の追加だけなら、承認前は同じ変更単位で全体の再レビュー後に差分と詳細をお見せします。",
+                     ">   対象を外す、区分を変える、差し替える場合は、今の依頼を取り下げて範囲を変えるか、"
                      "当初の範囲で進めるかをお聞きします。",
                      ">   範囲を変える場合は、外す項目ごとに仕様の変更を残すか、元に戻すかをお聞きします。",
                      ">   ご回答に沿って仕様を整え、新しい範囲で差分と詳細をお見せします。",
@@ -1192,7 +1218,9 @@ class WorkflowTest(ProjectTest):
         items = old / "definitions/items.yaml"
         source = items.read_text()
         start = source.index("          verification_method:", source.index("      rules:"))
-        items.write_text(source[:start] + source[source.index("      exceptions:", start):])
+        source = source[:start] + source[source.index("      exceptions:", start):]
+        items.write_text("".join(line for line in source.splitlines(keepends=True)
+                                 if "target: {label: 対象ID" not in line))
         definition = old / "definitions/registries.yaml"
         definition.write_text("".join(line for line in definition.read_text().splitlines(keepends=True)
                                       if "deprecated_synonyms:" not in line))
@@ -4331,6 +4359,73 @@ class WorkflowTest(ProjectTest):
                 self.assertEqual(self.run_cli("next")["phase"], "完了")
                 self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
 
+    def test_handover_confirmation_shares_semantic_exception(self):
+        self.sample()
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2, "result": "unknown"})
+        self.append({**self.exception(revision, R2), "implementation": semantic["implementation"]})
+        completion = self.ready()
+        self.assertEqual(completion["pending_confirmations"], [pending])
+        self.assertEqual([e["topic"] for e in completion["exceptions"]], [R2])
+        self.complete()
+        handover = self.run_cli("next")["handover_confirmations"]
+        self.assertEqual(len(handover), 1)
+        self.assertEqual(handover[0]["target"], R2)
+        self.assertEqual(handover[0]["due"], "2099-01-01")
+        self.assertFalse(handover[0]["overdue"])
+        # 解消の途中で文言・担当・期限が変わっても、対象IDで追い、現在の内容で一度だけ示す。
+        updated = {**pending, "what": "実機で再確認", "owner": "承認者", "due": "2099-02-01"}
+        spec = self.req.with_name(f"{SPEC}.yaml")
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [updated]})
+        self.write(spec, {**self.read(spec), "pending_confirmations": [updated]})
+        handover = self.run_cli("next")["handover_confirmations"]
+        self.assertEqual(len(handover), 1)
+        self.assertEqual(handover[0]["what"], "実機で再確認")
+        self.assertEqual(handover[0]["owner"], "承認者")
+        self.assertEqual(handover[0]["due"], "2099-02-01")
+        verification = (Path(__file__).resolve().parents[1]
+                        / "skills/tora/references/verification.md").read_text()
+        for text in ("確認待ちを作る手順は次のとおりである",
+                     "完了記録は手書きせず",
+                     "確認待ちを削除するのは合格を記録するときであり、確認の途中では消さない"):
+            self.assertIn(text, verification)
+
+    def handover_setup(self, pending, result="unknown", topic=None):
+        self.sample()
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1}, {**semantic, "target": R2, "result": result})
+        self.append({**self.exception(revision, topic or pending.get("target") or pending["what"]),
+                     "implementation": semantic["implementation"]})
+
+    def test_handover_confirmation_requires_due(self):
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "target": R2}
+        self.handover_setup(pending)
+        result = self.complete(expected=1)
+        self.assertIn("期限 due が必要", " ".join(result["stop_reasons"]))
+
+    def test_handover_confirmation_rejects_fail(self):
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.handover_setup(pending, result="fail")
+        result = self.complete(expected=1)
+        self.assertIn("引き継げません", " ".join(result["stop_reasons"]))
+
+    def test_handover_confirmation_legacy_exception_by_what(self):
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01"}
+        self.handover_setup(pending, result="pass")
+        self.complete()
+        handover = self.run_cli("next")["handover_confirmations"]
+        self.assertEqual(len(handover), 1)
+        self.assertIsNone(handover[0]["target"])
+
     def test_complete_uses_local_date_even_when_expired_on_execution_day(self):
         revision = self.sample()["revision"]
         expires = date.today() - timedelta(days=1)
@@ -4841,7 +4936,7 @@ class WorkflowTest(ProjectTest):
         self.append({**shown, "type": "approval", "actor": "依頼者", "at": "2026-01-01T00:00:00Z"})
         self.assertIn("取り下げ", self.run_cli("validate", expected=1)["errors"][0]["message"])
         self.write(self.change, {**closed, "targets": {"add": [REQ], "update": [], "delete": []}})
-        self.assertIn("初回の提示", self.run_cli("validate", expected=1)["errors"][0]["message"])
+        self.assertIn("新しい変更単位", self.run_cli("validate", expected=1)["errors"][0]["message"])
         closed["records"][-1]["reason"] = "後から変更"
         self.write(self.change, closed)
         self.assertIn("履歴", self.run_cli("validate", expected=1)["errors"][0]["message"])
@@ -4857,7 +4952,7 @@ class WorkflowTest(ProjectTest):
         self.assertIn("完了", result["message"])
         self.assertEqual(before, self.change.read_bytes())
 
-    def test_request_locks_targets_at_first_presentation(self):
+    def test_targets_can_grow_before_approval_only(self):
         self.sample()
         base = self.run_cli("build")["project_revision"]
         change = self.read(self.change)
@@ -4871,26 +4966,55 @@ class WorkflowTest(ProjectTest):
         unit = self.run_cli("status")
         self.append({"type": "impact", "target": TEST, "actor": "依頼者", "action": "defer",
                      "reason": "変更なし", "revision": unit["revision"], "basis": unit["impact_basis"][TEST]})
-        self.request()
+        shown = self.request()["record"]
         original = self.read(self.change)
-        change["targets"]["update"].append(TEST)
-        self.write(self.change, {**original, "targets": change["targets"],
-                                 "records": original["records"] + [self.review(revision)]})
-        before = self.change.read_bytes()
-        for command in (("status",), ("next",), ("validate",), ("request", "count")):
-            result = self.run_cli(*command, expected=1)
-            self.assertIn("新しい変更単位", result["errors"][0]["message"])
-            self.assertNotIn("can_request", result["changes"][0])
-            self.assertEqual(self.change.read_bytes(), before)
-
-        # 後続の提示が現在の対象と一致していても、初回の提示との違いを検出する。
-        shown, _ = self.approval(revision)
-        self.append(shown)
-        self.assertIn("新しい変更単位", self.run_cli("validate", expected=1)["errors"][0]["message"])
-        self.write(self.change, {**original, "records": original["records"] + [shown]})
-        self.assertIn("新しい変更単位", self.run_cli("validate", expected=1)["errors"][0]["message"])
-        self.write(self.change, {**original, "targets": {"add": [], "update": [], "delete": [SPEC]}})
-        self.assertIn("新しい変更単位", self.run_cli("validate", expected=1)["errors"][0]["message"])
+        # 承認前でも、提示した対象を外す、区分を変えることはできない。
+        for targets in ({"add": [], "update": [TEST], "delete": []},
+                        {"add": [], "update": [], "delete": [SPEC]}):
+            self.write(self.change, {**original, "targets": targets})
+            result = self.run_cli("validate", expected=1)
+            self.assertIn("外す、区分を変える、差し替えることはできません", result["errors"][0]["message"])
+        self.write(self.change, original)
+        # 承認前は対象の追加だけができる。旧提示では承認できず、全体の再レビューになる。
+        grown = {**original, "targets": {"add": [], "update": [SPEC, TEST], "delete": []}}
+        self.write(self.change, grown)
+        unit = self.run_cli("status")["changes"][0]
+        self.assertEqual(unit["phase"], "作成")
+        self.assertEqual(unit["review_prep"]["mode"], "full")
+        self.approve(shown, expected=1)
+        shown2 = self.request()["record"]
+        self.assertNotEqual(shown2["request_id"], shown["request_id"])
+        self.approve(shown2)
+        approved = self.read(self.change)
+        # 承認後の追加は検証エラーになり、復旧手順が示される。
+        self.write(self.change, {**approved, "targets": {"add": [REQ], "update": [SPEC, TEST], "delete": []}})
+        result = self.run_cli("validate", expected=1)
+        self.assertIn("提示時の内容に戻してから取り下げ", result["errors"][0]["message"])
+        # 取り下げ後は、未提示の追加分も含めて対象を変えられない。
+        self.write(self.change, {**original, "targets": {"add": [], "update": [SPEC, TEST], "delete": []}})
+        self.run_cli("withdraw", "count", "--actor", "依頼者", "--reason", "中止",
+                     "--request-id", shown["request_id"])
+        closed = self.read(self.change)
+        self.write(self.change, {**closed, "targets": {"add": [REQ], "update": [SPEC, TEST], "delete": []}})
+        result = self.run_cli("validate", expected=1)
+        self.assertIn("取り下げた変更の対象は変えられません", result["errors"][0]["message"])
+        self.write(self.change, approved)
+        # 提示した対象を外す、区分を変える場合も検証エラーになり、承認後の追加とは文言を分ける。
+        for targets in ({"add": [], "update": [SPEC], "delete": []},
+                        {"add": [], "update": [TEST], "delete": [SPEC]}):
+            self.write(self.change, {**approved, "targets": targets})
+            result = self.run_cli("validate", expected=1)
+            self.assertIn("外す、区分を変える、差し替えることはできません", result["errors"][0]["message"])
+            self.assertNotIn("承認後に変更対象を追加", result["errors"][0]["message"])
+        # 基準版の差し替えと取り下げ記録の対象束縛の案内が消えていないことを確認する。
+        review = (Path(__file__).resolve().parents[1] / "skills/tora/references/review.md").read_text()
+        for text in ("追加する対象についても、基準版で区分が成り立つかを確認する",
+                     "`base_revision` を差し替えてから全体の再レビューと再提示を行う",
+                     "適合する保存済みの版がない場合は、対象を追加せず",
+                     "取り下げ時点の対象 `targets`",
+                     "取り下げ後に現在の対象が記録した `targets` と異なると検証エラーになる",
+                     "対象を記録していない旧い取り下げ記録では、直近の提示の対象と照合する"):
+            self.assertIn(text, review)
 
     def test_approval_survives_unrelated_definition(self):
         self.sample()

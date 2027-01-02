@@ -54,7 +54,8 @@ def withdraw(args, change, unit, result):
     records = change["records"]
     shown = latest(records, "presentation")
     record = {"type": "withdrawal", "request_id": args.request_id, "revision": shown["revision"],
-              "actor": args.actor, "reason": args.reason, "at": args.at or datetime.now().astimezone().isoformat()}
+              "actor": args.actor, "reason": args.reason, "at": args.at or datetime.now().astimezone().isoformat(),
+              "targets": {operation: sorted(ids) for operation, ids in change["targets"].items()}}
     record["withdrawal_digest"] = withdrawal_digest(change["id"], records, record)
     validate_record(record, {})
     check_withdrawal(change["id"], records, record)

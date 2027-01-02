@@ -25,6 +25,8 @@ MIGRATABLE_DEFINITIONS = {
     "7c68a670276ed278cf69b69562ae6f1c063a16175cc48fbc5f352ac419c47daa",
     # SPEC の規則に確認方法と補足を追加する前
     "68f1d44e84c2e86deea302f28eda41dc653988cd47f7cc449f65ff394f30f80a",
+    # 確認待ちに対象IDを追加する前
+    "1009bcb8ed7503b08808a20719ab64576d2577335982c626c7bdcf26ee1abf20",
 }
 CONFIG = Path("specs/tora.yaml")
 SOURCE = Path("specs/yaml")

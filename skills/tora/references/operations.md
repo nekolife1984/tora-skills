@@ -29,6 +29,7 @@ TEST の `upstream` で `verifies` を使い、JOB・DEP・OPS を参照でき�
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 必須、1件以上 | 表 | 満たす要件（satisfies → REQ）、根拠（based_on → DEC・SPEC） |
@@ -61,6 +62,7 @@ TEST の `upstream` で `verifies` を使い、JOB・DEP・OPS を参照でき�
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 必須、1件以上 | 表 | 根拠（based_on → DEC・JOB） |
@@ -90,6 +92,7 @@ TEST の `upstream` で `verifies` を使い、JOB・DEP・OPS を参照でき�
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 必須、1件以上 | 表 | 根拠（based_on → DEC・DEP・JOB） |

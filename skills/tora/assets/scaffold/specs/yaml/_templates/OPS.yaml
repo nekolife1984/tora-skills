@@ -22,6 +22,7 @@ rationale: <理由>
 #   evidence: <必要な証拠>
 #   blocks: <停止する工程>
 #   due: <期限>
+#   target: <対象ID>
 # 用語（任意）
 # uses_terms: []
 # パラメータ（任意）

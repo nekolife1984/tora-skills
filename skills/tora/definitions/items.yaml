@@ -40,6 +40,7 @@ common:
       evidence: {label: 必要な証拠, type: string, required: true, display: inline}
       blocks: {label: 停止する工程, type: string, required: true, display: inline}
       due: {label: 期限, type: string, required: false, display: inline}
+      target: {label: 対象ID, type: string, required: false, display: inline}
   uses_terms: {label: 用語, type: references, required: false, display: list, registry: glossary}
   uses_params: {label: パラメータ, type: references, required: false, display: list, registry: params}
 

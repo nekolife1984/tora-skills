@@ -25,6 +25,7 @@
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 任意 | 表 | 適用方針（governed_by → POL）、根拠（based_on → DEC・REQ） |
@@ -58,6 +59,7 @@
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 必須、1件以上 | 表 | 満たす要件（satisfies → REQ）、根拠（based_on → DEC・SPEC）、適用方針（governed_by → POL） |
@@ -101,6 +103,7 @@
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 必須、1件以上 | 表 | 検証対象（verifies → SPEC・REQ） |
@@ -130,6 +133,7 @@
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 任意 | 表 | 根拠（based_on → REQ・POL・DEC）、置き換える決定（supersedes → DEC） |
@@ -160,6 +164,7 @@
 | `pending_confirmations[].evidence` | 必要な証拠 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].blocks` | 停止する工程 | 文字列 | 必須 | 単記 |  |
 | `pending_confirmations[].due` | 期限 | 文字列 | 任意 | 単記 |  |
+| `pending_confirmations[].target` | 対象ID | 文字列 | 任意 | 単記 |  |
 | `uses_terms` | 用語 | 登録簿参照 | 任意 | 一覧 | 用語集の `term` |
 | `uses_params` | パラメータ | 登録簿参照 | 任意 | 一覧 | パラメータの `name` |
 | `upstream` | 上流 | 上流リンク | 任意 | 表 | 根拠（based_on → DEC・POL） |
