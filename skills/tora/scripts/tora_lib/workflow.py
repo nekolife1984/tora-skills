@@ -40,6 +40,13 @@ REREVIEW_ACTION = "現在の仕様を再レビューし、結果を記録する"
 REVIEW_LABELS = {"review": "仕様レビュー", "implementation_review": "実装レビュー"}
 ERROR_ACTION = "検証エラーを修正して再検証する"
 WITHDRAWAL_GUIDANCE = "人が中止を決めた場合は"
+PARTIAL_REASONS = {
+    "evidence_gap": ("証拠不足", "追加確認や証拠の収集を行い、意味的チェックを再判定する。"
+                     "例外として残す場合は、影響と期限を依頼者または承認者に確認する"),
+    "implementation_gap": ("実装未達", "実装を修正し、check --after で記録し直してから再テストと再判定を行う"),
+    "rejudgeable": ("再判定可能", "証拠を読み直し、意味的チェックを再判定する"),
+    None: ("種類未記録", "partialの理由の種類を判定し、--partial-reason を付けて意味的チェックを記録し直す"),
+}
 POLICY_GUIDANCE = {
     "personal": "個人（personal）は通常利用を中心に考える",
     "limited": "限定（limited）は通常利用に加え、権限とデータの取り違えを確認する",
@@ -476,6 +483,53 @@ def review_limits(records, config):
             for kind, label in REVIEW_LABELS.items() if counts[kind] > limit}
 
 
+def known_unmet(record):
+    """条件を満たさないことが分かっている判定か。実機確認待ちでは引き継げない。"""
+    return record["result"] == "fail" or (
+        record["result"] == "partial" and record.get("partial_reason") == "implementation_gap")
+
+
+def partial_summary(records, version, targets, waived, author, converged=False):
+    """現在の版で最新の判定がpartialの対象を、理由の種類ごとに数える。
+
+    種類が無い既存記録は種類未記録として数える。
+    実装者自身の判定は有効な判定ではないため数えない。
+    例外で受け入れ済みの対象と、まだ残っている対象を分ける。
+    """
+    current = [r for r in records if r.get("implementation") == version]
+    review = latest(current, "implementation_review")
+    semantic = {r["target"]: r for r in current if r["type"] == "semantic"}
+    grouped = {}
+    for key in targets:
+        record = semantic.get(key)
+        if not record or record["result"] != "partial":
+            continue
+        if record["actor"].strip() == author.strip() or (
+                review and record["actor"].strip() == review["author"].strip()):
+            continue
+        reason = record.get("partial_reason")
+        entry = grouped.setdefault(reason, {"targets": [], "pending_targets": [], "accepted_targets": []})
+        entry["targets"].append(key)
+        accepted = (waived.get(key) or {}).get("implementation") == version
+        entry["accepted_targets" if accepted else "pending_targets"].append(key)
+    summary = []
+    for reason, (label, action) in PARTIAL_REASONS.items():
+        if reason not in grouped:
+            continue
+        entry = grouped[reason]
+        pending = entry["pending_targets"]
+        summary.append({
+            "reason": reason, "label": label, "count": len(entry["targets"]),
+            "targets": entry["targets"], "pending_targets": pending,
+            "accepted_targets": entry["accepted_targets"],
+            "next_action": action if pending else (
+                "例外で受け入れ済み。検証が収束してから、影響と期限を確認して完了記録を残す"
+                if not converged else
+                "例外として残すpartialの影響と期限を確認し、完了記録を残す"),
+        })
+    return summary
+
+
 def verification_problems(records, version, required, targets, waived, inputs, author, policy):
     current = [r for r in records if r.get("implementation") == version]
     reasons = []
@@ -501,7 +555,10 @@ def verification_problems(records, version, required, targets, waived, inputs, a
         elif record["result"] == "error":
             reasons.append(f"{key} の意味的チェックでエラーが発生しました。")
         elif record["result"] != "pass" and (waived.get(key) or {}).get("implementation") != version:
-            reason = f"{key} の意味的チェックが未充足です（{record['result']}）。"
+            detail = record["result"]
+            if detail == "partial":
+                detail += f"、{PARTIAL_REASONS[record.get('partial_reason')][0]}"
+            reason = f"{key} の意味的チェックが未充足です（{detail}）。"
             if key in waived and not waived[key]:
                 reason += " 例外の期限切れまたは仕様の版の変更により再判定が必要です。"
             reasons.append(reason)
@@ -585,7 +642,7 @@ def completion_problem(records, completion, change):
         return "確認待ちの期限と例外の期限をそろえてください。"
     semantic = {r["target"]: r for r in current
                 if r["type"] == "semantic" and r["implementation"] == version}
-    if any(item.get("target") in semantic and semantic[item["target"]]["result"] == "fail"
+    if any(item.get("target") in semantic and known_unmet(semantic[item["target"]])
            for item in confirmations):
         return "条件を満たさないことが分かっている対象は、確認待ちとして引き継げません。"
     plan = latest(current, "test_plan")
@@ -838,7 +895,7 @@ def completion_guidance(change, result, topics, waived, confirmations):
     else:
         semantic = {r["target"]: r for r in current
                     if r["type"] == "semantic" and r["implementation"] == result["implementation_version"]}
-        if any(item.get("target") in semantic and semantic[item["target"]]["result"] == "fail"
+        if any(item.get("target") in semantic and known_unmet(semantic[item["target"]])
                for item in confirmations):
             handover_problem = "条件を満たさないことが分かっている対象は、確認待ちとして引き継げません。"
     if handover_problem:
@@ -872,8 +929,10 @@ def converge(unit, errors):
     """検証工程で機械判定できるズレを、完了前の確認として束ねる。原因の分類は行わない。"""
     template = unit.get("completion_template")
     ready = bool(template) and not errors
+    # partialの集計行は対象ごとの停止理由の内訳であり、独立したズレとして数えない。
     blockers = [] if ready else [reason for reason in unit["stop_reasons"]
-                                  if reason != MISSING_COMPLETION]
+                                  if reason != MISSING_COMPLETION
+                                  and not reason.startswith("意味的チェックのpartialが")]
     if not ready and not blockers:
         blockers = ["検証エラーを修正してください。"]
     return {"ready": ready, "blockers": blockers,
@@ -1048,6 +1107,31 @@ def evaluate(project, change, records, deleted, at, active_changes):
         state["next_actions"].append("意図した移動なら人の判断を確認し、check --after --move で対応を記録する")
         if "references/implementation.md" not in state["references"]:
             state["references"].append("references/implementation.md")
+    if state["phase"] == "検証" and result.get("implementation_version"):
+        boundary = result.get("boundary") or latest(
+            [r for r in records if r.get("revision") == result["revision"]], "boundary")
+        if boundary:
+            summary = partial_summary(
+                [r for r in records if r.get("revision") == result["revision"]],
+                result["implementation_version"], result["semantic_targets"], waived, boundary["author"],
+                converged="completion_template" in state)
+            if summary:
+                state["partial_summary"] = summary
+                pending_entries = [entry for entry in summary if entry["pending_targets"]]
+                if pending_entries:
+                    counts = "、".join(f"{entry['label']}{len(entry['pending_targets'])}件"
+                                        for entry in pending_entries)
+                    total = sum(len(entry["pending_targets"]) for entry in pending_entries)
+                    state["stop_reasons"].append(
+                        f"意味的チェックのpartialが{total}件残っています（{counts}）。")
+                    for entry in pending_entries:
+                        state["next_actions"].append(
+                            f"partial（{entry['label']}{len(entry['pending_targets'])}件）: "
+                            f"{entry['next_action']}")
+                elif "completion_template" in state:
+                    counts = "、".join(f"{entry['label']}{entry['count']}件" for entry in summary)
+                    state["next_actions"].append(
+                        f"例外として残すpartial（{counts}）の影響と期限を確認してから完了記録を残す")
     return {**result, **state}
 
 
@@ -1187,6 +1271,12 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
     for unit in units:
         if unit["phase"] == "検証":
             unit["converge"] = converge(unit, project.errors)
+            if not unit["converge"]["ready"]:
+                # 別単位の検証エラーなどで収束が崩れた場合も、完了記録を促さない。
+                for entry in unit.get("partial_summary", []):
+                    if not entry["pending_targets"]:
+                        entry["next_action"] = ("例外で受け入れ済み。検証が収束してから、"
+                                                "影響と期限を確認して完了記録を残す")
     # 描画入力がそろってから照合し、鮮度案内だけを後から反映する。
     guides = [f"references/{name}.md" for name in project.enabled]
     guides.extend(path.as_posix() for path, _ in supplemental_guides(project.definitions, project.enabled))
@@ -1661,7 +1751,7 @@ def apply_waits(unit, waits, *, append=False, cycles=None):
         unit["stop_reasons"].extend(reasons)
         unit["next_actions"].extend(actions)
         return
-    for key in ("can_request", "can_approve", "can_implement", "completion_template"):
+    for key in ("can_request", "can_approve", "can_implement", "completion_template", "partial_summary"):
         unit.pop(key, None)
     decisions = []
     if unit["phase"] == "検証" and unit["human_decisions"]:

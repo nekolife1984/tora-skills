@@ -111,6 +111,7 @@ test_inputs は個別の TEST の入力版、semantic_targets は意味的チェ
 人向け表示は受入条件の件数を示し、検証工程で対象IDを表示します。全工程の一覧は --json で確認できます。
 intake は原典対応表ごとの配列です。取り込み以外では [] です。詳細は help import を参照してください。
 検証工程の変更単位には収束チェック converge が出ます。ready は機械判定できるズレが残っていないこと、blockers は残ったズレの停止理由、exceptions は ready のときに完了記録へ固定される例外の topic です。
+意味的チェックの partial がある検証工程の変更単位には partial_summary が出ます。理由の種類 reason（evidence_gap は証拠不足、implementation_gap は実装未達、rejudgeable は再判定可能、種類が無い既存記録は null で種類未記録）ごとに、件数 count、対象 targets、例外で受け入れ済みの accepted_targets、まだ残っている pending_targets、次の一手 next_action を示します。
 検証がそろうと completion_template に完了記録の雛形が出ます。完了には converge の ready を確認して complete を使います。
 提示済みで未完了の変更は can_withdraw が true なら withdraw で取り下げられます。
 取り下げた変更は工程が「取り下げ」になり、withdrawal に判断者、理由、日時と依頼IDを示します。
@@ -133,6 +134,7 @@ phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）と、
 操作できる場合の can_request、can_approve、can_implement、can_withdraw と、確認待ちで止まっている場合の confirmation_block を示します。
 検証工程の変更単位には収束チェック converge（ready、blockers、exceptions）も示します。complete の前に ready を確認してください。
+意味的チェックの partial がある場合は partial_summary に理由の種類ごとの件数、対象、受け入れ済みと残っている対象、次の一手を示します。種類が無い既存記録は種類未記録として数えます。
 {PREDECESSOR_HELP}
 route は工程の重さの選択（mode、選んだ人 actor、理由 reason）です。route が無い変更単位は mode が standard の通常ルートです。
 changes の各要素も同じ項目だけです。仕様リビジョン、実装の版、レビュー方針、受入条件、
@@ -275,6 +277,7 @@ test は --acceptance と --input も必要です。実行時に確認した対�
 対象と上流の各 SPEC-ID/規則ID を --target に1件ずつ指定します。SPEC がない場合は変更IDで proposal を判定します。
 preserved_behaviors がある場合は変更ID/preserved-番号 も1件ずつ判定します。
 判定者は実装レビューの author と別の担当者にします。pass は充足、partial は部分的、fail は未充足、unknown は不明です。
+partial のときは理由の種類を --partial-reason で指定します。evidence_gap（証拠不足）、implementation_gap（実装未達）、rejudgeable（再判定可能）のいずれかで、partial 以外では指定しません。記録の partial_reason に残ります。
 例外の topic に受入条件、reason に未達内容、impact に影響、actor に受入者を記録してください。
 exception には revision、implementation、expires（YYYY-MM-DD）も必要です。""",
     "complete": f"""status の completion_template は確認用です。収束チェック converge の ready を確認し、例外がある場合は exceptions を確認してから実行します。--actor と --evidence が必要です。
@@ -370,6 +373,9 @@ def parsers():
             parser.add_argument("--actor", help="--plan は網羅性と除外理由の確認者、結果記録はテストの実行者")
         if name == "semantic":
             parser.add_argument("--actor", help="実装者と別に意味的チェックを行った判定者")
+            parser.add_argument("--partial-reason",
+                                choices=["evidence_gap", "implementation_gap", "rejudgeable"],
+                                help="partial の理由の種類（証拠不足、実装未達、再判定可能）。partial のとき必須")
         if name in ("record-test", "semantic"):
             parser.add_argument("--evidence", help="確認の根拠")
         if name == "approve":
@@ -674,6 +680,14 @@ def print_guidance(unit):
                 print("例外として残すズレ", "、".join(converge["exceptions"]))
         else:
             print(f"収束チェック　ズレ{len(converge['blockers'])}件（停止理由を分類して戻す）")
+    for entry in unit.get("partial_summary", []):
+        parts = []
+        if entry["pending_targets"]:
+            parts.append(f"残り{len(entry['pending_targets'])}件 {'、'.join(entry['pending_targets'])}")
+        if entry["accepted_targets"]:
+            parts.append(f"例外で受け入れ済み{len(entry['accepted_targets'])}件 "
+                         f"{'、'.join(entry['accepted_targets'])}")
+        print(f"partial内訳　{entry['label']}{entry['count']}件（{'、'.join(parts)}）")
 
 
 def print_references(units, packs):
@@ -698,6 +712,7 @@ def print_references(units, packs):
 
 NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisions", "references",
              "can_request", "can_approve", "can_implement", "can_withdraw", "confirmation_block", "converge",
+             "partial_summary",
              "route", "handover_confirmations", "predecessor_guidance")
 
 
@@ -960,6 +975,10 @@ def human(result, target_id=None):
                   "→", new["path"], new["anchor"], "判断者", move["actor"], "理由", move["reason"])
     if "target" in record:
         summary = ["判定対象", record["target"], "結果", record["result"]]
+        if "partial_reason" in record:
+            labels = {"evidence_gap": "証拠不足", "implementation_gap": "実装未達",
+                      "rejudgeable": "再判定可能"}
+            summary.extend(["理由の種類", labels[record["partial_reason"]]])
         if "acceptance" in record:
             labels = {"pass": "合格", "fail": "不合格", "unknown": "不明"}
             summary.extend(["受入判定", labels[record["acceptance"]], "実行者"])

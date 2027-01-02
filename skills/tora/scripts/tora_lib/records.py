@@ -74,7 +74,8 @@ RECORDS = {
     "test": {"revision": REVISION, "implementation": REVISION, "target": TEXT,
              "input": REVISION, "acceptance": {"enum": ["pass", "fail", "unknown"]}, **RESULT},
     "semantic": {"revision": REVISION, "implementation": REVISION, "target": TEXT, **RESULT,
-                 "result": {"enum": ["pass", "fail", "unknown", "partial", "error"]}},
+                 "result": {"enum": ["pass", "fail", "unknown", "partial", "error"]},
+                 "partial_reason": {"enum": ["evidence_gap", "implementation_gap", "rejudgeable"]}},
     "implementation_review": {"revision": REVISION, "implementation": REVISION, **REVIEW},
 }
 RECORDS["completion"] = {
@@ -148,7 +149,8 @@ def validate_record(record, presentations):
     if not isinstance(kind, str) or kind not in RECORDS:
         raise ValueError("記録の種別が不明です。")
     optional = {"exception": ("implementation",), "impact": ("successor",), "decision": ("judgment",),
-                "implementation": ("moves",), "withdrawal": ("targets",)}.get(kind, ())
+                "implementation": ("moves",), "withdrawal": ("targets",),
+                "semantic": ("partial_reason",)}.get(kind, ())
     schema = object_schema({"type": TEXT, **RECORDS[kind]}, optional=optional)
     error = next(Draft202012Validator(schema).iter_errors(record), None)
     if error:
@@ -160,6 +162,8 @@ def validate_record(record, presentations):
         raise ValueError("空白だけの記録があります。")
     if kind == "impact" and "successor" in record and record["action"] != "include":
         raise ValueError("successor は include の影響判断に指定してください。")
+    if kind == "semantic" and "partial_reason" in record and record["result"] != "partial":
+        raise ValueError("partial_reason は partial の意味的チェックに指定してください。")
     if kind in ("boundary", "implementation"):
         if any(item["path"] not in record["files"] for item in record["bindings"]):
             raise ValueError("束縛のパスが実装ファイルの範囲外です。")

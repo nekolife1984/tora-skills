@@ -267,12 +267,20 @@ def action(project, args, unit, units, result):
             return test_plan(project, args, change, unit)
         if args.regression or args.exclude:
             raise ValueError("回帰と除外は --plan で指定してください。")
+    partial_reason = getattr(args, "partial_reason", None)
     if args.command == "semantic":
-        if not any((args.target, args.actor, args.result, args.evidence, args.revision, args.implementation)):
+        if not any((args.target, args.actor, args.result, args.evidence, args.revision, args.implementation,
+                    partial_reason)):
             result["message"] = "意味的チェックの判定対象と証拠を表示しました。"
             return
     if not all((args.target, args.actor, args.result, args.evidence, args.revision, args.implementation)):
         raise ValueError("--target、--actor、--result、--evidence、--revision、--implementation を指定してください。")
+    if args.command == "semantic" and args.result == "partial" and not partial_reason:
+        raise ValueError("partial には理由の種類 --partial-reason を指定してください。"
+                         "evidence_gap（証拠不足）、implementation_gap（実装未達）、"
+                         "rejudgeable（再判定可能）のいずれかです。")
+    if args.command == "semantic" and args.result != "partial" and partial_reason:
+        raise ValueError("--partial-reason は partial のときだけ指定してください。")
     if args.revision != unit["revision"] or args.implementation != unit["implementation_version"]:
         stop(result, "仕様または実装の版が変わりました。現在の版を確認してください。")
         return
@@ -295,4 +303,6 @@ def action(project, args, unit, units, result):
     elif args.actor.strip() == unit["boundary"]["author"].strip():
         stop(result, f"{args.target} には実装者と別の判定者が必要です。")
         return
+    if args.command == "semantic" and partial_reason:
+        record["partial_reason"] = partial_reason
     return record

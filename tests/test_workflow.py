@@ -3163,6 +3163,19 @@ class WorkflowTest(ProjectTest):
                         self.assertTrue(units[other]["can_request"])
                         self.assertFalse(waits[other])
 
+    def test_overlap_wait_drops_partial_summary_when_returning_to_approval(self):
+        project = Project(self.root)
+        units = {}
+        for ident in ("first", "second"):
+            project.changes[ident] = {"id": ident, "kind": "change",
+                                      "targets": {"add": [], "update": ["P1"], "delete": []}}
+            units[ident] = {**stage("検証"), "id": ident, "revision": ident, "impact_decisions": {},
+                            "partial_summary": [{"reason": "evidence_gap"}]}
+        serialize(project, list(units.values()), {ident: [] for ident in units})
+        self.assertEqual(units["second"]["phase"], "承認")
+        self.assertNotIn("partial_summary", units["second"])
+        self.assertIn("partial_summary", units["first"])
+
     def test_waiting_approval_reserves_its_entire_scope(self):
         self.sample()
         base = self.read(self.change)
@@ -3237,6 +3250,98 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(self.run_cli("status")["phase"], "検証")
         self.append({**semantic, "target": R2}, {**semantic, "target": R1, "result": "fail"})
         self.assertEqual(self.run_cli("status")["phase"], "検証")
+
+    def test_partial_reason_recorded_and_summarized_by_kind(self):
+        revision = self.sample()["revision"]
+        semantic = self.start_verification(revision)
+        common = ("count", "--revision", revision, "--implementation", semantic["implementation"],
+                  "--target", R1, "--actor", "判定者", "--evidence", "確認結果")
+        before = len(self.read(self.change)["records"])
+        rejected = self.run_cli("semantic", *common, "--result", "partial", expected=2)
+        self.assertIn("--partial-reason", rejected["message"])
+        rejected = self.run_cli("semantic", *common, "--result", "pass",
+                                "--partial-reason", "evidence_gap", expected=2)
+        self.assertIn("partial のときだけ", rejected["message"])
+        self.assertEqual(len(self.read(self.change)["records"]), before)
+
+        recorded = self.run_cli("semantic", *common, "--result", "partial",
+                                "--partial-reason", "evidence_gap")
+        self.assertEqual(recorded["record"]["partial_reason"], "evidence_gap")
+        # 種類が無い既存記録も読め、種類未記録として数える。
+        self.append({**semantic, "target": R2, "result": "partial"})
+        result = self.run_cli("status")
+        self.assertEqual(result["phase"], "検証")
+        summary = result["changes"][0]["partial_summary"]
+        self.assertEqual(
+            [(entry["reason"], entry["label"], entry["count"], entry["pending_targets"],
+              entry["accepted_targets"]) for entry in summary],
+            [("evidence_gap", "証拠不足", 1, [R1], []), (None, "種類未記録", 1, [R2], [])])
+        self.assertEqual(self.run_cli("next")["changes"][0]["partial_summary"], summary)
+        self.assertTrue(any("partialが2件残っています（証拠不足1件、種類未記録1件）" in reason
+                            for reason in result["stop_reasons"]))
+        self.assertTrue(any(R1 in reason and "partial、証拠不足" in reason
+                            for reason in result["stop_reasons"]))
+        self.assertTrue(any("partial（証拠不足1件）" in action and "追加確認" in action
+                            for action in result["next_actions"]))
+        self.assertTrue(any("partial（種類未記録1件）" in action and "--partial-reason" in action
+                            for action in result["next_actions"]))
+        human = self.run_cli("status", human=True)
+        self.assertIn(f"partial内訳　証拠不足1件（残り1件 {R1}）", human)
+        self.assertIn(f"partial内訳　種類未記録1件（残り1件 {R2}）", human)
+
+        for reason, label, action in (("implementation_gap", "実装未達", "実装を修正"),
+                                      ("rejudgeable", "再判定可能", "証拠を読み直し")):
+            with self.subTest(reason=reason):
+                self.append({**semantic, "target": R1, "result": "partial", "partial_reason": reason})
+                entry = self.run_cli("status")["changes"][0]["partial_summary"][0]
+                self.assertEqual((entry["reason"], entry["label"]), (reason, label))
+                self.assertIn(action, entry["next_action"])
+        self.append({**semantic, "target": R1, "result": "partial", "partial_reason": "evidence_gap"})
+
+        waiver = {**self.exception(revision, R1), "implementation": semantic["implementation"]}
+        self.append(waiver)
+        result = self.run_cli("status")
+        summary = result["changes"][0]["partial_summary"]
+        self.assertEqual(summary[0]["accepted_targets"], [R1])
+        self.assertEqual(summary[0]["pending_targets"], [])
+        # 収束前は受け入れ済みの種類でも完了記録を促さない。
+        self.assertIn("検証が収束してから", summary[0]["next_action"])
+        self.assertTrue(any("partialが1件残っています（種類未記録1件）" in reason
+                            for reason in result["stop_reasons"]))
+        self.assertFalse(any("partial（証拠不足" in action for action in result["next_actions"]))
+        # 同じ種類で例外の適用が分かれる場合、人向け内訳で対象を区別できる。
+        self.append({**semantic, "target": R2, "result": "partial", "partial_reason": "evidence_gap"})
+        human = self.run_cli("status", human=True)
+        self.assertIn(f"partial内訳　証拠不足2件（残り1件 {R2}、例外で受け入れ済み1件 {R1}）", human)
+        self.append({**semantic, "target": R2, "result": "partial"})
+
+        self.append({**self.exception(revision, R2), "implementation": semantic["implementation"]})
+        result = self.run_cli("status")
+        self.assertIn("completion_template", result["changes"][0])
+        self.assertTrue(any("例外として残すpartial（証拠不足1件、種類未記録1件）" in action
+                            for action in result["next_actions"]))
+        self.assertFalse(any("partialが" in reason and "残っています" in reason
+                             for reason in result["stop_reasons"]))
+        self.assertTrue(all("完了記録を残す" in entry["next_action"]
+                            and "収束してから" not in entry["next_action"]
+                            for entry in result["changes"][0]["partial_summary"]))
+        # 別の変更単位の検証エラーで収束が崩れたら、完了記録を促さない。
+        broken = self.change.with_name("broken.yaml")
+        self.write(broken, {"id": "broken"})
+        unit = self.run_cli("status", expected=1)["changes"][0]
+        self.assertFalse(unit["converge"]["ready"])
+        self.assertTrue(all("検証が収束してから" in entry["next_action"]
+                            for entry in unit["partial_summary"]))
+        broken.unlink()
+        self.complete()
+
+        base = {**semantic, "target": R1, "result": "partial"}
+        validate_record(base, {})
+        validate_record({**base, "partial_reason": "evidence_gap"}, {})
+        with self.assertRaises(ValueError):
+            validate_record({**base, "result": "pass", "partial_reason": "evidence_gap"}, {})
+        with self.assertRaises(ValueError):
+            validate_record({**base, "partial_reason": "unknown_reason"}, {})
 
     def test_ready_with_stale_outputs_only_needs_completion_record(self):
         revision = self.sample()["revision"]
@@ -5124,12 +5229,15 @@ class WorkflowTest(ProjectTest):
                      "確認待ちを削除するのは合格を記録するときであり、確認の途中では消さない"):
             self.assertIn(text, verification)
 
-    def handover_setup(self, pending, result="unknown", topic=None):
+    def handover_setup(self, pending, result="unknown", topic=None, partial_reason=None):
         self.sample()
         self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
         revision = self.run_cli("status")["revision"]
         semantic = self.start_verification(revision)
-        self.append({**semantic, "target": R1}, {**semantic, "target": R2, "result": result})
+        record = {**semantic, "target": R2, "result": result}
+        if partial_reason:
+            record["partial_reason"] = partial_reason
+        self.append({**semantic, "target": R1}, record)
         self.append({**self.exception(revision, topic or pending.get("target") or pending["what"]),
                      "implementation": semantic["implementation"]})
 
@@ -5144,6 +5252,16 @@ class WorkflowTest(ProjectTest):
         pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
                    "blocks": "完了", "due": "2099-01-01", "target": R2}
         self.handover_setup(pending, result="fail")
+        result = self.complete(expected=1)
+        self.assertIn("引き継げません", " ".join(result["stop_reasons"]))
+
+    def test_handover_confirmation_rejects_implementation_gap(self):
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.handover_setup(pending, result="partial", partial_reason="implementation_gap")
+        result = self.run_cli("status")
+        self.assertNotIn("completion_template", result["changes"][0])
+        self.assertIn("引き継げません", " ".join(result["stop_reasons"]))
         result = self.complete(expected=1)
         self.assertIn("引き継げません", " ".join(result["stop_reasons"]))
 
@@ -5262,12 +5380,15 @@ class WorkflowTest(ProjectTest):
         self.assertEqual(state["phase"], "検証")
         return state
 
-    def outcome(self, unit, target, result="pass", acceptance="pass", actor="判定者", expected=0, human=False):
+    def outcome(self, unit, target, result="pass", acceptance="pass", actor="判定者", expected=0, human=False,
+                partial_reason=None):
         args = ["count", "--revision", unit["revision"], "--implementation", unit["implementation_version"],
                 "--target", target, "--actor", actor, "--evidence", "実行ログ", "--result", result]
         if target.startswith("TEST-"):
             return self.run_cli("record-test", *args, "--acceptance", acceptance,
                                 "--input", unit["test_inputs"][target], expected=expected, human=human)
+        if partial_reason:
+            args.extend(["--partial-reason", partial_reason])
         return self.run_cli("semantic", *args, expected=expected, human=human)
 
     def map_tests(self, *args, expected=0):
@@ -5836,7 +5957,8 @@ class WorkflowTest(ProjectTest):
         self.append(self.implementation_review(current))
         for result in ("partial", "fail", "unknown"):
             with self.subTest(result=result):
-                unit = self.outcome(state, R2, result)
+                unit = self.outcome(state, R2, result,
+                                    partial_reason="evidence_gap" if result == "partial" else None)
                 self.assertIn(result, unit["stop_reasons"][0])
                 self.assertNotIn("completion_template", unit)
         self.append({**self.exception(state["revision"], R2), "implementation": state["implementation_version"],
