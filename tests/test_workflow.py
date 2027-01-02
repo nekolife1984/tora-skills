@@ -450,7 +450,9 @@ class WorkflowTest(ProjectTest):
                             "--plan は網羅性と除外理由の確認者、結果記録はテストの実行者"),
             "semantic": ("SPEC-ID/規則ID", "別の担当者", "実装者と別に意味的チェックを行った判定者"),
             "complete": ("completion_template", "completion_digest", "検証の証拠を確認して完了記録を残す担当者"),
-            "withdraw": ("--request-id", "--actor", "--reason", "取り下げを決めた依頼者または承認者"),
+            "withdraw": ("--request-id", "--actor", "--reason", "取り下げを決めた依頼者または承認者",
+                         "取り下げ時点の対象 targets",
+                         "取り下げ後に現在の対象が記録した targets と異なると検証エラーになる"),
         }
         for cmd in ("init", "pack", "import", "status", "next", "validate", "complete", "build", "context", "impact", "help",
                     "request", "approve", "withdraw", "check", "record-test", "semantic"):
@@ -4391,6 +4393,9 @@ class WorkflowTest(ProjectTest):
                         / "skills/tora/references/verification.md").read_text()
         for text in ("確認待ちを作る手順は次のとおりである",
                      "完了記録は手書きせず",
+                     "同じ対象IDには確認待ちを1件にまとめる",
+                     "同じ対象IDの行が複数あると一部が見えなくなる",
+                     "すでに同じ対象IDの行が複数ある場合は、完了前に1件へまとめる",
                      "確認待ちを削除するのは合格を記録するときであり、確認の途中では消さない"):
             self.assertIn(text, verification)
 
