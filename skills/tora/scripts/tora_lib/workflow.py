@@ -648,6 +648,13 @@ def show_impact(project, change, result):
         result["impact_removed"] = removed
 
 
+def successor_valid(decision, key, ident, changes):
+    """引き継ぎが成立するのは、引き継ぎ先が実在し、候補を対象に含む場合だけ。"""
+    successor = decision.get("successor")
+    return bool(successor and successor != ident and successor in changes
+                and any(key in ids for ids in changes[successor]["targets"].values()))
+
+
 def impact_waiting(result, review, change, *, changes=None, completing=False):
     decisions = result["impact_decisions"]
     reviewed_basis = review["impact_basis"] if review else None
@@ -678,11 +685,11 @@ def impact_waiting(result, review, change, *, changes=None, completing=False):
                 waiting.append(f"{key} の引き継ぎ先の変更IDを impact.successor に記録してください。")
             elif successor == change["id"]:
                 waiting.append(f"{key} の引き継ぎ先には {successor} 以外の変更IDを指定してください。")
-            elif changes is not None:
+            elif changes is not None and not successor_valid(decisions[key], key, change["id"], changes):
                 # 完了後の照合には、完了時に固定した判断だけを使う。
                 if successor not in changes:
                     waiting.append(f"{key} の引き継ぎ先の変更 {successor} がありません。")
-                elif not any(key in ids for ids in changes[successor]["targets"].values()):
+                else:
                     waiting.append(f"{successor} の変更対象に {key} を加えてください。")
     return waiting
 
@@ -733,15 +740,17 @@ def sequence_problem(records, revision, at, policy):
     if not presentation or presentation["revision"] != revision:
         action = "再提示" if presentation else "提示"
         return {**stage("承認", ["現在の版の差分と詳細の提示記録がありません。"], ["提示内容の確認と承認"], "作成",
+                        kind="presentation",
                         action=f"現在の版の差分と詳細を{action}し、人の承認を求める。{PRESENTATION_GUIDANCE}"), "can_request": True}
     if positions["presentation"] < positions["review"]:
         return {**stage("承認", ["仕様レビューの後に差分と詳細を再提示してください。"], ["再提示と承認"],
+                        kind="presentation",
                         action=f"現在の版の差分と詳細を再提示し、人の承認を求める。{PRESENTATION_GUIDANCE}"), "can_request": True}
     if not approval or approval["request_id"] != presentation["request_id"]:
-        return {**stage("承認", ["現在の依頼に対する承認がありません。"], ["承認または保留"], "作成"),
+        return {**stage("承認", ["現在の依頼に対する承認がありません。"], ["承認または保留"], "作成", kind="approval"),
                 "can_request": True, "can_approve": True, "presentation": presentation}
     if positions["approval"] < positions["presentation"]:
-        return stage("承認", ["提示の後に承認を記録してください。"], action="提示後の承認を記録する")
+        return stage("承認", ["提示の後に承認を記録してください。"], action="提示後の承認を記録する", kind="approval")
     if recorded_at(approval) > at:
         return stage("承認", ["完了日時は承認日時以降にしてください。"], action="承認日時以降の完了日時を指定する")
     impl = latest(records, "implementation")
@@ -764,9 +773,12 @@ def derive(project, change, result, questions, topics, waived, at, active_change
     for key in change["targets"]["delete"]:
         if key in project.nodes:
             waiting.append(f"削除対象 {key} が残っています。")
-    if blocked := pending_stage(records, questions, topics, waived, waiting):
-        return blocked
     blocked = sequence_problem(records, revision, at, project.config["review_policy"])
+    if pending := pending_stage(records, questions, topics, waived, waiting):
+        # 確認待ちで止まっても、解消後に残る工程は既存の工程判定から引き継ぐ。
+        if blocked:
+            pending["guidance"]["sequence"] = blocked["guidance"]["kind"]
+        return pending
     if blocked and blocked["phase"] != "実装":
         return blocked
     result["can_implement"] = True
@@ -885,6 +897,8 @@ def apply_confirmations(items, state, waived, on_date):
             # 完了の確認が済むまで検証工程に留まり、重なる変更の承認を待たせる。
             blocked = stage("検証" if phase == "完了" else phase, confirmations[phase], confirmations[phase],
                             kind="confirmation")
+            if state:
+                blocked["guidance"]["sequence"] = state["guidance"].get("sequence", state["guidance"]["kind"])
             if state and phase == state["phase"]:
                 blocked["stop_reasons"].extend(state["stop_reasons"])
                 blocked["human_decisions"].extend(state["human_decisions"])
@@ -1073,7 +1087,8 @@ def select_guidance(unit, records, config, errors, additions):
                                   and previous_review is not None and recorded_after(records, previous_review, shown))
     limits = review_limits(records, config)
     plan["limits"] = limits
-    conditions = list(unit["human_decisions"]) if plan["kind"] == "confirmation" else []
+    # 未決事項で聞き取りに止まる場合も、確認待ちと同じく作成・レビューの前提条件にする。
+    conditions = list(unit["human_decisions"]) if plan["kind"] == "confirmation" or phase == "聞き取り" else []
     plan["conditions"] = conditions
     reasons = unit["stop_reasons"]
     actions = unit["next_actions"]
@@ -1138,7 +1153,15 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
     units = [evaluate(project, change, records[ident], deleted, completed_at if ident == completion_id else now,
                       active_changes)
              for ident, change in project.changes.items()]
-    serialize(project, units, records)
+    # 待機や継続判断で行動が差し替わる前に、本人の工程判定を保存する。
+    own = {unit["id"]: {"phase": unit["phase"], "kind": unit["guidance"]["kind"],
+                        "sequence": unit["guidance"].get("sequence", unit["guidance"]["kind"]),
+                        "confirmation_block": bool(unit.get("confirmation_block")),
+                        "human_decisions": list(unit["human_decisions"])}
+           for unit in units}
+    predecessors = serialize(project, units, records)
+    cycles = handover_cycles(units, records)
+    by_id = {unit["id"]: unit for unit in units}
     sources_by_unit = {}
     for unit in units:
         if unit["phase"] not in ("完了", "取り下げ"):
@@ -1201,6 +1224,31 @@ def workflow(project, completion_id=None, completed_at=None, building=False):
                 actions.insert(0, outputs["generated_outputs"])
             if unit["phase"] == "作成" or (unit["phase"] == "実装" and not project.errors):
                 actions.append(guidance)
+        if origins := predecessors.get(unit["id"]):
+            entries = [
+                predecessor_guidance(by_id[origin], unit, records[origin], records[unit["id"]],
+                                     own[origin], own[unit["id"]], wait,
+                                     has_errors=bool(project.errors), cycles=cycles)
+                for origin, wait in origins.items()
+            ]
+            # 同じ循環への案内は、待機の種類が複数あっても1件にまとめる。
+            seen_cycle = False
+            unit["predecessor_guidance"] = []
+            for entry in entries:
+                if "cycle" in entry:
+                    if seen_cycle:
+                        continue
+                    seen_cycle = True
+                unit["predecessor_guidance"].append(entry)
+            unit["next_actions"].extend(item["message"] for item in unit["predecessor_guidance"])
+        if cycle := cycles.get(unit["id"]):
+            # 作成・レビュー工程でも循環で提示へ進めないことを停止理由と人の判断に出す。
+            reason = cycle_reason(cycle)
+            if reason not in unit["stop_reasons"]:
+                unit["stop_reasons"].append(reason)
+            decision = f"引き継ぎの循環（{'、'.join(cycle['changes'])}）を解消する判断"
+            if decision not in unit["human_decisions"]:
+                unit["human_decisions"].append(decision)
     if project.errors:
         summary = stage("作成", ["検証エラーを修正してください。"], action=ERROR_ACTION, kind="error")
         waiting = [unit for unit in units if unit["human_decisions"]]
@@ -1284,101 +1332,341 @@ def pending_difference(project, change, scope):
         return True
 
 
-def serialize(project, units, records):
-    unfinished = {unit["id"]: unit for unit in units if unit["phase"] not in ("完了", "取り下げ")}
-    scopes = {ident: project.scope(project.changes[ident]) for ident in unfinished}
-    # 根拠の再確認中も、候補ごとの最新の判断で引き継ぎ順序を維持する。
-    handoffs = {ident: set() for ident in unfinished}
-    for ident in unfinished:
+class Wait(NamedTuple):
+    reason: str
+    release: str
+    action: str
+
+
+ERROR_WAIT = Wait("対象または依存先が重なる変更の検証エラー", "再検証", "の検証エラーを修正して再検証する")
+HANDOFF = Wait("引き継ぎ元の変更の完了待ち", "完了", "の完了を待ち、工程を再確認して再開する")
+PARENT_PRESENTATION = Wait("親の提示を優先します", "提示・影響判断", "の影響判断後に工程を再確認する")
+PARENT_IMPACT = Wait("親の影響判断待ち", "影響判断", "の影響判断後に工程を再確認する")
+PARENT_DECISION = Wait("親の対応範囲の判断待ち", "影響判断", "の影響候補の判断を確認し、工程を再確認する")
+PARENT_INTERVIEW = Wait("親の未決事項の解消待ち", "未決事項の解消", "の未決事項を解消し、工程を再確認する")
+PRESENTATION = Wait("対象または依存先が重なる変更の提示待ち", "提示", "の提示後に工程を再確認する")
+CONFIRMATION = Wait("対象または依存先が重なる変更の確認・判断待ち", "確認・判断",
+                    "の確認・判断後に工程を再確認する")
+OVERLAP = Wait("対象または依存先が重なる変更の完了待ち", "完了",
+               "の完了を待ち、対象と依存先の競合が解消したら工程を再確認して再開する")
+
+
+def approval_state(unit, records):
+    if not latest(records, "approval"):
+        return "none"
+    return "valid" if unit["guidance"].get("approval_valid", False) else "expired"
+
+
+def blocker_order(unit, own, *, include_conditions=True):
+    """引き継ぎ元本人の停止条件を、順序の先頭に置く要素として返す。"""
+    ident = unit["id"]
+    plan = unit["guidance"]
+    order = []
+    if plan.get("limits"):
+        order.append(f"{ident}の継続判断")
+    # 提示・承認そのものの人の判断は工程の一部であり、停止条件として重ねない。
+    conditions = own["confirmation_block"] or own["kind"] == "confirmation" or (
+        own["human_decisions"] and own["kind"] not in ("presentation", "approval"))
+    if include_conditions and conditions:
+        order.append(f"{ident}の確認・判断")
+    elif not include_conditions and own["confirmation_block"]:
+        order.append(f"{ident}の確認・判断")
+    if plan["kind"] == "check":
+        order.append(f"{ident}のレビュー準備の問題解消")
+    return order
+
+
+def handover_edges(units, records):
+    """明示的な引き継ぎ（include と successor）で、引き継ぎ先が待つ辺を返す。"""
+    unfinished = {unit["id"] for unit in units if unit["phase"] not in ("完了", "取り下げ")}
+    edges = []
+    for ident in sorted(unfinished):
+        # 根拠の再確認中も、候補ごとの最新の判断で引き継ぎ順序を維持する。
         for decision in impact_decisions(records[ident]).values():
             successor = decision.get("successor")
             if decision["action"] == "include" and successor in unfinished and successor != ident:
-                handoffs[successor].add(ident)
+                edges.append({"change": ident, "target": decision["target"], "successor": successor})
+    return sorted(edges, key=lambda edge: (edge["change"], edge["target"], edge["successor"]))
+
+
+def handover_cycles(units, records):
+    """引き継ぎが循環する変更単位の組を、構成員ごとに返す。
+
+    循環の中では全単位が相手の完了を待つため、どの単位も提示・承認へ進めない。
+    """
+    edges = handover_edges(units, records)
+    graph = defaultdict(set)
+    for edge in edges:
+        graph[edge["change"]].add(edge["successor"])
+
+    def reachable(start):
+        seen = set()
+        stack = list(graph[start])
+        while stack:
+            node = stack.pop()
+            if node not in seen:
+                seen.add(node)
+                stack.extend(graph[node] - seen)
+        return seen
+
+    cycles = {}
+    grouped = set()
+    for ident in sorted(graph):
+        if ident in grouped:
+            continue
+        members = {other for other in reachable(ident)
+                   if other != ident and ident in reachable(other)}
+        if not members:
+            continue
+        members.add(ident)
+        grouped |= members
+        cycle = {"changes": sorted(members),
+                 "handoffs": [edge for edge in edges
+                              if edge["change"] in members and edge["successor"] in members]}
+        for member in members:
+            cycles[member] = cycle
+    return cycles
+
+
+def cycle_reason(cycle):
+    return f"明示的な引き継ぎが循環しています（{'、'.join(cycle['changes'])}）"
+
+
+def cycle_message(cycle):
+    handoffs = "、".join(f"{edge['change']}の{edge['target']}→{edge['successor']}"
+                          for edge in cycle["handoffs"])
+    return (f"{cycle_reason(cycle)}。このままでは循環する変更単位の提示・承認へ進めません。"
+            f"見直すべき引き継ぎ判断は「{handoffs}」です。"
+            "少なくとも1件について、引き継ぎ先を変更するか、対象に含める形へ見直すか、"
+            "見送り（defer）へ判断を記録し直して循環を解消し、工程を再確認してください。")
+
+
+def predecessor_guidance(origin, successor, records, successor_records, own, successor_own, wait,
+                         *, has_errors, cycles=None):
+    ident = origin["id"]
+    target = successor["id"]
+    approval = approval_state(origin, records)
+    successor_approval = approval_state(successor, successor_records)
+    label = {"none": "未承認です", "valid": "承認は有効です", "expired": "承認は失効しています"}[approval]
+    cycles = cycles or {}
+    origin_cycle = cycles.get(ident)
+    successor_cycle = cycles.get(target)
+    if origin_cycle and origin_cycle is successor_cycle:
+        # 引き継ぎでも範囲の競合でも、相手の完了を先に案内しても解除できないため、
+        # 循環そのものの直し方を示す。
+        order = ["循環する引き継ぎ判断の見直し", f"{target}の工程を再確認"]
+        message = cycle_message(origin_cycle)
+        if has_errors:
+            order.insert(0, "検証エラーの修正・再検証")
+            message = f"検証エラーを修正して再検証してください。{message}"
+        message += f"順序は「{' → '.join(order)}」です。"
+        return {"change": ident, "phase": own["phase"], "approval": approval,
+                "completion": "missing", "order": order, "message": message,
+                "cycle": origin_cycle["changes"], "cycle_handoffs": origin_cycle["handoffs"]}
+    if wait.release == "完了":
+        order = blocker_order(origin, own) + completion_order(
+            origin, successor, approval, successor_approval, own, successor_own)
+    elif wait in (PRESENTATION, CONFIRMATION):
+        # 独立したバグ修正は先行変更が承認可能になると待機が解けるため、完了までは求めない。
+        order = blocker_order(origin, own, include_conditions=True)
+        if wait == PRESENTATION:
+            order.append(f"{ident}の提示")
+        order.append(f"{target}の工程を再確認")
+    else:
+        # 解除条件そのものを停止条件として重ねず、解消後の工程再確認で順序を決め直す。
+        order = blocker_order(origin, own, include_conditions=False) + [
+            f"{ident}の{wait.release}", f"{target}の工程を再確認"]
+    message = f"引き継ぎ元の{ident}は{own['phase']}工程で、完了記録は未記録です。{label}。"
+    if has_errors:
+        message += "検証エラー解消後の"
+    else:
+        if wait.release != "完了":
+            message += f"{wait.reason}。"
+        plan = successor["guidance"]
+        if plan.get("limits"):
+            message += "継続が決まった後の"
+        elif plan.get("conditions") or successor.get("confirmation_block"):
+            message += "確認・判断が済んだ後の"
+        elif plan["kind"] == "check":
+            message += "レビュー準備の問題を解消した後の"
+        elif wait.release == "完了" and successor_own["phase"] in ("作成", "レビュー"):
+            message += f"{target}の作成とレビューは進められます。"
+    # 循環の外との案内でも、循環が残る間は完了・提示へ進めないことを落とさない。
+    involved = []
+    for cycle in (origin_cycle, successor_cycle):
+        if cycle and cycle not in involved:
+            involved.append(cycle)
+    if involved:
+        order.insert(0, "循環する引き継ぎ判断の見直し")
+        names = "と".join(f"（{'、'.join(cycle['changes'])}）" for cycle in involved)
+        message += f"ただし引き継ぎの循環{names}の解消も必要です。"
+    message += f"順序は「{' → '.join(order)}」です。"
+    return {"change": ident, "phase": own["phase"], "approval": approval,
+            "completion": "missing", "order": order, "message": message}
+
+
+def completion_tail(unit, own, approval):
+    ident = unit["id"]
+    if unit.get("converge", {}).get("ready"):
+        return f"{ident}の完了記録"
+    if approval == "valid" and own["phase"] == "検証":
+        return f"{ident}の検証・完了記録"
+    return f"{ident}の実装・検証・完了記録"
+
+
+def completion_order(origin, successor, approval, successor_approval, own, successor_own):
+    ident = origin["id"]
+    target = successor["id"]
+    order = []
+    if approval != "valid":
+        remaining = {"approval": ["承認"], "presentation": ["提示", "承認"]}
+        actions = remaining.get(own["sequence"], ["レビュー", "提示", "承認"])
+        prefix = "再" if approval == "expired" else ""
+        order.append(f"{ident}の" + "・".join(prefix + action for action in actions))
+    order.append(completion_tail(origin, own, approval))
+    # 後続が提示済み・承認済みなら、済んだ提示を順序に再度入れない。
+    if successor_approval == "valid":
+        order.append(completion_tail(successor, successor_own, successor_approval))
+    else:
+        prefix = "再" if successor_approval == "expired" else ""
+        actions = ["承認"] if successor_own["sequence"] == "approval" else ["提示", "承認"]
+        order.append(f"{target}の" + "・".join(prefix + action for action in actions))
+    return order
+
+
+def serialize(project, units, records):
+    unfinished = {unit["id"]: unit for unit in units if unit["phase"] not in ("完了", "取り下げ")}
+    scopes = {ident: project.scope(project.changes[ident]) for ident in unfinished}
+    # 引き継ぎ先の実在は取り下げを除く変更単位で判定し、影響判断待ちと同じ条件を使う。
+    existing = {unit["id"]: project.changes[unit["id"]] for unit in units if unit["phase"] != "取り下げ"}
+    cycles = handover_cycles(units, records)
+    waits = {ident: {} for ident in unfinished}
+    for edge in handover_edges(units, records):
+        waits[edge["successor"]][edge["change"]] = HANDOFF
     invalid = {error["target"] for error in project.errors}
     invalid_units = {ident for ident, scope in scopes.items() if ident in invalid or scope & invalid}
     approved = {ident for ident in unfinished if latest(records[ident], "approval")}
     phases = ("承認", "実装", "検証")
     creating_with_errors = {ident for ident in invalid_units if unfinished[ident]["phase"] == "作成"}
-    active = [unit for ident, unit in unfinished.items()
-              if unit["phase"] in phases or ident in approved or ident in creating_with_errors]
-    # 子の追加では、承認前でも上流を変更中の親の判断を待つ。
-    # 検証エラーのある親は別に扱い、承認済みの範囲だけを先行予約する。
-    parents = {}
-    for ident, unit in unfinished.items():
-        if ident in approved or ident in invalid_units:
+    active = approved | {ident for ident, unit in unfinished.items() if unit["phase"] in phases}
+    # 親の提示・影響判断と明示的な引き継ぎは、範囲の予約に先立って方向を決める。
+    for parent, unit in unfinished.items():
+        if parent in approved or parent in invalid_units or unit["phase"] not in ("聞き取り", "作成", "承認"):
             continue
-        candidates = set(project.candidates(project.changes[ident]))
-        if unit["phase"] in ("聞き取り", "作成"):
-            parents[ident] = candidates
-        elif unit["phase"] == "承認":
-            # レビュー後に増えた未判断の子は、変更IDの順序にかかわらず親の提示を優先する。
-            parents[ident] = candidates - unit["impact_decisions"].keys()
-    # 承認済みのバグ修正は先行順位を保ち、後続の未承認差分を待たない。
-    independent = {unit["id"] for unit in active if unit["id"] not in approved and unit["id"] not in invalid_units
-                   and unchanged_bugfix(project, project.changes[unit["id"]])}
+        candidates = set(project.candidates(project.changes[parent]))
+        if unit["phase"] == "承認":
+            # 提示済みの親に残るのは影響判断だけであり、提示を再度求めない。
+            presented = unit["guidance"].get("sequence", unit["guidance"]["kind"]) == "approval"
+            wait = PARENT_IMPACT if presented else PARENT_PRESENTATION
+        elif unit["phase"] == "作成":
+            wait = PARENT_DECISION
+        else:
+            # 聞き取り中は影響判断がまだ閉じておらず、完了までの順序は決められない。
+            # 未決事項の解消後に工程を再確認し、その時点の予約で順序を示す。
+            wait = PARENT_INTERVIEW
+        if unit["phase"] in ("作成", "承認"):
+            # 現在の根拠で判断済みの候補は、済んだ影響判断を再度求めない。
+            # include は引き継ぎ先が実在し候補を対象に含む場合だけ判断が閉じている。
+            candidates -= {key for key, decision in unit["impact_decisions"].items()
+                           if decision.get("basis") == unit.get("impact_basis", {}).get(key)
+                           and (decision.get("action") != "include"
+                                or successor_valid(decision, key, parent, existing))}
+        # 作成・聞き取り中の親への判断待ちは、子が提示に進む時点で発生する。
+        children = unfinished.keys() if wait in (PARENT_PRESENTATION, PARENT_IMPACT) else active
+        for ident in children - approved - {parent}:
+            if candidates.intersection(project.changes[ident]["targets"]["add"]) and ident not in waits[parent]:
+                waits[ident].setdefault(parent, wait)
+    # 独立したバグ修正は、予約できなかった単位の未承認差分も確認する。
+    independent = {ident for ident in unfinished.keys() - approved - invalid_units
+                   if unfinished[ident]["phase"] != "聞き取り"
+                   and unchanged_bugfix(project, project.changes[ident])}
+    for ident in independent:
+        for other in unfinished.keys() - approved - {ident}:
+            if other in waits[ident] or ident in waits[other] or not scopes[other] & scopes[ident]:
+                continue
+            if pending_difference(project, project.changes[other], scopes[ident]):
+                waits[ident][other] = OVERLAP
+
+    ranks = {ident: priority(records[ident], unit, independent=ident in independent)
+             for ident, unit in unfinished.items()}
     occupied = {}
-    for unit in sorted(active, key=lambda u: priority(records[u["id"]], u, independent=u["id"] in independent)):
-        ident = unit["id"]
+    # 同じ相手の検証エラーと承認済み範囲の完了待ちは併存する。
+    errors = {ident: {other for other in invalid_units - {ident} if scopes[ident] & scopes[other]}
+              for ident in unfinished}
+    # 作成・レビュー中の予告は、実際の予約が確定してから同じ範囲で判定する。
+    for ident in sorted(active, key=ranks.get) + sorted(unfinished.keys() - active, key=ranks.get):
         scope = scopes[ident]
-        added = project.changes[ident]["targets"]["add"]
-        waiting_for = handoffs[ident]
-        overlaps = {occupied[key] for key in scope if key in occupied} - waiting_for
-        if ident in independent:
-            overlaps = {other for other in overlaps
-                        if other in approved or not unfinished[other].get("can_approve")}
-            # 共通の依存先で完了待ちになり、occupied に登録されない単位の差分も確認する。
-            overlaps.update(other for other in unfinished.keys() - approved - waiting_for - {ident}
-                            if scopes[other] & scope
-                            and pending_difference(project, project.changes[other], scope))
-        if ident not in approved and ident not in creating_with_errors and not (overlaps or waiting_for):
-            overlaps.update(parent for parent, candidates in parents.items() if candidates.intersection(added))
-        errors = {other for other in invalid_units - {ident} if scopes[other] & scope}
-        if ident in approved or (ident not in creating_with_errors and not (waiting_for or overlaps or errors)):
+        overlaps = {occupied[key] for key in scope if key in occupied}
+        for other in overlaps:
+            if ident in waits[other]:
+                continue
+            if ident in independent and other not in approved:
+                if unfinished[other].get("can_approve"):
+                    continue
+                # 範囲内の差分がある競合は完了待ちを先に記録済みであり、ここでは承認可能化で解ける競合を扱う。
+                sequence = unfinished[other]["guidance"].get(
+                    "sequence", unfinished[other]["guidance"]["kind"])
+                waits[ident].setdefault(other, CONFIRMATION if sequence == "approval" else PRESENTATION)
+                continue
+            waits[ident].setdefault(other, OVERLAP)
+        # 承認履歴のある単位は待機中でも、先行予約に含まれない範囲をすべて確保する。
+        if ident in approved or (ident in active and not waits[ident] and not errors[ident]
+                                 and ident not in creating_with_errors):
             for key in scope:
                 occupied.setdefault(key, ident)
+
+    predecessors = {}
+    for ident, unit in unfinished.items():
+        relations = [(other, ERROR_WAIT) for other in errors[ident]] + list(waits[ident].items())
+        # 循環する引き継ぎは、検証エラー中でも直し方の案内を落とさない。
+        predecessors[ident] = {other: wait for other, wait in sorted(relations, key=lambda item: ranks[item[0]])
+                               if other not in invalid_units
+                               or (cycles.get(ident) is cycles.get(other) and ident in cycles)}
         if ident in creating_with_errors:
-            overlaps &= approved
-            waiting_for = waiting_for & approved
-            errors = set()
-        elif unit["phase"] not in phases:
-            continue
-        if not (waiting_for or overlaps or errors):
-            continue
-        for key in ("can_request", "can_approve", "can_implement", "completion_template"):
-            unit.pop(key, None)
-        reasons = []
-        actions = []
-        if errors:
-            names = "、".join(sorted(errors))
-            reasons.append(f"対象または依存先が重なる変更の検証エラー（{names}）")
-            actions.append(f"{names} の検証エラーを修正して再検証する")
-        if waiting_for:
-            names = "、".join(sorted(waiting_for))
-            reasons.append(f"引き継ぎ元の変更の完了待ち（{names}）")
-            actions.append(f"{names} の完了を待ち、工程を再確認して再開する")
-        presenting = {key for key in overlaps if unfinished[key]["phase"] == "承認"
-                      and parents.get(key, set()).intersection(added)}
-        if presenting:
-            names = "、".join(sorted(presenting))
-            reasons.append(f"親の提示を優先します（{names}）")
-            actions.append(f"{names} の影響判断後に工程を再確認する")
-            overlaps -= presenting
-        if overlaps:
-            conflicts = "、".join(sorted(overlaps))
-            if all(unfinished[key]["phase"] == "作成" and key not in approved for key in overlaps):
-                reasons.append(f"親の対応範囲の判断待ち（{conflicts}）")
-                actions.append(f"{conflicts} の影響候補の判断を確認し、工程を再確認する")
-            else:
-                reasons.append(f"対象または依存先が重なる変更の完了待ち（{conflicts}）")
-                actions.append(f"{conflicts} の完了を待ち、対象と依存先の競合が解消したら工程を再確認して再開する")
-        if ident in creating_with_errors:
-            unit["stop_reasons"].extend(reasons)
-            unit["next_actions"].extend(actions)
-            continue
-        decisions = []
-        if unit["phase"] == "検証" and unit["human_decisions"]:
-            reasons.extend(unit["stop_reasons"])
-            decisions = unit["human_decisions"]
-        unit.update(stage("承認" if waiting_for or overlaps or presenting else "作成", reasons, decisions,
-                          kind="dependency"))
-        unit["next_actions"] = actions
+            # 作成中の検証エラーには、承認済みの範囲との競合だけを追記する。
+            relevant = [(other, wait) for other, wait in relations if other in approved and wait != ERROR_WAIT]
+            apply_waits(unit, relevant, append=True, cycles=cycles)
+        elif unit["phase"] in phases:
+            apply_waits(unit, relations, cycles=cycles)
+    return predecessors
+
+
+def apply_waits(unit, waits, *, append=False, cycles=None):
+    if not waits:
+        return
+    cycles = cycles or {}
+    cycle = cycles.get(unit["id"])
+    reasons = []
+    actions = []
+    cycle_shown = False
+    for rule in (ERROR_WAIT, HANDOFF, PARENT_PRESENTATION, PARENT_IMPACT, PARENT_DECISION,
+                 PARENT_INTERVIEW, PRESENTATION, CONFIRMATION, OVERLAP):
+        idents = sorted(ident for ident, wait in waits if wait == rule)
+        if cycle and rule != ERROR_WAIT:
+            # 循環内では相手の完了を待っても解除できないため、待機の種類によらず
+            # 循環の見直しを案内する。検証エラーの修正案内はそのまま残す。
+            cyclic = [ident for ident in idents if cycles.get(ident) is cycle]
+            if cyclic:
+                if not cycle_shown:
+                    reasons.append(cycle_reason(cycle))
+                    actions.append("循環する引き継ぎ判断のうち少なくとも1件を見直して循環を解消し、"
+                                   "工程を再確認する")
+                    cycle_shown = True
+                idents = [ident for ident in idents if ident not in cyclic]
+        names = "、".join(idents)
+        if names:
+            reasons.append(f"{rule.reason}（{names}）")
+            actions.append(f"{names} {rule.action}")
+    if append:
+        unit["stop_reasons"].extend(reasons)
+        unit["next_actions"].extend(actions)
+        return
+    for key in ("can_request", "can_approve", "can_implement", "completion_template"):
+        unit.pop(key, None)
+    decisions = []
+    if unit["phase"] == "検証" and unit["human_decisions"]:
+        reasons.extend(unit["stop_reasons"])
+        decisions = unit["human_decisions"]
+    phase = "作成" if all(wait == ERROR_WAIT for _, wait in waits) else "承認"
+    unit.update(stage(phase, reasons, decisions, kind="dependency"))
+    unit["next_actions"] = actions

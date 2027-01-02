@@ -28,7 +28,7 @@ from tora_lib.records import validate_record
 from tora_lib.revision import implementation, snapshot, specification
 from tora_lib.testing import make_plan
 from tora_lib.workflow import collect_pending_sources, confirmation_rows, load_changes, review_topics, unchanged_bugfix
-from tora_lib.workflow import completion_digest, completion_problem, review_problem
+from tora_lib.workflow import completion_digest, completion_problem, handover_cycles, review_problem, serialize, stage
 
 REQ = "REQ-COUNT-001"
 SPEC = "SPEC-COUNT-001"
@@ -2525,14 +2525,135 @@ class WorkflowTest(ProjectTest):
             blocked = self.run_cli("request", "count", expected=1)
             self.assertIn("完了待ち（earlier）", " ".join(blocked["stop_reasons"]))
             self.write(self.change, change)
+
+        def assert_no_wait(phase):
+            for command in ("status", "next"):
+                bugfix, prior = self.run_cli(command)["changes"]
+                self.assertEqual(bugfix["phase"], phase)
+                self.assertEqual(bugfix.get("can_request", False), phase == "承認")
+                self.assertTrue(prior["can_approve"])
+                for unit in (bugfix, prior):
+                    self.assertNotIn("predecessor_guidance", unit)
+                    self.assertNotIn("完了待ち", "".join(unit["stop_reasons"]))
+                self.assertNotIn("引き継ぎ元", self.run_cli(command, human=True))
+
+        assert_no_wait("レビュー")
         current = self.run_cli("status")["changes"][0]
         self.append(self.review(current["revision"], current["impact_basis"]))
+        assert_no_wait("承認")
         requested = self.run_cli("request", "count")
         self.assertTrue(requested["changes"][0]["can_approve"])
         self.assertTrue(requested["changes"][1]["can_approve"])
+        for unit in requested["changes"]:
+            self.assertNotIn("predecessor_guidance", unit)
         self.assertEqual(self.approve(requested["record"])["changes"][0]["phase"], "実装")
         self.run_cli("approve", "earlier", "--request-id", shown["request_id"],
                      "--actor", "依頼者", expected=1)
+
+    def test_bugfix_waits_for_presentation_not_completion_of_test_change(self):
+        change = self.bugfix()
+        test = self.req.with_name(f"{TEST}.yaml")
+        self.write(test, {**self.read(test), "title": "先行単位のテスト変更"})
+        prior = {**change, "id": "earlier", "kind": "change", "proposal": "テストの題名を変更する。",
+                 "targets": {"add": [], "update": [TEST], "delete": []},
+                 "records": change["records"][:1]}
+        del prior["symptom"], prior["reproduction"], prior["preserved_behaviors"]
+        path = self.change.with_name("earlier.yaml")
+        self.write(path, prior)
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        self.defer_impacts(units["count"])
+        self.append(self.review(units["count"]["revision"], units["count"]["impact_basis"]))
+        prior["records"].extend(
+            {"type": "impact", "actor": "依頼者", "target": key,
+             "revision": units["earlier"]["revision"], "basis": basis,
+             "action": "defer", "reason": "影響なし"}
+            for key, basis in units["earlier"]["impact_basis"].items())
+        prior["records"].append(self.review(units["earlier"]["revision"],
+                                            units["earlier"]["impact_basis"]))
+        self.write(path, prior)
+        for command in ("status", "next"):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            self.assertTrue(units["earlier"]["can_request"])
+            self.assertNotIn("can_request", units["count"])
+            self.assertIn("提示待ち（earlier）", " ".join(units["count"]["stop_reasons"]))
+            self.assertNotIn("完了待ち", "".join(units["count"]["stop_reasons"]
+                                                 + units["count"]["next_actions"]))
+            guidance, = units["count"]["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["earlierの提示", "countの工程を再確認"])
+            self.assertNotIn("predecessor_guidance", units["earlier"])
+        self.run_cli("request", "count", expected=1)
+        self.run_cli("request", "earlier")
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        self.assertTrue(units["earlier"]["can_approve"])
+        self.assertTrue(units["count"]["can_request"])
+        self.assertNotIn("predecessor_guidance", units["count"])
+        self.run_cli("request", "count")
+
+    def test_bugfix_predecessor_guidance_for_handoff_and_approved_overlap(self):
+        change = self.bugfix()
+        prior = {**change, "id": "earlier", "kind": "change",
+                 "targets": {"add": [], "update": [REQ], "delete": []},
+                 "records": change["records"][:1]}
+        del prior["symptom"], prior["reproduction"]
+        path = self.change.with_name("earlier.yaml")
+        self.write(path, prior)
+        bugfix, earlier = self.run_cli("status")["changes"]
+        self.append(self.review(bugfix["revision"], bugfix["impact_basis"]))
+        impact = {"type": "impact", "target": SPEC, "revision": earlier["revision"],
+                  "basis": earlier["impact_basis"][SPEC], "actor": "依頼者"}
+        handoff = {**impact, "action": "include", "reason": "仕様の修正を引き継ぐ", "successor": "count"}
+        defer = {**impact, "action": "defer", "reason": "別件"}
+        review = self.review(earlier["revision"], earlier["impact_basis"])
+        shown, approval = self.approval(earlier["revision"], ident="earlier")
+        for decision, history, expected in ((handoff, [shown], "none"),
+                                            (defer, [shown, approval], "valid")):
+            self.write(path, {**prior, "records": prior["records"] + [decision, review, *history]})
+            for command in ("status", "next"):
+                bugfix, earlier = self.run_cli(command)["changes"]
+                guidance, = bugfix["predecessor_guidance"]
+                self.assertEqual((guidance["change"], guidance["approval"]), ("earlier", expected))
+                self.assertIn("完了待ち（earlier）", " ".join(bugfix["stop_reasons"]))
+                self.assertNotIn("predecessor_guidance", earlier)
+
+    def test_bugfix_handoff_to_added_test_only_guides_successor(self):
+        self.bugfix()
+        path, child = self.add_child_test()
+        child.update(kind="new", base_revision="empty")
+        del child["symptom"], child["reproduction"], child["preserved_behaviors"]
+        self.write(path, child)
+        target = child["targets"]["add"][0]
+        bugfix, _ = self.run_cli("status")["changes"]
+        self.append({"type": "impact", "target": target, "revision": bugfix["revision"],
+                     "basis": bugfix["impact_basis"][target], "action": "include",
+                     "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "extra"})
+        for command in ("status", "next"):
+            bugfix, extra = self.run_cli(command)["changes"]
+            self.assertEqual((bugfix["phase"], extra["phase"]), ("レビュー", "レビュー"))
+            self.assertNotIn("predecessor_guidance", bugfix)
+            guidance, = extra["predecessor_guidance"]
+            self.assertEqual(guidance["change"], "count")
+
+    def test_presented_bugfix_defers_to_reviewed_added_test(self):
+        self.bugfix()
+        self.assertEqual(self.request()["delta"]["changes"], [])
+        path, child = self.add_child_test()
+        child.update(kind="new", base_revision="empty")
+        del child["symptom"], child["reproduction"], child["preserved_behaviors"]
+        self.write(path, child)
+        bugfix, extra = self.run_cli("status")["changes"]
+        self.defer_impacts(bugfix)
+        child["records"].append(self.review(extra["revision"], extra["impact_basis"]))
+        self.write(path, child)
+
+        for command in ("status", "next"):
+            bugfix, extra = self.run_cli(command)["changes"]
+            self.assertNotIn("can_request", bugfix)
+            self.assertTrue(extra["can_request"])
+            guidance, = bugfix["predecessor_guidance"]
+            self.assertEqual(guidance["change"], "extra")
+            self.assertIn(guidance["message"], bugfix["next_actions"])
+            self.assertNotIn("predecessor_guidance", extra)
+            self.assertNotIn("countの完了", "".join(extra["next_actions"]))
 
     def test_approved_bugfix_keeps_priority_over_added_test(self):
         change = self.bugfix()
@@ -2612,6 +2733,12 @@ class WorkflowTest(ProjectTest):
         self.append(self.review(unit["revision"], unit["impact_basis"]))
         blocked = self.run_cli("request", "bugfix", expected=1)
         self.assertIn("完了待ち（earlier）", " ".join(blocked["stop_reasons"]))
+        for command in ("status", "next"):
+            bugfix = next(u for u in self.run_cli(command)["changes"] if u["id"] == "bugfix")
+            origins = {entry["change"] for entry in bugfix["predecessor_guidance"]}
+            self.assertIn("earlier", origins)
+            if shared_dependency:
+                self.assertNotIn("first", origins)
         self.run_cli("build")
         if not purpose_only:
             self.assertIn("承認後に変更", (self.specs / f"markdown/items/{key}.md").read_text())
@@ -2969,6 +3096,73 @@ class WorkflowTest(ProjectTest):
         self.assertIn("完了待ち（count）", blocked["stop_reasons"][0])
         self.assertEqual(before, path.read_bytes())
 
+    def test_unreserved_overlap_does_not_block_presentation_or_reverse_guidance(self):
+        self.sample()
+        base = self.read(self.change)
+        self.change.unlink()
+        first, last = "POL-COUNT-001", "POL-COUNT-002"
+        policy = self.req.with_name(f"{first}.yaml")
+        self.write(policy.with_name(f"{last}.yaml"), {**self.read(policy), "id": last})
+        req = self.read(self.req)
+        req["upstream"].append({"relation": "governed_by", "id": last})
+        self.write(self.req, req)
+        base["base_revision"] = self.run_cli("build")["project_revision"]
+        for key in (first, REQ, last):
+            path = self.req.with_name(f"{key}.yaml")
+            self.write(path, {**self.read(path), "title": f"{key}の更新"})
+        for ident, target in (("first", first), ("middle", REQ), ("z", last)):
+            self.change = self.change.with_name(f"{ident}.yaml")
+            self.write(self.change, {**base, "id": ident, "kind": "change",
+                                     "targets": {"add": [], "update": [target], "delete": []}})
+            unit = next(u for u in self.run_cli("status")["changes"] if u["id"] == ident)
+            self.defer_impacts(unit)
+            self.append(self.review(unit["revision"], unit["impact_basis"]))
+            if ident == "first":
+                self.run_cli("request", ident)
+
+        for expected in (["first"], ["first", "z"]):
+            for command in ("status", "next"):
+                first_unit, middle, z = self.run_cli(command)["changes"]
+                self.assertTrue(first_unit["can_approve"])
+                self.assertNotIn("can_request", middle)
+                self.assertTrue(z["can_request"])
+                for unit in (first_unit, z):
+                    self.assertNotIn("predecessor_guidance", unit)
+                    self.assertNotIn("完了待ち", "".join(unit["stop_reasons"]))
+                names = "、".join(expected)
+                self.assertIn(f"完了待ち（{names}）", middle["stop_reasons"][0])
+                self.assertIn(f"{names} の完了を待ち", middle["next_actions"][0])
+                entries = middle["predecessor_guidance"]
+                self.assertEqual([entry["change"] for entry in entries], expected)
+                for entry in entries:
+                    self.assertEqual(entry["order"][-2:], [f"{entry['change']}の実装・検証・完了記録",
+                                                          "middleの提示・承認"])
+            if expected == ["first"]:
+                self.run_cli("request", "z")
+
+    def test_overlap_waits_follow_reservations_for_every_id_order(self):
+        project = Project(self.root)
+        scopes = (["P1"], ["P1", "P2"], ["P2", "P3"], ["P3"])
+        for ids in permutations("abcd"):
+            with self.subTest(ids=ids):
+                units = {}
+                for ident, scope in zip(ids, scopes):
+                    project.changes[ident] = {"id": ident, "kind": "change",
+                                              "targets": {"add": [], "update": scope, "delete": []}}
+                    units[ident] = {**stage("承認"), "id": ident, "revision": ident,
+                                    "can_request": True, "impact_decisions": {}}
+                waits = serialize(project, list(units.values()), {ident: [] for ident in ids})
+                for ident, unit in units.items():
+                    origins = set(waits[ident])
+                    self.assertEqual(unit.get("can_request", False), not origins)
+                    if origins:
+                        self.assertIn(f"完了待ち（{'、'.join(sorted(origins))}）", unit["stop_reasons"][0])
+                    for other, wait in waits[ident].items():
+                        self.assertEqual(wait.release, "完了")
+                        self.assertLess(other, ident)
+                        self.assertTrue(units[other]["can_request"])
+                        self.assertFalse(waits[other])
+
     def test_waiting_approval_reserves_its_entire_scope(self):
         self.sample()
         base = self.read(self.change)
@@ -2988,8 +3182,10 @@ class WorkflowTest(ProjectTest):
             self.assertEqual(units["middle"]["phase"], phase)
             self.assertEqual(units["last"]["phase"], "承認")
             self.assertIn("完了待ち（middle）", units["last"]["stop_reasons"][0])
+            self.assertEqual([g["change"] for g in units["last"]["predecessor_guidance"]], ["middle"])
             if phase == "承認":
                 self.assertIn("完了待ち（first）", units["middle"]["stop_reasons"][0])
+                self.assertEqual([g["change"] for g in units["middle"]["predecessor_guidance"]], ["first"])
                 self.change = self.change.with_name("middle.yaml")
                 self.append({"type": "question", "topic": "追加の確認"})
 
@@ -3951,6 +4147,423 @@ class WorkflowTest(ProjectTest):
         self.assertTrue(any("SKILL.md の定型で報告する" in action
                             for action in result["next_actions"]))
 
+    def test_predecessor_guidance_for_expired_approval_before_review(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        self.write(self.req, {**self.read(self.req), "title": "文字数の再確認"})
+        self.add_child_test("child")
+        for command in ("status", "next"):
+            child, parent = self.run_cli(command)["changes"]
+            self.assertEqual((parent["phase"], child["phase"]), ("作成", "レビュー"))
+            self.assertNotIn("predecessor_guidance", parent)
+            guidance, = child["predecessor_guidance"]
+            self.assertEqual(guidance["change"], "count")
+            self.assertEqual(guidance["phase"], "作成")
+            self.assertEqual(guidance["approval"], "expired")
+            self.assertEqual(guidance["completion"], "missing")
+            # 追加テストの影響判断も引き継ぎ元に残っているため、順序の先頭に置く。
+            self.assertEqual(guidance["order"], ["countの確認・判断", "countの再レビュー・再提示・再承認",
+                                                 "countの実装・検証・完了記録", "childの提示・承認"])
+            message = guidance["message"]
+            self.assertIn("承認は失効", message)
+            self.assertIn("完了記録は未記録", message)
+            self.assertIn("childの作成とレビューは進められます", message)
+            self.assertIn(" → ".join(guidance["order"]), message)
+            self.assertIn(message, child["next_actions"])
+            self.assertEqual(self.run_cli(command, human=True).count(message), 1)
+
+    def test_predecessor_guidance_for_expired_approval_after_rereview(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        self.write(self.req, {**self.read(self.req), "title": "文字数の再確認"})
+        self.add_child_test("child")
+        parent = self.run_cli("status")["changes"][1]
+        self.defer_impacts(parent)
+        self.append(self.review(parent["revision"], parent["impact_basis"]))
+        for command in ("status", "next"):
+            child, parent = self.run_cli(command)["changes"]
+            self.assertTrue(parent["can_request"])
+            self.assertNotIn("can_approve", parent)
+            guidance, = child["predecessor_guidance"]
+            self.assertEqual(guidance["approval"], "expired")
+            self.assertEqual(guidance["order"], ["countの再提示・再承認", "countの実装・検証・完了記録",
+                                                 "childの提示・承認"])
+            self.assertNotIn("再レビュー", guidance["message"])
+
+    def test_predecessor_guidance_respects_confirmation_and_review_limit(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        path, child = self.add_child_test()
+        child_revision = self.run_cli("status")["changes"][1]["revision"]
+        child["records"].append({"type": "confirmation", "topic": "追加テスト", "owner": "依頼者", "evidence": "回答"})
+        self.write(path, child)
+        for command in ("status", "next"):
+            extra = self.run_cli(command)["changes"][1]
+            self.assertIn("確認・判断が済んだ後", extra["predecessor_guidance"][0]["message"])
+            self.assertNotIn("作成とレビューは進められます", "".join(extra["next_actions"]))
+        child["records"].pop()
+        child["records"].extend({**self.review(child_revision), "findings": ["根拠"]} for _ in range(3))
+        self.write(path, child)
+        for command in ("status", "next"):
+            extra = self.run_cli(command)["changes"][1]
+            self.assertIn("review_continue", extra["next_actions"][0])
+            self.assertIn("継続が決まった後", extra["predecessor_guidance"][0]["message"])
+            self.assertNotIn("作成とレビューは進められます", "".join(extra["next_actions"]))
+            self.assertNotIn("can_request", extra)
+
+    def test_predecessor_guidance_respects_successor_question(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        path, child = self.add_child_test()
+        child["records"].append({"type": "question", "topic": "追加テストの期待値"})
+        self.write(path, child)
+        for command in ("status", "next"):
+            extra = next(unit for unit in self.run_cli(command)["changes"] if unit["id"] == "extra")
+            self.assertEqual(extra["phase"], "聞き取り")
+            self.assertIn("追加テストの期待値", extra["human_decisions"])
+            guidance, = extra["predecessor_guidance"]
+            self.assertIn("確認・判断が済んだ後", guidance["message"])
+            self.assertNotIn("作成とレビューは進められます", "".join(extra["next_actions"]))
+
+    def handoff_to_reviewed_child(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        path, child = self.add_child_test()
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        child["records"].append(self.review(units["extra"]["revision"], units["extra"]["impact_basis"]))
+        self.write(path, child)
+        target = child["targets"]["add"][0]
+        for changed in (False, True):
+            if changed:
+                self.write(self.req, {**self.read(self.req), "title": "文字数の再確認"})
+            parent = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "count")
+            self.append({"type": "impact", "target": target, "revision": parent["revision"],
+                         "basis": parent["impact_basis"][target], "action": "include",
+                         "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "extra"})
+        return next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "count")
+
+    def test_predecessor_guidance_respects_origin_confirmation(self):
+        parent = self.handoff_to_reviewed_child()
+        self.append(self.review(parent["revision"], parent["impact_basis"]),
+                    {"type": "confirmation", "topic": "確認", "owner": "依頼者", "evidence": "回答"})
+        for command in ("status", "next"):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            self.assertIn("確認待ち（確認）", units["count"]["stop_reasons"])
+            guidance, = units["extra"]["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["countの確認・判断", "countの再提示・再承認",
+                                                 "countの実装・検証・完了記録", "extraの提示・承認"])
+            self.assertNotIn("再レビュー", guidance["message"])
+        self.append({"type": "decision", "topic": "確認", "actor": "依頼者",
+                     "outcome": "resolved", "reason": "確定"})
+        parent = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "count")
+        self.assertTrue(parent["can_request"])
+
+    def test_predecessor_guidance_respects_origin_review_limit(self):
+        parent = self.handoff_to_reviewed_child()
+        self.append(*({**self.review(parent["revision"], parent["impact_basis"]), "findings": ["根拠"]}
+                      for _ in range(3)))
+        for command in ("status", "next"):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            self.assertTrue(any("継続するか人の判断" in reason
+                                for reason in units["count"]["human_decisions"]))
+            guidance, = units["extra"]["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["countの継続判断", "countの再レビュー・再提示・再承認",
+                                                 "countの実装・検証・完了記録", "extraの提示・承認"])
+
+    def test_predecessor_guidance_for_presented_successor(self):
+        change = self.bugfix()
+        earlier = self.change.with_name("earlier.yaml")
+        prior = {**change, "id": "earlier", "kind": "change"}
+        del prior["symptom"], prior["reproduction"]
+        self.write(earlier, prior)
+        self.change = earlier
+        unit = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "earlier")
+        self.defer_impacts(unit)
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        self.run_cli("request", "earlier")
+        self.change = earlier.with_name("count.yaml")
+        unit = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "count")
+        self.append(self.review(unit["revision"], unit["impact_basis"]))
+        requested = self.run_cli("request", "count")
+        self.approve(requested["record"])
+        for command in ("status", "next"):
+            earlier_unit = next(unit for unit in self.run_cli(command)["changes"]
+                                if unit["id"] == "earlier")
+            self.assertIn("完了待ち（count）", " ".join(earlier_unit["stop_reasons"]))
+            guidance, = earlier_unit["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["countの実装・検証・完了記録", "earlierの承認"])
+            self.assertNotIn("earlierの提示・承認", guidance["message"])
+            self.assertNotIn("作成とレビューは進められます", guidance["message"])
+
+    def test_predecessor_guidance_for_presented_parent(self):
+        self.sample()
+        self.request()
+        path, child = self.add_child_test()
+        extra = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "extra")
+        child["records"].append(self.review(extra["revision"], extra["impact_basis"]))
+        self.write(path, child)
+        for command in ("status", "next"):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            self.assertTrue(units["count"]["can_approve"])
+            self.assertIn("親の影響判断待ち（count）", units["extra"]["stop_reasons"][0])
+            guidance, = units["extra"]["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["countの影響判断", "extraの工程を再確認"])
+            self.assertNotIn("親の提示を優先", guidance["message"])
+            self.assertNotIn("提示・影響判断", guidance["message"])
+
+    def test_renamed_successor_waits_for_parent_impact_decision(self):
+        self.sample()
+        self.request()
+        path, child = self.add_child_test()
+        target = child["targets"]["add"][0]
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        child["records"].append(self.review(units["extra"]["revision"],
+                                            units["extra"]["impact_basis"]))
+        self.write(path, child)
+        decision = {"type": "impact", "target": target, "revision": units["count"]["revision"],
+                    "basis": units["count"]["impact_basis"][target], "action": "include",
+                    "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "extra"}
+        self.append(decision)
+        self.write(path.with_name("renamed.yaml"), {**child, "id": "renamed"})
+        path.unlink()
+        for command in ("status", "next"):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            self.assertIn("引き継ぎ先の変更 extra がありません",
+                          " ".join(units["count"]["stop_reasons"]))
+            self.assertNotIn("predecessor_guidance", units["count"])
+            self.assertNotIn("renamedの完了", "".join(units["count"]["next_actions"]))
+            self.assertNotIn("can_request", units["renamed"])
+            self.assertIn("親の対応範囲の判断待ち（count）",
+                          " ".join(units["renamed"]["stop_reasons"]))
+            guidance, = units["renamed"]["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["countの影響判断", "renamedの工程を再確認"])
+        self.run_cli("request", "renamed", expected=1)
+        self.append({**decision, "successor": "renamed"})
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        self.assertTrue(units["count"]["can_approve"])
+        self.assertIn("引き継ぎ元の変更の完了待ち（count）",
+                      " ".join(units["renamed"]["stop_reasons"]))
+        guidance, = units["renamed"]["predecessor_guidance"]
+        self.assertEqual(guidance["order"], ["countの承認", "countの実装・検証・完了記録",
+                                             "renamedの提示・承認"])
+
+    def test_valid_defer_releases_child_during_parent_creation(self):
+        self.sample()
+        path, child = self.add_child_test()
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        self.defer_impacts(units["count"])
+        self.append({**self.review(units["count"]["revision"], units["count"]["impact_basis"]),
+                     "findings": ["根拠"]})
+        child["records"].append(self.review(units["extra"]["revision"], units["extra"]["impact_basis"]))
+        self.write(path, child)
+        for command in ("status", "next"):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            self.assertEqual(units["count"]["phase"], "作成")
+            self.assertTrue(any("必須指摘" in reason for reason in units["count"]["stop_reasons"]))
+            self.assertTrue(units["extra"]["can_request"])
+            self.assertNotIn("predecessor_guidance", units["extra"])
+            self.assertNotIn("判断待ち", "".join(units["extra"]["stop_reasons"]))
+        parent = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "count")
+        self.append(self.review(parent["revision"], parent["impact_basis"]))
+        extra = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "extra")
+        guidance, = extra["predecessor_guidance"]
+        self.assertEqual(guidance["order"], ["countの提示・承認", "countの実装・検証・完了記録",
+                                             "extraの提示・承認"])
+
+    def test_predecessor_guidance_for_expired_approval_after_presentation(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        self.write(self.req, {**self.read(self.req), "title": "文字数の再確認"})
+        self.request()
+        self.add_child_test("child")
+        for command in ("status", "next"):
+            child, parent = self.run_cli(command)["changes"]
+            self.assertTrue(parent["can_approve"])
+            guidance, = child["predecessor_guidance"]
+            self.assertEqual(guidance["approval"], "expired")
+            self.assertEqual(guidance["order"], ["countの再承認", "countの実装・検証・完了記録",
+                                                 "childの提示・承認"])
+
+    def test_predecessor_guidance_for_unapproved_handoff_during_creation(self):
+        self.sample()
+        path, child = self.add_child_test("child")
+        child["records"].append({"type": "confirmation", "topic": "追加テスト", "owner": "依頼者", "evidence": "回答"})
+        self.write(path, child)
+        target = child["targets"]["add"][0]
+        parent = self.run_cli("status")["changes"][1]
+        self.append({"type": "impact", "target": target, "revision": parent["revision"],
+                     "basis": parent["impact_basis"][target], "action": "include",
+                     "actor": "依頼者", "reason": "追加テストを引き継ぐ", "successor": "child"})
+        for command in ("status", "next"):
+            child_unit, parent = self.run_cli(command)["changes"]
+            self.assertEqual((parent["phase"], child_unit["phase"]), ("レビュー", "作成"))
+            guidance, = child_unit["predecessor_guidance"]
+            self.assertEqual(guidance["approval"], "none")
+            self.assertIn("未承認", guidance["message"])
+            self.assertEqual(guidance["order"], ["countのレビュー・提示・承認",
+                                                 "countの実装・検証・完了記録", "childの提示・承認"])
+            self.assertNotIn("predecessor_guidance", parent)
+
+    def test_predecessor_guidance_omits_unrelated_changes(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        policy = self.req.with_name("POL-COUNT-001.yaml")
+        other = "POL-COUNT-002"
+        self.write(policy.with_name(f"{other}.yaml"), {**self.read(policy), "id": other})
+        change = self.read(self.change)
+        self.write(self.change.with_name("other.yaml"), {
+            **change, "id": "other", "targets": {**change["targets"], "add": [other]},
+            "records": change["records"][:1],
+        })
+        for command in ("status", "next"):
+            for unit in self.run_cli(command)["changes"]:
+                self.assertNotIn("predecessor_guidance", unit)
+                self.assertNotIn("引き継ぎ元", "".join(unit["next_actions"]))
+
+    def test_handover_cycle_guides_revision_instead_of_completion_wait(self):
+        self.sample()
+        path, child = self.add_child_test("child")
+        child.update(kind="change",
+                     targets={"add": ["TEST-COUNT-002"], "update": [SPEC], "delete": []})
+        self.write(path, child)
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        self.append({"type": "impact", "target": "TEST-COUNT-002",
+                     "revision": units["count"]["revision"],
+                     "basis": units["count"]["impact_basis"]["TEST-COUNT-002"],
+                     "action": "include", "actor": "依頼者", "reason": "追加テストを引き継ぐ",
+                     "successor": "child"})
+        child = self.read(path)
+        child["records"].append({"type": "impact", "target": TEST,
+                                 "revision": units["child"]["revision"],
+                                 "basis": units["child"]["impact_basis"][TEST],
+                                 "action": "include", "actor": "依頼者",
+                                 "reason": "既存テストを引き継ぐ", "successor": "count"})
+        self.write(path, child)
+
+        def assert_cycle(command):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            for ident, unit in units.items():
+                self.assertNotIn("can_request", unit)
+                self.assertIn("明示的な引き継ぎが循環しています（child、count）",
+                              unit["stop_reasons"])
+                self.assertIn("引き継ぎの循環（child、count）を解消する判断",
+                              unit["human_decisions"])
+                guidance, = [entry for entry in unit["predecessor_guidance"] if "cycle" in entry]
+                self.assertEqual(guidance["cycle"], ["child", "count"])
+                self.assertEqual({(edge["change"], edge["target"], edge["successor"])
+                                  for edge in guidance["cycle_handoffs"]},
+                                 {("child", TEST, "count"),
+                                  ("count", "TEST-COUNT-002", "child")})
+                self.assertEqual(guidance["order"],
+                                 ["循環する引き継ぎ判断の見直し", f"{ident}の工程を再確認"])
+                self.assertIn("少なくとも1件", guidance["message"])
+                self.assertIn("見送り（defer）", guidance["message"])
+                self.assertIn(guidance["message"], unit["next_actions"])
+                self.assertNotIn("の完了を待ち", "".join(unit["next_actions"]))
+            return units
+
+        for command in ("status", "next"):
+            assert_cycle(command)
+        self.assertIn("引き継ぎ 明示的な引き継ぎが循環しています",
+                      self.run_cli("status", human=True))
+
+        # レビューを終えて提示工程に入っても、相手の完了待ちではなく循環の解消を案内する。
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        self.append(self.review(units["count"]["revision"], units["count"]["impact_basis"]))
+        child = self.read(path)
+        child["records"].append(self.review(units["child"]["revision"],
+                                            units["child"]["impact_basis"]))
+        self.write(path, child)
+        for command in ("status", "next"):
+            units = assert_cycle(command)
+            self.assertEqual({unit["phase"] for unit in units.values()}, {"承認"})
+
+        # 1件を見送りへ記録し直すと循環は解消し、残りの引き継ぎだけが通常の順序になる。
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        child = self.read(path)
+        child["records"].append({"type": "impact", "target": TEST,
+                                 "revision": units["child"]["revision"],
+                                 "basis": units["child"]["impact_basis"][TEST],
+                                 "action": "defer", "actor": "依頼者", "reason": "別件として扱う"})
+        self.write(path, child)
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        self.assertTrue(units["count"]["can_request"])
+        self.assertNotIn("predecessor_guidance", units["count"])
+        guidance, = units["child"]["predecessor_guidance"]
+        self.assertNotIn("cycle", guidance)
+        self.assertEqual(guidance["change"], "count")
+        for unit in units.values():
+            self.assertNotIn("循環", "".join(unit["stop_reasons"] + unit["human_decisions"]))
+
+    def test_handover_cycle_with_approved_overlap_does_not_guide_completion_wait(self):
+        # 承認済み単位の範囲予約による競合待機も、循環内では完了待ちとして案内しない。
+        self.sample()
+        self.approve(self.request()["record"])
+        change = self.read(self.change)
+        paths = {"count": self.change}
+        for index, ident in enumerate(("b", "c", "d"), start=2):
+            test_id = f"TEST-COUNT-00{index}"
+            test = self.read(self.req.with_name(f"{TEST}.yaml"))
+            self.write(self.req.with_name(f"{test_id}.yaml"), {**test, "id": test_id})
+            paths[ident] = self.change.with_name(f"{ident}.yaml")
+            self.write(paths[ident], {
+                **change, "id": ident, "kind": "change",
+                "targets": {"add": [test_id], "update": [SPEC], "delete": []},
+                "records": change["records"][:1],
+            })
+        units = {unit["id"]: unit for unit in self.run_cli("status")["changes"]}
+        handoffs = {"count": ("TEST-COUNT-002", "b"), "b": ("TEST-COUNT-003", "c"),
+                    "c": ("TEST-COUNT-004", "d"), "d": (TEST, "count")}
+        for ident, (target, successor) in handoffs.items():
+            data = self.read(paths[ident])
+            for key, basis in units[ident]["impact_basis"].items():
+                decision = {"type": "impact", "target": key,
+                            "revision": units[ident]["revision"], "basis": basis,
+                            "action": "defer", "actor": "依頼者", "reason": "別件として扱う"}
+                if key == target:
+                    decision.update(action="include", reason="テストを引き継ぐ",
+                                    successor=successor)
+                data["records"].append(decision)
+            if ident != "count":
+                data["records"].append(self.review(units[ident]["revision"],
+                                                   units[ident]["impact_basis"]))
+            self.write(paths[ident], data)
+        for command in ("status", "next"):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            for unit in units.values():
+                guidance = [entry for entry in unit["predecessor_guidance"] if "cycle" in entry]
+                self.assertEqual(len(guidance), 1)
+                self.assertEqual(guidance[0]["cycle"], ["b", "c", "count", "d"])
+                self.assertNotIn("の完了を待ち", "".join(unit["next_actions"]))
+                self.assertNotIn("can_request", unit)
+            # 競合待機のある c でも、順序は循環解消と工程の再確認だけになる。
+            guidance, = units["c"]["predecessor_guidance"]
+            self.assertEqual(guidance["order"],
+                             ["循環する引き継ぎ判断の見直し", "cの工程を再確認"])
+        self.assertNotIn("の完了を待ち", self.run_cli("status", human=True))
+
+    def test_handover_cycles_finds_longer_cycles_and_ignores_closed_units(self):
+        def records(*edges):
+            return [{"type": "impact", "target": target, "action": "include",
+                     "successor": successor} for target, successor in edges]
+
+        units = [{"id": ident, "phase": "作成"} for ident in ("a", "b", "c", "d")]
+        cycles = handover_cycles(units, {
+            "a": records(("X-1", "b")),
+            "b": records(("X-2", "c")),
+            "c": records(("X-3", "a"), ("X-4", "d")),
+            "d": [],
+        })
+        self.assertEqual({ident: cycle["changes"] for ident, cycle in cycles.items()},
+                         {ident: ["a", "b", "c"] for ident in ("a", "b", "c")})
+        self.assertEqual(len(cycles["a"]["handoffs"]), 3)
+
+        units[2]["phase"] = "完了"
+        self.assertEqual(handover_cycles(units, {
+            "a": records(("X-1", "b")), "b": records(("X-2", "c")),
+            "c": records(("X-3", "a")), "d": [],
+        }), {})
+
     def test_successor_can_request_after_origin_completes(self):
         # 提示前の引き継ぎでも、元の完了後は引き継ぎ先が提示へ進める。
         revision = self.sample()["revision"]
@@ -3963,7 +4576,18 @@ class WorkflowTest(ProjectTest):
                      "basis": parent["impact_basis"][target], "action": "include",
                      "actor": "依頼者", "reason": "追加テストを引き継ぐ",
                      "successor": "child"}, self.plan(parent))
+        for command in ("status", "next"):
+            child_unit, parent = self.run_cli(command)["changes"]
+            self.assertTrue(parent["converge"]["ready"])
+            guidance, = child_unit["predecessor_guidance"]
+            self.assertEqual(guidance["approval"], "valid")
+            self.assertIn("承認は有効", guidance["message"])
+            self.assertEqual(guidance["order"], ["countの完了記録", "childの提示・承認"])
         self.complete()
+        for command in ("status", "next"):
+            for unit in self.run_cli(command)["changes"]:
+                self.assertNotIn("predecessor_guidance", unit)
+                self.assertNotIn("引き継ぎ元", "".join(unit["next_actions"]))
         child_unit = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "child")
         child["records"].append(self.review(child_unit["revision"], child_unit["impact_basis"]))
         self.write(path, child)
@@ -4014,10 +4638,17 @@ class WorkflowTest(ProjectTest):
         self.append({**decision, "successor": "other"})
         next_unit, parent, replacement = self.run_cli("status")["changes"]
         self.assertTrue(next_unit["can_request"])
+        self.assertNotIn("predecessor_guidance", next_unit)
         self.assertIn("完了待ち（count）", replacement["stop_reasons"][0])
+        self.assertIn("count", [g["change"] for g in replacement["predecessor_guidance"]])
         self.assertNotIn("can_request", replacement)
         decision.pop("successor")
         self.append({**decision, "action": "defer", "reason": "別の要件に移したため"})
+        for command in ("status", "next"):
+            next_unit, _, replacement = self.run_cli(command)["changes"]
+            self.assertNotIn("predecessor_guidance", next_unit)
+            self.assertEqual([g["change"] for g in replacement["predecessor_guidance"]], ["child"])
+            self.assertNotIn("count", "".join(replacement["stop_reasons"]))
         self.run_cli("request", "child")
 
     def test_handoff_waits_after_candidate_deletion(self):
@@ -4209,7 +4840,9 @@ class WorkflowTest(ProjectTest):
         for command in ("next", "status"):
             parent, extra = self.run_cli(command)["changes"]
             self.assertEqual((parent["phase"], extra["phase"]), ("実装", "承認"))
-            self.assertEqual(extra["next_actions"], [waiting])
+            guidance, = extra["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["countの実装・検証・完了記録", "extraの提示・承認"])
+            self.assertEqual(extra["next_actions"], [waiting, guidance["message"]])
             output = self.run_cli(command, human=True)
             self.assertIn(waiting, output)
             references = output.split("参照文書（パスはスキルフォルダ基準）\n")[1]
@@ -4248,8 +4881,10 @@ class WorkflowTest(ProjectTest):
         for command in ("status", "next"):
             parent, extra = self.run_cli(command)["changes"]
             self.assertEqual(parent["phase"], "聞き取り")
-            self.assertIn("完了待ち（count）", extra["stop_reasons"][0])
-            self.assertIn("count の完了を待ち", extra["next_actions"][0])
+            self.assertIn("親の未決事項の解消待ち（count）", extra["stop_reasons"][0])
+            self.assertIn("count の未決事項を解消し、工程を再確認する", extra["next_actions"][0])
+            guidance, = extra["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["countの未決事項の解消", "a-childの工程を再確認"])
             self.assertNotIn("承認を求める", self.run_cli(command, human=True))
         self.change.unlink()
         self.assertIn("提示", self.run_cli("next")["changes"][0]["next_actions"][0])
@@ -4283,6 +4918,28 @@ class WorkflowTest(ProjectTest):
                             continue
                         self.assertNotIn("提示", "".join(extra["next_actions"]))
                         self.assertNotIn("実装", "".join(extra["next_actions"]))
+
+    def test_predecessor_guidance_after_missing_addition_is_fixed(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        path, child = self.add_child_test()
+        child["targets"]["update"] = [SPEC]
+        self.write(path, child)
+        self.req.with_name(f"{child['targets']['add'][0]}.yaml").unlink()
+        for command in ("status", "next"):
+            parent, extra = self.run_cli(command, expected=1)["changes"]
+            self.assertEqual(extra["phase"], "作成")
+            guidance, = extra["predecessor_guidance"]
+            self.assertEqual((guidance["change"], guidance["approval"]), ("count", "valid"))
+            actions = extra["next_actions"]
+            self.assertIn("登録したIDで", actions[0])
+            self.assertIn("再検証", actions[1])
+            self.assertIn("検証エラー解消後", guidance["message"])
+            self.assertEqual(actions[-1], guidance["message"])
+            self.assertNotIn("作成とレビューは進められます", "".join(actions))
+            output = self.run_cli(command, expected=1, human=True)
+            self.assertIn(guidance["message"], output)
+            self.assertNotIn("作成とレビューは進められます", output)
 
     def test_shared_spec_error_preserves_wait_for_approved_parent(self):
         revision = self.sample()["revision"]
@@ -4524,10 +5181,16 @@ class WorkflowTest(ProjectTest):
         result = self.run_cli("next")
         self.assertIn("z", result["changes"][0]["next_actions"][0])
         self.assertIn("提示された版", result["changes"][1]["next_actions"][0])
+        guidance, = result["changes"][0]["predecessor_guidance"]
+        self.assertEqual((guidance["change"], guidance["approval"]), ("z", "none"))
+        self.assertEqual(guidance["order"][0], "zの承認")
+        self.assertNotIn("predecessor_guidance", result["changes"][1])
         own, own_approval = self.approval(revision, ident="count")
         self.append(own)
         result = self.run_cli("next")
         self.assertIn("count", result["changes"][1]["next_actions"][0])
+        self.assertNotIn("predecessor_guidance", result["changes"][0])
+        self.assertEqual(result["changes"][1]["predecessor_guidance"][0]["change"], "count")
         self.write(second, {**base, "id": "z", "records": base["records"] + [shown, approved]})
         result = self.run_cli("next")
         self.assertEqual(result["changes"][1]["phase"], "実装")
@@ -4914,6 +5577,7 @@ class WorkflowTest(ProjectTest):
         result = self.run_cli(*args)
         parent, extra = result["changes"]
         self.assertEqual(parent["phase"], "取り下げ")
+        self.assertNotIn("predecessor_guidance", extra)
         self.assertEqual(parent["withdrawal"], result["record"])
         self.assertEqual(parent["withdrawal"]["actor"], "依頼者")
         self.assertEqual(parent["withdrawal"]["reason"], "対象範囲を見直す")
@@ -5966,16 +6630,49 @@ class WorkflowTest(ProjectTest):
         extra = self.run_cli("status")["changes"][1]
         child["records"].append(self.review(extra["revision"]))
         self.write(path, child)
+        for command in ("status", "next"):
+            parent, extra = self.run_cli(command)["changes"]
+            self.assertEqual(parent["phase"], "聞き取り")
+            self.assertNotIn("can_request", extra)
+            self.assertIn("親の未決事項の解消待ち（count）", extra["stop_reasons"])
+            self.assertNotIn("完了待ち", "".join(extra["stop_reasons"]))
+            self.assertNotIn("predecessor_guidance", parent)
+            guidance, = extra["predecessor_guidance"]
+            self.assertEqual(guidance["order"], ["countの未決事項の解消", "a-childの工程を再確認"])
+            self.assertNotIn("完了記録 →", guidance["message"])
+            self.assertIn(guidance["message"], extra["next_actions"])
         self.append({"type": "decision", "topic": "未決", "actor": "依頼者", "outcome": "resolved", "reason": "確定"})
         parent, extra = self.run_cli("status")["changes"]
         self.assertIn("判断待ち", extra["stop_reasons"][0])
         self.assertNotIn("完了待ち", extra["stop_reasons"][0])
+        guidance, = extra["predecessor_guidance"]
+        self.assertEqual(guidance["order"], ["countの影響判断", "a-childの工程を再確認"])
         key = child["targets"]["add"][0]
         self.append({"type": "impact", "target": key, "revision": parent["revision"],
                      "basis": parent["impact_basis"][key], "action": "defer", "actor": "依頼者", "reason": "別件"})
         parent, extra = self.run_cli("next")["changes"]
         self.assertEqual(parent["phase"], "レビュー")
         self.assertTrue(extra["can_request"])
+        self.assertNotIn("predecessor_guidance", extra)
+
+    def test_approved_parent_question_keeps_completion_order(self):
+        revision = self.sample()["revision"]
+        self.append(self.review(revision), *self.approval(revision))
+        self.write(self.req, {**self.read(self.req), "title": "文字数の再確認"})
+        path, child = self.add_child_test()
+        extra = next(unit for unit in self.run_cli("status")["changes"] if unit["id"] == "extra")
+        child["records"].append(self.review(extra["revision"], extra["impact_basis"]))
+        self.write(path, child)
+        self.append({"type": "question", "topic": "未決"})
+        for command in ("status", "next"):
+            units = {unit["id"]: unit for unit in self.run_cli(command)["changes"]}
+            self.assertEqual(units["count"]["phase"], "聞き取り")
+            self.assertNotIn("can_request", units["extra"])
+            self.assertIn("完了待ち（count）", " ".join(units["extra"]["stop_reasons"]))
+            guidance, = units["extra"]["predecessor_guidance"]
+            self.assertEqual(guidance["approval"], "expired")
+            self.assertEqual(guidance["order"], ["countの確認・判断", "countの再レビュー・再提示・再承認",
+                                                 "countの実装・検証・完了記録", "extraの提示・承認"])
 
     def test_guidance_for_children_and_unrelated_errors(self):
         revision = self.sample()["revision"]
@@ -5989,7 +6686,17 @@ class WorkflowTest(ProjectTest):
         self.assertTrue(parent["can_request"])
         self.assertNotIn("can_request", extra)
         for command in ("status", "next"):
-            child_state = self.run_cli(command)["changes"][1]
+            parent, child_state = self.run_cli(command)["changes"]
+            self.assertNotIn("predecessor_guidance", parent)
+            self.assertNotIn("a-childの実装", "".join(parent["next_actions"]))
+            guidance, = child_state["predecessor_guidance"]
+            self.assertEqual(guidance["change"], "count")
+            self.assertEqual(guidance["order"], ["countの提示・影響判断", "a-childの工程を再確認"])
+            self.assertIn(guidance["message"], child_state["next_actions"])
+            self.assertNotIn("完了記録 →", guidance["message"])
+            output = self.run_cli(command, human=True)
+            self.assertIn(guidance["message"], output)
+            self.assertNotIn("引き継ぎ元のa-child", output)
             self.assertIn("親の提示を優先", child_state["stop_reasons"][0])
             self.assertIn("count", child_state["stop_reasons"][0])
             self.assertIn("影響判断", child_state["next_actions"][0])

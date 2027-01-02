@@ -129,7 +129,7 @@ def implementation(root, files):
 
 def rendering_unit(unit):
     """描画に使う行動判定を保ち、CLIの操作案内と鮮度判定の結果を除く。"""
-    unit = {key: value for key, value in unit.items() if key != "next_actions"}
+    unit = {key: value for key, value in unit.items() if key not in ("next_actions", "predecessor_guidance")}
     prep = unit.get("review_prep")
     if not prep or "generated_outputs" not in prep:
         return unit

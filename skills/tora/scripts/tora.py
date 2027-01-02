@@ -79,9 +79,17 @@ Exifやテキストなどの許可されていないチャンクを除去したP
 旧形式の記録は現行形式で書き直してください。
 {COMPLETION_GUIDANCE}。"""
 IMAGE_IMPACT = "画面が下流の影響候補にある場合は、画像だけの差し替えでも現在の impact_basis で影響を判断し直します。"
+PREDECESSOR_HELP = """未完了の引き継ぎ元がある変更単位には、作成時から predecessor_guidance を示します。
+各要素は change（引き継ぎ元の変更ID）、phase（工程）、approval（valid は有効、expired は失効、none は未承認）、completion（missing は完了記録が未記録）、order（進める順序）、message（案内文）です。
+明示的な引き継ぎが循環する場合は cycle（循環する変更ID）と cycle_handoffs（見直すべき引き継ぎ判断の change・target・successor）も示し、少なくとも1件の判断を見直して循環を解消するよう案内します。
+案内文は next_actions にも含めます。
+検証エラーがある場合は先に修正・再検証し、解消後の順序を確認します。
+未決事項・確認待ちやレビュー継続の判断待ちが解消したら、引き継ぎ先の作成とレビューは先に進められます。"""
+
 STATE = f"""status は現在地の全体像です。次の行動は next、検証の合否は validate で確認します。
 changes の各要素に phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）を示します。
+{PREDECESSOR_HELP}
 review_policy は利用者範囲に応じたレビュー方針です。人向け表示では作成・実装の確認点と中止する場合の案内を次の行動と分けて示します。
 JSON の next_actions には両方の案内を含めます。
 人向け表示の影響候補は、完了した変更単位では件数に畳み、進行中の単位では根拠が一致する判断済み候補の根拠ハッシュを省きます。
@@ -125,6 +133,7 @@ phase（工程）、return_to（戻り先）、next_actions（次の行動）、
 stop_reasons（停止理由）、human_decisions（人の判断）、references（参照文書）と、
 操作できる場合の can_request、can_approve、can_implement、can_withdraw と、確認待ちで止まっている場合の confirmation_block を示します。
 検証工程の変更単位には収束チェック converge（ready、blockers、exceptions）も示します。complete の前に ready を確認してください。
+{PREDECESSOR_HELP}
 route は工程の重さの選択（mode、選んだ人 actor、理由 reason）です。route が無い変更単位は mode が standard の通常ルートです。
 changes の各要素も同じ項目だけです。仕様リビジョン、実装の版、レビュー方針、受入条件、
 影響候補、完了記録の雛形などの全体像は status で確認します。
@@ -645,8 +654,11 @@ def print_guidance(unit):
         if converge and converge["ready"] and item == MISSING_COMPLETION:
             continue
         print("停止理由", item)
+    handoffs = {entry["message"] for entry in unit.get("predecessor_guidance", [])}
     for item in unit["next_actions"]:
-        if item.startswith(WITHDRAWAL_GUIDANCE):
+        if item in handoffs:
+            print("引き継ぎ", item)
+        elif item.startswith(WITHDRAWAL_GUIDANCE):
             print("中止する場合", item.removeprefix(WITHDRAWAL_GUIDANCE).strip(),
                   "（AIが最新の提示と照合するために依頼IDを使用します。依頼者の入力は不要です）")
         elif item.startswith(POLICY_CHECK):
@@ -686,7 +698,7 @@ def print_references(units, packs):
 
 NEXT_KEYS = ("phase", "return_to", "next_actions", "stop_reasons", "human_decisions", "references",
              "can_request", "can_approve", "can_implement", "can_withdraw", "confirmation_block", "converge",
-             "route", "handover_confirmations")
+             "route", "handover_confirmations", "predecessor_guidance")
 
 
 def slim_state(result, *, human_output=False):
