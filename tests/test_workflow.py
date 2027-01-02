@@ -3330,6 +3330,10 @@ class WorkflowTest(ProjectTest):
         self.write(broken, {"id": "broken"})
         unit = self.run_cli("status", expected=1)["changes"][0]
         self.assertFalse(unit["converge"]["ready"])
+        self.assertEqual(
+            [(entry["reason"], entry["count"], entry["targets"], entry["accepted_targets"],
+              entry["pending_targets"]) for entry in unit["partial_summary"]],
+            [("evidence_gap", 1, [R1], [R1], []), (None, 1, [R2], [R2], [])])
         self.assertTrue(all("検証が収束してから" in entry["next_action"]
                             for entry in unit["partial_summary"]))
         broken.unlink()
@@ -5358,6 +5362,69 @@ class WorkflowTest(ProjectTest):
         self.assertIn("引き継げません", " ".join(result["stop_reasons"]))
         result = self.complete(expected=1)
         self.assertIn("引き継げません", " ".join(result["stop_reasons"]))
+
+    def test_handover_confirmation_rejects_rejudgeable(self):
+        self.sample()
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1},
+                    {**semantic, "target": R2, "result": "partial",
+                     "partial_reason": "rejudgeable", "evidence": "証拠を読み直せば判定できる"})
+        # 例外候補の段階で、そのまま引き継げない制約を示す。
+        result = self.run_cli("status")
+        candidates = result["changes"][0]["exception_candidates"]
+        self.assertEqual([c["target"] for c in candidates], [R2])
+        self.assertIn("再判定可能なpartialのため、そのまま実機確認待ちとして引き継げない",
+                      candidates[0]["handover_note"])
+        self.assertTrue(any("そのまま実機確認待ちとして引き継げない" in action
+                            for action in result["next_actions"]))
+        # 例外を記録しても、再判定するまでは完了できない。
+        self.append({**self.exception(revision, R2), "implementation": semantic["implementation"]})
+        result = self.run_cli("status")
+        self.assertNotIn("completion_template", result["changes"][0])
+        self.assertIn("再判定可能なpartialは、実機確認待ちとして引き継ぐ前に"
+                      "証拠を読み直して再判定してください", " ".join(result["stop_reasons"]))
+        result = self.complete(expected=1)
+        self.assertIn("再判定してください", " ".join(result["stop_reasons"]))
+
+    def test_handover_saved_completion_with_rejudgeable_stays_completed(self):
+        # 更新前に成立した完了記録は、再判定可能なpartialでも開き直さない。
+        self.sample()
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1},
+                    {**semantic, "target": R2, "result": "partial",
+                     "partial_reason": "evidence_gap", "evidence": "実機で未確認"})
+        self.append({**self.exception(revision, R2), "implementation": semantic["implementation"]})
+        completion = self.ready()
+        self.append({**semantic, "target": R2, "result": "partial",
+                     "partial_reason": "rejudgeable", "evidence": "証拠を読み直せば判定できる"})
+        records = self.read(self.change)["records"]
+        completion["completion_digest"] = completion_digest(
+            self.read(self.change)["id"], records, completion)
+        self.append(completion)
+        result = self.run_cli("status")
+        self.assertEqual(result["changes"][0]["phase"], "完了")
+        handover = self.run_cli("next")["handover_confirmations"]
+        self.assertEqual([row["target"] for row in handover], [R2])
+
+    def test_handover_confirmation_accepts_evidence_gap(self):
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.handover_setup(pending, result="partial", partial_reason="evidence_gap")
+        self.complete()
+
+    def test_handover_confirmation_accepts_legacy_partial(self):
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "due": "2099-01-01", "target": R2}
+        self.handover_setup(pending, result="partial")
+        self.complete()
 
     def test_handover_confirmation_legacy_exception_by_what(self):
         pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",

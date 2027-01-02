@@ -489,6 +489,20 @@ def known_unmet(record):
         record["result"] == "partial" and record.get("partial_reason") == "implementation_gap")
 
 
+def handover_block_reason(record):
+    """実機確認待ちとして引き継げない判定の理由。引き継げる場合はNone。
+
+    failと実装未達のpartialは、条件を満たさないことが分かっているため引き継げない。
+    再判定可能なpartialは、証拠を読み直せば判定できるため、引き継ぐ前に再判定する。
+    証拠不足のpartial、不明、種類が記録されていない既存のpartialは引き継げる。
+    """
+    if known_unmet(record):
+        return "条件を満たさないことが分かっている対象は、確認待ちとして引き継げません。"
+    if record["result"] == "partial" and record.get("partial_reason") == "rejudgeable":
+        return "再判定可能なpartialは、実機確認待ちとして引き継ぐ前に証拠を読み直して再判定してください。"
+    return None
+
+
 def partial_summary(records, version, targets, waived, author, converged=False):
     """現在の版で最新の判定がpartialの対象を、理由の種類ごとに数える。
 
@@ -541,8 +555,8 @@ def exception_candidates(records, version, targets, waived, author, confirmation
     まとめて受け入れる場合は同じ受入者・理由・影響・期限で複数の topic を、
     個別に分ける場合は topic ごとに分けて記録する。
     受け入れを見送って修正・追加確認に戻す選択肢もある。
-    確認待ちの対象で条件を満たさないことが分かっている場合は、
-    実機確認待ちとして引き継げない旨を handover_note に示す。
+    確認待ちの対象でそのまま実機確認待ちとして引き継げない場合は、
+    その旨を handover_note に示す。
     """
     current = [r for r in records if r.get("implementation") == version]
     review = latest(current, "implementation_review")
@@ -571,12 +585,18 @@ def exception_candidates(records, version, targets, waived, author, confirmation
             "expires_note": (f"対応する確認待ちの期限 {due} を案とする" if due else
                              "期限は依頼者または承認者と決める"),
         }
-        if key in confirmation_targets and known_unmet(record):
-            candidate["handover_note"] = (
-                "確認待ちの対象だが、条件を満たさないことが分かっているため、"
-                "実機確認待ちとして引き継げない。期限の案をそのまま使って"
-                "受け入れを記録しても完了できないため、修正して再判定するか、"
-                "確認待ちの扱いを見直す")
+        if key in confirmation_targets and handover_block_reason(record):
+            if reason == "rejudgeable":
+                candidate["handover_note"] = (
+                    "確認待ちの対象だが、再判定可能なpartialのため、そのまま"
+                    "実機確認待ちとして引き継げない。証拠を読み直して再判定し、"
+                    "証拠不足のpartialかunknownになってから引き継ぐ")
+            else:
+                candidate["handover_note"] = (
+                    "確認待ちの対象だが、条件を満たさないことが分かっているため、"
+                    "実機確認待ちとして引き継げない。期限の案をそのまま使って"
+                    "受け入れを記録しても完了できないため、修正して再判定するか、"
+                    "確認待ちの扱いを見直す")
         candidates.append(candidate)
     return candidates
 
@@ -693,6 +713,9 @@ def completion_problem(records, completion, change):
         return "確認待ちの期限と例外の期限をそろえてください。"
     semantic = {r["target"]: r for r in current
                 if r["type"] == "semantic" and r["implementation"] == version}
+    # 保存済みの完了記録の照合では完了時の基準を保つ。再判定可能なpartialで
+    # 完了していた単位を開き直さず、引き継ぎ表示も残す。新規の完了は
+    # completion_guidance が再判定を求めて止める。
     if any(item.get("target") in semantic and known_unmet(semantic[item["target"]])
            for item in confirmations):
         return "条件を満たさないことが分かっている対象は、確認待ちとして引き継げません。"
@@ -946,9 +969,11 @@ def completion_guidance(change, result, topics, waived, confirmations):
     else:
         semantic = {r["target"]: r for r in current
                     if r["type"] == "semantic" and r["implementation"] == result["implementation_version"]}
-        if any(item.get("target") in semantic and known_unmet(semantic[item["target"]])
-               for item in confirmations):
-            handover_problem = "条件を満たさないことが分かっている対象は、確認待ちとして引き継げません。"
+        for item in confirmations:
+            record = semantic.get(item.get("target"))
+            if record and (reason := handover_block_reason(record)):
+                handover_problem = reason
+                break
     if handover_problem:
         return stage("検証", [handover_problem], [handover_problem], kind="confirmation")
     version = result["implementation_version"]
@@ -1196,8 +1221,7 @@ def evaluate(project, change, records, deleted, at, active_changes):
                     "依頼者または承認者に確認する。判断がない間はexception記録を作らない")
                 blocked = [c for c in candidates if c.get("handover_note")]
                 if blocked:
-                    action += (f"。うち{len(blocked)}件は確認待ちの対象だが、"
-                               "条件を満たさないことが分かっているため、"
+                    action += (f"。うち{len(blocked)}件は確認待ちの対象だが、そのまま"
                                "実機確認待ちとして引き継げない（handover_note）")
                 state["next_actions"].append(action)
     return {**result, **state}
