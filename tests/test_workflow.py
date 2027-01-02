@@ -3370,6 +3370,8 @@ class WorkflowTest(ProjectTest):
                             and "判断がない間はexception記録を作らない" in action
                             for action in result["next_actions"]))
         self.assertTrue(all("handover_note" not in c for c in candidates))
+        self.assertTrue(all("confirmation_due_missing" not in c for c in candidates))
+        self.assertIn("対応する確認待ちの期限 2099-01-01 を案とする", candidates[1]["expires_note"])
         human = self.run_cli("status", human=True)
         self.assertIn(f"例外候補　{R1}　証拠不足　未確認内容 境界値が未確認　影響 要記入"
                       "　期限の案 依頼者または承認者と決める", human)
@@ -3440,6 +3442,47 @@ class WorkflowTest(ProjectTest):
         human = self.run_cli("status", human=True)
         self.assertIn("受け入れを見送って修正・追加確認に戻す選択肢もある", human)
         self.assertIn("実機確認待ちとして引き継げない", human)
+
+    def test_exception_candidate_due_missing_guidance(self):
+        self.sample()
+        pending = {"what": "実機確認", "owner": "依頼者", "evidence": "操作結果",
+                   "blocks": "完了", "target": R2}
+        self.write(self.req, {**self.read(self.req), "pending_confirmations": [pending]})
+        revision = self.run_cli("status")["revision"]
+        semantic = self.start_verification(revision)
+        self.append({**semantic, "target": R1, "result": "partial",
+                     "partial_reason": "evidence_gap", "evidence": "境界値が未確認"},
+                    {**semantic, "target": R2, "result": "unknown", "evidence": "実機で未確認"})
+        result = self.run_cli("status")
+        candidates = result["changes"][0]["exception_candidates"]
+        by_target = {c["target"]: c for c in candidates}
+        # 対応する確認待ちがない候補の案内は従来どおりで、印も付かない。
+        self.assertEqual(by_target[R1]["expires_note"], "期限は依頼者または承認者と決める")
+        self.assertNotIn("confirmation_due_missing", by_target[R1])
+        # 対象ID付き確認待ちで due がない候補は、記入先まで案内する。
+        self.assertTrue(by_target[R2]["confirmation_due_missing"])
+        self.assertIsNone(by_target[R2]["expires_proposal"])
+        self.assertIn("決めた期限は確認待ちの due にも記入し、例外の expires と同日にする",
+                      by_target[R2]["expires_note"])
+        self.assertIn("expires にだけ記録すると完了判定で止まる", by_target[R2]["expires_note"])
+        self.assertEqual(self.run_cli("next")["changes"][0]["exception_candidates"], candidates)
+        self.assertTrue(any("うち1件は確認待ちに期限 due がないため" in action
+                            and "決めた期限は確認待ちの due にも記入し" in action
+                            and "例外の expires と同日にする" in action
+                            for action in result["next_actions"]))
+        human = self.run_cli("status", human=True)
+        candidate_lines = [line for line in human.splitlines()
+                           if line.startswith("例外候補　SPEC-")]
+        by_line = {line.split("　")[1]: line for line in candidate_lines}
+        self.assertIn("決めた期限は確認待ちの due にも記入し、例外の expires と同日にする",
+                      by_line[R2])
+        self.assertNotIn("決めた期限は確認待ちの due にも記入し", by_line[R1])
+        # ヘルプと検証の文書にも同じ扱いが書かれている。
+        for command in ("status", "next"):
+            self.assertIn("confirmation_due_missing", self.run_cli("help", command, human=True))
+        guide = (SKILL / "references" / "verification.md").read_text()
+        self.assertIn("confirmation_due_missing", guide)
+        self.assertIn("決めた期限を確認待ちの `due` にも記入し、例外の `expires` と同日にする", guide)
 
     def test_ready_with_stale_outputs_only_needs_completion_record(self):
         revision = self.sample()["revision"]

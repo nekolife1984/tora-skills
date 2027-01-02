@@ -557,6 +557,9 @@ def exception_candidates(records, version, targets, waived, author, confirmation
     受け入れを見送って修正・追加確認に戻す選択肢もある。
     確認待ちの対象でそのまま実機確認待ちとして引き継げない場合は、
     その旨を handover_note に示す。
+    対象ID付き確認待ちに due がない場合は confirmation_due_missing を付け、
+    決めた期限を確認待ちの due にも記入して例外の expires と同日にする旨を
+    expires_note に示す。expires にだけ記録すると完了判定で止まるためである。
     """
     current = [r for r in records if r.get("implementation") == version]
     review = latest(current, "implementation_review")
@@ -578,13 +581,23 @@ def exception_candidates(records, version, targets, waived, author, confirmation
         reason = record.get("partial_reason") if record["result"] == "partial" else None
         label = PARTIAL_REASONS[reason][0] if record["result"] == "partial" else labels[record["result"]]
         due = dues.get(key)
+        due_missing = key in confirmation_targets and not due
+        if due:
+            expires_note = f"対応する確認待ちの期限 {due} を案とする"
+        elif due_missing:
+            expires_note = ("期限は依頼者または承認者と決める。決めた期限は確認待ちの due にも"
+                            "記入し、例外の expires と同日にする"
+                            "（expires にだけ記録すると完了判定で止まる）")
+        else:
+            expires_note = "期限は依頼者または承認者と決める"
         candidate = {
             "target": key, "result": record["result"], "partial_reason": reason,
             "label": label, "evidence": record["evidence"], "impact": "要記入",
             "expires_proposal": due,
-            "expires_note": (f"対応する確認待ちの期限 {due} を案とする" if due else
-                             "期限は依頼者または承認者と決める"),
+            "expires_note": expires_note,
         }
+        if due_missing:
+            candidate["confirmation_due_missing"] = True
         if key in confirmation_targets and handover_block_reason(record):
             if reason == "rejudgeable":
                 candidate["handover_note"] = (
@@ -1223,6 +1236,11 @@ def evaluate(project, change, records, deleted, at, active_changes):
                 if blocked:
                     action += (f"。うち{len(blocked)}件は確認待ちの対象だが、そのまま"
                                "実機確認待ちとして引き継げない（handover_note）")
+                due_missing = [c for c in candidates if c.get("confirmation_due_missing")]
+                if due_missing:
+                    action += (f"。うち{len(due_missing)}件は確認待ちに期限 due がないため、"
+                               "決めた期限は確認待ちの due にも記入し、"
+                               "例外の expires と同日にする")
                 state["next_actions"].append(action)
     return {**result, **state}
 
